@@ -14,5 +14,12 @@ platform:
     - repository: Jaws-Platform/jaws
       owner_id: "359185083"
       repository_id: "1420037633"
+    # The hub, trusted second while jaws still applies (plan 03 ruling 2).
+    - repository: JWall-Engineering/platform
+      owner_id: "360529560"
+      repository_id: "1475073580"
+  hub:
+    repository: JWall-Engineering/platform
+    image: jaws-platform
   # hub: one of the repositories above, whose pull requests also plan every
   # site, and the private ECR repository its image is pushed to (<name_root>-*).
