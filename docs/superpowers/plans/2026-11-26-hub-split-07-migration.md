@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Most of this plan is the owner's.** Run it in the order of "The run order": an agent task starts only once the owner step before it is done. Before any review, read the Global Constraints' "Privacy", "Reading CI" and "Reviews". The owner's configuration edits, every commit that touches a caller that spells the account, every upgrade or bump commit, and the cleanup's deletions are sealed commits.
+> **Most of this plan is the owner's.** Run it in the order of "The run order": an agent task starts only once the owner step before it is done. Before any review, read the Global Constraints' "Privacy", "Reading CI" and "Reviews", and before any push, PR edit or merge, "No run is cancelled while it plans". The owner's configuration edits, every commit that touches a caller that spells the account, every upgrade or bump commit, and the cleanup's deletions are sealed commits.
 
 **Goal:** Move the owner's platform onto `JWall-Engineering/platform` in place, with nothing in AWS rebuilt: the enabling release, the acceptance plans, the takeover and the seven project switches. Then take the owner's platform out of `jaws`, retire `jaws-cli` and the trust on `Jaws-Platform/jaws`, and rewrite the conventions.
 
 **Architecture:**
 - **Five phases, in spec 6.10's order.** Each ends at an owner gate.
-  1. **Enable.** First, a `jaws` release readies Jaws for the hub: it masks the account, logs the release's build in to ECR Public, makes an upgrade releasable and fixes plan 05's parked items (Tasks 1a and 1b), while the hub hardens its checks (Task 1c). Then one `jaws` release adds the hub's identity to `jaws`'s `config/platform.yaml`. Its apply makes the platform's roles trust the hub, and creates the hub image's repository.
+  1. **Enable.** First, a `jaws` release readies Jaws for the hub: it masks the account, logs the release's build in to ECR Public, makes an upgrade releasable, stops its own CI cancelling a run mid-plan, and fixes plan 05's parked items (Tasks 1a and 1b), while the hub hardens its checks (Task 1c). Then one `jaws` release adds the hub's identity to `jaws`'s `config/platform.yaml`. Its apply makes the platform's roles trust the hub, and creates the hub image's repository.
   2. **Accept.** The hub's next pull request plans every stack and project with real roles. Every plan must show no changes. The hub then requires its plans.
   3. **Take over.** In one sitting:
      - `jaws` stops applying, sweeping, planning the platform and pushing `jaws-cli`;
@@ -29,7 +29,7 @@
 
 Roadmap: [row 07](2026-11-23-hub-split-00-roadmap.md). It builds on plans 05 (#323) and 06 (#326).
 
-**Written before plans 05 and 06 ran,** and re-checked against their merged code in #333 (Task 1). It follows them as approved: plan 05's rulings 6, 7, 9, 10 and 12, and plan 06's D1–D4 and D6. Ruling 3 shortens plan 06's D7, and Task 4 waits for the owner's answer. It also carries plan 06's final review's items for plan 07 (roadmap row 07) and the three items plan 05's ledger parked, N1–N3. Ruling 12 says where each went.
+**Written before plans 05 and 06 ran,** and re-checked against their merged code in #333 (Task 1). It follows them as approved: plan 05's rulings 6, 7, 9, 10 and 12, and plan 06's D1–D4 and D6. Ruling 3 shortens plan 06's D7. The owner confirmed every ruling that was theirs to make on 2026-11-28. It also carries plan 06's final review's items for plan 07 (roadmap row 07) and the three items plan 05's ledger parked, N1–N3. Ruling 12 says where each went.
 
 **Where the work happens:**
 
@@ -105,6 +105,13 @@ plans_that_ran() {  # $1: owner/repo, $2: a PR number. Names, conclusions and co
 
   Expected, where every plan ran: a `pass` line for each plan check; the same plans' headers, `terraform-plan`, `monitoring-plan`, `data-access-plan`, and `<kind>-plan-<project>` for each `<Kind> plan (<project>)` (a site's own plan is `terraform-plan`); and `0 plans skipped`. The agent posts this output on the PR. The owner then reads the plan comments themselves.
 - **Long commands** (`gh pr checks --watch`, `gh run watch`) run with the Bash tool's `run_in_background`, and the agent waits for the notification. Never an unbounded `until` or `while` loop.
+- **No run is cancelled while it plans** (ruling 20). Until Task 1b has merged, a pull request's next event in `jaws` cancels its running run, and a plan cancelled mid-run leaves its stack's state lock behind. So before each push to a `jaws` pull request, each edit of its title or body, and each merge into `jaws`'s `main`, which makes Release Please update its PR, check that the PR the event reaches has no check pending:
+
+  ```sh
+  gh pr checks <n> -R Jaws-Platform/jaws --json bucket --jq '[.[] | select(.bucket == "pending")] | length'
+  ```
+
+  Expected: `0`. Otherwise wait for its runs to finish first (Long commands), one event at a time. The hub's own change (Task 1c) merges before O2, before any hub plan takes a lock. A plan that fails with `Error acquiring the state lock` is the owner's to clear (OL), and the agent then re-runs the failed job.
 - **Before each PR,** run the repository's own checklist: `jaws`'s `AGENTS.md` "Before opening a PR", the hub's from plan 06, or the project's or `terraform-aws-jaws-ci`'s `CONTRIBUTING.md`.
 
 ## Review Focus
@@ -116,27 +123,28 @@ plans_that_ran() {  # $1: owner/repo, $2: a PR number. Names, conclusions and co
 5. **An owner value back in the product:** in a doc, a test's sample value, the package description the public image carries, or a design record. Expected: a check fails on the file, naming its rule and a count, never the value. Task 13, `test_no_product_file_holds_an_owner_value`; Task 15, `test_the_pinned_jaws_release_holds_no_owner_value`.
 6. **A plan that reads green but never ran.** In v0.82.0 `Monitoring plan` and the project plans assume their role with `continue-on-error`, then skip with a notice or warning, and the job is green (`platform-ci.yml`:279, :508). Expected: every acceptance, takeover and switch counts the plans that ran (`plans_that_ran`: one comment per stack and project, and `0 plans skipped`), and the hub requires only plans that fail red when they can't assume their role. O3, O5, O8; Task 3 (ruling 16).
 7. **A hub call that GitHub rejects only after merge.** `release.yml` runs only on a push to `main`, and it runs Release Please too: a call that misses a required input stops releases and Release Please together, and nothing runs that call before merge. Expected: Task 1c's interface test fails the takeover PR first, naming the file, the job and the key. Task 1c, `test_every_call_gives_its_jaws_workflow_what_it_requires_and_nothing_else`; Task 5.
+8. **A run cancelled while it plans,** by a push, an edit, or Release Please updating its PR after a merge. Expected: the plan runs to its end and frees its stack's state lock, since no workflow of `jaws` or the hub cancels a run in progress, and a test fails otherwise. Tasks 1b and 1c, `test_no_workflow_cancels_a_run_in_progress` (ruling 20).
 
 ## Rulings
 
-Calls this plan makes. Those marked **To confirm** are the owner's: each gives the spec text it departs from, or the gap it fills, and what the other answer would change. The PR lists them.
+Calls this plan makes. Those marked **Confirmed** were the owner's to make: each gives the spec text it departs from, or the gap it fills, and what the other answer would change. The owner confirmed all fourteen on 2026-11-28 (#333).
 
-1. **The freeze lets in exactly the enabling edit, and ends at the hub's first release. To confirm.** This is roadmap row 07's open item.
+1. **The freeze lets in exactly the enabling edit, and ends at the hub's first release. Confirmed.** This is roadmap row 07's open item.
    - **The edit:** plan 06's H4 `platform` lines, verbatim, by the owner, in `jaws`'s `config/platform.yaml` (O1). Nothing else goes into `config/` or `datasets/`, in either repository.
    - **How it is let in:** the hub's freeze check (plan 06's `test_freeze.py`) already accepts `jaws`'s `platform` section with or without the hub's lines. So the hub's upgrade to the enabling release passes it, and any other change in that release fails it. Task 2 checks the bytes as well.
    - **The gap it fills.** Spec 6.10 says "No change goes into `config/` or `datasets/` in either repository during that window", but step 3's release falls inside the window and needs the hub's identity in `jaws`'s configuration.
    - **When it ends:** once the hub's first release has applied (O5). Task 5 deletes the freeze check, every configuration change is then a hub PR, and `jaws`'s copy is never edited again; Task 12 deletes it.
    - **The other answer:** cut the enabling release before plan 06's Task 3 copies the configuration, so no exception is needed. The hub's H4 would add only `brand`, and its plans would pass from its first PR, but plans 06 and 07 would interleave, against the roadmap's order.
-2. **At takeover, `jaws` also stops planning the platform. To confirm.**
+2. **At takeover, `jaws` also stops planning the platform. Confirmed.**
    - Spec 6.10's step 5 switches off the appliers and the sweep. This ruling also takes out `ci.yml`'s platform plans and their required checks: `Terraform plan`, `Monitoring plan`, `Data access plan`, and the bot and Databricks plans.
    - **Why:** after the freeze the hub changes the configuration, so `jaws`'s frozen copy would plan every hub change as one to undo, on every `jaws` PR. A product change is then planned where spec 6.5 puts it: in the hub's upgrade PR, with the candidate image. With ruling 3, `jaws`'s only access to AWS from the takeover on is the publishing role (spec 6.8).
    - **The other answer:** keep the plans until cleanup, with misleading comments, and with `jaws` assuming the platform's plan roles until then.
-3. **At takeover, `jaws` stops pushing `jaws-cli`. To confirm.**
+3. **At takeover, `jaws` stops pushing `jaws-cli`. Confirmed.**
    - **It departs from plan 04 and shortens plan 06's D7.** Plan 04 says releases "keep pushing the configuration-baked `jaws-cli` image until cleanup". D7 has projects merge their Jaws pin bumps until each switches; they now stop at the takeover.
    - **Why:** after the takeover `jaws`'s configuration is stale, so a new `jaws-cli` would bake in a configuration nobody applies. And `jaws-cli` keeps its newest 20 release images: with no new push nothing more expires, so every image a project pins at the takeover stays until cleanup.
    - **The cost:** a project can't take a newer Jaws release until it switches, since a bump would name a `jaws-cli` tag that doesn't exist. For task and bot repositories, a bump would run with `jaws`'s frozen configuration, and from the cleanup release on it would fail for want of the platform's identity. Projects switch soon after the hub goes live anyway (spec 6.10, step 6).
    - **The other answer:** keep the release's `image` job until cleanup, rewired off the removed apply. `jaws` would assume the foundation's apply role until then, and the D7 bumps would continue, each new push expiring an older pin's image.
-4. **The takeover's order: `jaws` off, then the hub on, then the hub's first release, in one sitting. To confirm.**
+4. **The takeover's order: `jaws` off, then the hub on, then the hub's first release, in one sitting. Confirmed.**
    - **The gap it fills.** Spec 6.10 says the same workflows in `jaws` "are switched off at the same time, so exactly one sweeper runs". Two merges can't land at once, so this order risks minutes with no sweep, and never two sweepers.
    - Between the hub's takeover PR and its first release, the hub's sweeps assume the data-access apply role and stop at `platform-image`'s resolve ('jaws-platform:current does not exist: the hub's first release tags its build current'), before any change.
    - **The other answer:** the hub first. Two sweepers and two appliers would run for a few minutes, with only the state lock to order them.
@@ -146,41 +154,41 @@ Calls this plan makes. Those marked **To confirm** are the owner's: each gives t
    - **Off-hours,** the Monitoring plan shows the node replaced, because AWS releases a stopped node's public IP. Re-run that job in hours.
    - **The plans run at the release `jaws` last applied.** A hub pinned older or newer shows that release's changes, not the migration's.
    - **A site's plans** run the hub's release against a site last deployed at its own pin (the sites pin `v0.81.0` on 2026-11-28). A difference from that gap is the release's, not the migration's. Before O5, fix it in the site, or accept it as the site's next deploy; a plan that fails is fixed in the site's `jaws.yaml`.
-6. **The switches go sites first, then the bot, then the task projects, and none starts a run to prove itself. To confirm.**
+6. **The switches go sites first, then the bot, then the task projects, and none starts a run to prove itself. Confirmed.**
    - **The gap it fills.** Spec 6.10 says "Each switch's PR plan shows no changes", but a task or bot repository has no plan. Its call runs only with a task or a release, which costs money or changes the bot. So its call is checked against the hub's caller before its PR opens (Task 7's call check), and its first real run, part of the owner's own work, is the proof.
    - **The order** is Task 7's table: `guitar-knowledge-base` (the smallest site), `cs-survival-guide` (no required Jaws check), `site`, `braveheart-lichess-bot`, `braveheart-selfplay`, `braveheart-trainer`, and `braveheart`, the most used, last.
    - **Seven, as the roadmap says,** found from GitHub. Code search finds only `braveheart`; reading every repository's workflows under the four owners found the other six. `Pi-Mathematical-Reasoning` and `Prog-Strength` call no Jaws workflow, and `braveheart-databricks` is applied by hand.
    - **The other answer:** a test run per switch, a task, a bot release or a site deploy, each spending money or changing what serves.
-7. **`jaws-cli` retires through the configuration. To confirm.**
+7. **`jaws-cli` retires through the configuration. Confirmed.**
    - **In the product** (Task 11), `ecr.repository` becomes optional. With it, the foundation keeps `jaws-cli`, moved under a count; without it, there is no repository. The bot images' lifecycle settings stay in `ecr`.
    - **In the hub,** the owner removes `ecr.repository` after the last switch (Task 16b), and its plan destroys `jaws-cli`. The module refuses to destroy a repository that holds images (`force_delete = false`), so the owner empties it first (O12), once the agent's scan finds no caller left.
    - **The gap it fills.** The spec says `jaws-cli` "is retired" (6.3, 6.10 step 7), not how.
    - **The other answers:** refuse `ecr.repository` in the cleanup release, which forces the retirement into that upgrade; or forget the repository with a `removed` block, and delete it by hand.
-8. **The guard after `config/` leaves: patterns in `jaws`, exact values in the hub. To confirm.**
+8. **The guard after `config/` leaves: patterns in `jaws`, exact values in the hub. Confirmed.**
    - **Why two:** today's guard builds its values from `config/`, so it can't outlive it.
-     - `jaws` (Task 13) checks every tracked file by pattern for account IDs, emails and `jwall`, which covers the owner's login. The other owner names, `LICENSE`'s holder and ruling 9's example owners, stay: the owner's call (To confirm).
+     - `jaws` (Task 13) checks every tracked file by pattern for account IDs, emails and `jwall`, which covers the owner's login. The other owner names, `LICENSE`'s holder and ruling 9's example owners, stay: the owner's call (confirmed).
      - The hub (Task 15) checks the release it pins with its own configuration's exact values: the GitHub and Databricks IDs, the zone and the owner's login, which no pattern can tell apart.
    - **Exempt:** `release-infra/` (spec 6.8); `CHANGELOG.md`, which records what releases said (the git history keeps the old tree anyway); and the lock files. `jwall` may stay in `docs/superpowers/`, whose records of the split name the hub, and in `.github/CODEOWNERS`, the maintainer's login.
    - **What the public image carries** (plan 04, Review Focus 5) is built from tracked files, `README.md` (in the package metadata) and `pyproject.toml` included, so the scan covers it.
    - **The other answer:** exact values only, at the hub's upgrade, after a release has already made a leak public.
-9. **The docs split, and the examples' names. To confirm.**
+9. **The docs split, and the examples' names. Confirmed.**
    - **The product's docs** describe Jaws for any platform, with the fixture's values in examples: `example.com`, `222222222222`, `Example-Hub/platform`, `example-owner`.
    - **The example projects keep their names** (`braveheart`, `guitar-knowledge-base`, `Braveheart-Chess` and so on), as plan 01 left them: they are public repositories, and renaming them would touch most tests for nothing. Plan 01: "Plan 07 decides whether the examples are renamed".
    - **The README's owner-only sections,** `Accounts`, `History`, `Bootstrap` and `Owner hand-off`, move to the hub's README verbatim, by counted copy, and `jaws` gets product versions of `Accounts` and `Owner hand-off`. The moved sections hold the account ID, so the agent never displays them; the owner rewords them in the hub later.
    - **`docs/consumer-note.md` goes:** the hub's "For project teams" replaced it (spec 6.1). **The design records stay,** with `<account-id>` in place of the account IDs the monitoring records spell.
    - **The other answer:** rewrite the moved sections now, or move every doc that mentions the platform to the hub.
 10. **The trust on `Jaws-Platform/jaws` goes after the last switch,** as spec 6.10 step 7 places it, though nothing assumes it from the takeover on. Until then, reverting the takeover lets `jaws` apply again.
-11. **`release-infra/`'s checks need no configuration. To confirm.**
+11. **`release-infra/`'s checks need no configuration. Confirmed.**
     - Plan 04 said its checks against `config/` "become literals". Literals in a test would spell the account outside the folder, against spec 6.8: "No account ID appears in code outside this folder".
     - So the checks hold the folder to itself (its state bucket is `jaws-terraform-state-<its account>`) and, in Actions, to GitHub's own IDs for `Jaws-Platform/jaws`.
     - **The other answer:** the literals, with the guard exempting the test that holds them.
 12. **Where the new work goes.** Plan 06's final review and plan 05's ledger left plan 07 these items.
-    - **The `jaws` changes** go in a `jaws` PR of their own, Task 1b, released before the enabling PR: the masks (ruling 14), the release's ECR Public login (ruling 15), the upgrade's commit type (ruling 17) and N1–N3 (ruling 19). So the enabling release's plans show only the hub's identity, as Task 2 expects, and Task 1b's one plan change, a policy on the release role, is read in its own PR. The enabling PR stays the owner's one sealed commit.
+    - **The `jaws` changes** go in a `jaws` PR of their own, Task 1b, released before the enabling PR: the masks (ruling 14), the release's ECR Public login (ruling 15), the upgrade's commit type (ruling 17), N1–N3 (ruling 19) and its own CI's concurrency (ruling 20). So the enabling release's plans show only the hub's identity, as Task 2 expects, and Task 1b's one plan change, a policy on the release role, is read in its own PR. The enabling PR stays the owner's one sealed commit.
     - **The ECR Public grant needs `jaws-ci` first** (Task 1a). No catalog policy grants it (`jaws-ci` v0.6.0), and every resource of the foundation comes from a module family, so a missing policy is added upstream (`jaws`'s `AGENTS.md`).
-    - **The hub's hardening** (the review's group B) is one hub PR, Task 1c. It merges before Task 3, whose required checks it ties to `platform-ci.yml`'s job names, and so before Task 5's takeover PR, whose `release.yml` its interface test covers (m15).
+    - **The hub's hardening** (the review's group B, and ruling 20's concurrency) is one hub PR, Task 1c. It merges before O2, whose release lets the hub's plans take the platform's state locks, and so before Task 3, whose required checks it ties to `platform-ci.yml`'s job names, and before Task 5's takeover PR, whose `release.yml` its interface test covers (m15).
     - **Its carry-overs go where their work is:** Task 5 adds the applying callers to `CALLERS`, `HUB_CALLERS` and `AGENTS.md`'s "The callers", and Deployments' client ID to `test_the_platform_s_apps_are_spelled_once`; Task 6 changes `test_the_platform_keeps_its_names`; and the "until plan 07" lines go with the task that ends each, Task 3 the enabling release's and Task 5 the takeover's (m3).
     - **The other answer:** fold the `jaws` changes into the enabling PR. That saves a release, but its plan would also create the new policy, and the owner's sealed PR would carry product commits.
-13. **An agent reads no plan's text; the owner does. To confirm.**
+13. **An agent reads no plan's text; the owner does. Confirmed.**
     - **Why:** Reading CI forbids a `platform / …` job's log, step summary and plan comment, which spell the account, and plan 07's other plans spell it the same way. So the plan filter, which read a job's log, goes.
     - **The agent** counts the plans that ran (`plans_that_ran`), value-free, and posts the count on the PR.
     - **The owner** reads each plan comment against its task's "Expected" before the merge it gates: O0b, O2, O3, O5, O6, O8, O10, O11 and O12. Where a comment truncates, the owner reads the rest in the run's log.
@@ -191,17 +199,17 @@ Calls this plan makes. Those marked **To confirm** are the owner's: each gives t
     - **`platform-role`:** its first step masks the account it is given and the ARN it builds, so every later step shows `***`: the role in "Assume the role", and the "could not assume" annotations.
     - **Why the rules stay:** where a caller passes the account as an input, as the appliers and the project-facing workflows take it, the step that first takes it still shows it in its header; and a plan comment goes through the API, which masks nothing.
     - **The other answer:** take the account as a secret, which GitHub masks everywhere. That changes every caller's interface, and `platform check` holds each caller's account to the configuration as a quoted literal (plan 05).
-15. **The release logs in to ECR Public; a pull request's candidate stays anonymous. To confirm.**
+15. **The release logs in to ECR Public; a pull request's candidate stays anonymous. Confirmed.**
     - **The problem:** a hub PR's candidate failed, pulling Jaws's base: "429 Too Many Requests: Data limit exceeded". ECR Public limits anonymous pulls by source address, and GitHub's hosted runners share theirs. The release's `image` job logs in only to the private registry (`platform-release.yml`:182–184), so its build (:224–235) pulls the base anonymously too.
     - **The release:** the infra apply role, which the `image` job assumes, takes `jaws-ci`'s new `ecr-public/pull` (Task 1a): `ecr-public:GetAuthorizationToken`, and `sts:GetServiceBearerToken` for ECR Public alone. The job logs in with `registry-type: public` before it builds (Task 1b). An authenticated account has 5 TB a month to the internet free, so it costs nothing here (Costs).
     - **A candidate** stays anonymous, as plan 06 built it: it builds a pull request's own `Dockerfile` with no credentials. On a 429 the owner re-runs the failed job, which lands on another runner and address (the hub's README, Task 1c).
     - **The other answer:** a pull-only role for the candidate too. A new role trusted by the hub's pull requests would join the enabling release's plan, and the job that builds a pull request's `Dockerfile` would hold `id-token: write` and credentials. It could push nothing, and the 429s would end.
-16. **Task 3 requires two plans, not three. To confirm.**
+16. **Task 3 requires two plans, not three. Confirmed.**
     - **Why:** `Monitoring plan` assumes its role with `continue-on-error` (`platform-ci.yml`:279), then skips with a notice, and its job is green. A required check met by a skip proves nothing, and would hide a broken trust. `Terraform plan` and `Data access plan` assume theirs without it, and fail red.
     - So `REQUIRED_PLATFORM_CHECKS` holds `Platform check`, `Terraform plan` and `Data access plan`. Each acceptance counts `Monitoring plan` among the plans that ran, as it counts the project plans (Review Focus 6).
     - **It departs from plan 05's "For plans 06 and 07",** which lists four `platform /` checks for the hub to require.
     - **The other answer:** Jaws fails `Monitoring plan` rather than skip it, once the hub says its roles exist. `platform-ci.yml` takes `monitoring-roles-exist` (boolean, default `false`, in Task 1b), Task 3's `ci.yml` passes `true`, and Task 3 requires all three plans.
-17. **An upgrade is releasable: it commits as `fix(deps)`. To confirm.**
+17. **An upgrade is releasable: it commits as `fix(deps)`. Confirmed.**
     - **The problem:** Jaws's upgrade commits as `chore(deps)` (`platform-upgrade.yml`:225), which Release Please hides, so an upgrade alone cuts no hub release. From the takeover, `current` and `live` would stay on the old Jaws until a `feat` or `fix` merges.
     - **How the sweep copes with `main`'s pins ahead of `current`: it doesn't.** `main`'s scheduled sweep and its by-hand applies would call the new Jaws workflows with the build `current` names, made from the old Jaws: new workflow files with an old build, the pair plan 05's ruling 7 rules out. Nothing refuses it, since `platform-image` compares no Jaws versions.
     - **So** the upgrade commits, and titles its pull request, `fix(deps): upgrade jaws to <tag>` (Task 1b), and merging it opens the hub's release PR. From the takeover, the owner merges an upgrade and then its release PR in one sitting, between 08:00 and 24:00 MT, so `main`'s pins run ahead of `current` for that sitting alone (O5).
@@ -216,12 +224,21 @@ Calls this plan makes. Those marked **To confirm** are the owner's: each gives t
     - **N2:** `docs/platform-workflows.md`'s "A re-run never takes the hub back" goes. Two failed releases re-run oldest first can still move `current` back while `live` lags behind both, since the check compares with `live`. The doc says so, and says to re-run failed releases newest first, or to roll back.
     - **N3:** the upgrade asks GitHub for the hub's own open pull request, `repos/<hub>/pulls?state=open&base=main&head=<owner>:jaws-upgrade`, rather than filtering gh's default 30 on the client. Thirty newer fork PRs from a branch of that name, or an insider's pull request into another base, then never count.
     - **The other answer,** for N1: accept only gh's exact `Not Found (HTTP 404)` from the compare. One call fewer, but the message is GitHub's, and it can't tell a missing `live` from an unknown commit.
+20. **No run is cancelled while it plans, and a stale state lock is the owner's to clear. Confirmed.**
+    - **The problem:** a plan takes its stack's state lock, an object beside the state (`use_lockfile = true`), and deletes it when it ends. A run cancelled mid-plan never gets there, so the lock stays, and every later plan or apply of that stack fails with `Error acquiring the state lock` until someone deletes it.
+      - `jaws`'s `ci.yml` cancels a pull request's running run on its next push or edit, and `data-access.yml` on its next push (`cancel-in-progress`). The hub's `ci.yml` cancels on a push, and from O2 its plans take the same locks.
+      - On 2026-11-28, two merges into `jaws`'s `main` in a row made Release Please update its PR twice. The second update cancelled the first one's `Terraform plan`, and the foundation's lock stayed until the owner deleted it. Plan 07 pushes to, edits and merges PRs often.
+    - **So no workflow cancels a run in progress:** `ci.yml` and `data-access.yml` in `jaws` (Task 1b), and `ci.yml` in the hub (Task 1c, merged before O2), set `cancel-in-progress: false`, and a test holds every workflow of each repository to it. A newer event's run waits for the running one. GitHub keeps one pending run per group and drops the older, which never started and so holds no lock. The appliers, the releases and the sweeps already never cancel.
+    - **Until Task 1b merges,** nothing pushes to, edits or merges into `jaws` while a run the event would cancel is in progress (Global Constraints).
+    - **A stale lock is the owner's to clear** (OL), since it takes the production account. The agent then re-runs the failed job.
+    - **The cost:** a superseded run runs to its end, on GitHub's runners, which are free for public repositories, with a few more requests in C3.
+    - **The other answer:** pull requests' plans run with `-lock=false`, so a cancelled plan leaves nothing behind, and a push still cancels a stale run at once. But a plan would no longer wait for a running apply, which is what `data-access.yml`'s comment says the lock is for, and it could read the state mid-apply.
 
 ## Costs, for the owner's go-ahead (G0)
 
 The owner's rule is "don't spend any money in the cloud". Plan 06's D5 costs start in this plan.
 - **G0 is given:** C1, C2 and C3 approved by the owner on 2026-11-27 ("Yes, C1, C2, C3 all look good from a cost perspective").
-- A new cost line would wait for its own go-ahead, apart from C1–C3. Folding in plan 06's final review adds none: the release's authenticated pulls of the public base are free at this volume (below).
+- A new cost line would wait for its own go-ahead, apart from C1–C3. Folding in plan 06's final review and ruling 20 adds none: the release's authenticated pulls of the public base are free at this volume (below), and a superseded run that ruling 20 lets finish runs on GitHub's runners, free for public repositories.
 - The estimates use plan 04's measured image size (about 283 MiB) and plan 05's cache (each repository pulls a build once).
 
 | | What | Starts | Estimate |
@@ -256,7 +273,7 @@ The owner's rule is "don't spend any money in the cloud". Plan 06's D5 costs sta
 | 3 | owner | G0 | every cost is approved: given on 2026-11-27 |
 | 4 | agent, owner | Task 1a, O0a | `jaws-ci`'s release with `ecr-public/pull` is on the Terraform Registry |
 | 5 | agent, owner | Task 1b, O0b | Task 1b's release has applied |
-| 6 | agent, owner | Task 1c, O0c | merged before O4; it may run alongside Tasks 1a, 1b and 2 |
+| 6 | agent, owner | Task 1c, O0c | merged before O2 (ruling 20); it may run alongside Tasks 1a, 1b and 2 |
 | 7 | agent, owner | Task 2, O1 | the PR's plans ran, and read as Task 2 expects |
 | 8 | owner | O2 | the enabling release has applied |
 | 9 | owner, agent | O3 | every plan ran, and reads `No changes.` |
@@ -273,6 +290,8 @@ The owner's rule is "don't spend any money in the cloud". Plan 06's D5 costs sta
 | 20 | agent, owner | Task 16a, O11 | released |
 | 21 | agent, owner | Task 16b, O12 | released: plan 07 is done |
 
+**OL,** clearing a stale state lock, is the owner's whenever a plan fails on one, at any step (ruling 20).
+
 ## Owner steps
 
 The agent does none of these. Each says what to check before and after.
@@ -288,7 +307,7 @@ The agent does none of these. Each says what to check before and after.
   - **Before:** Task 1b's checks pass, its plans ran, and their comments read as Task 1b, Step 7 expects; it is 08:00–24:00 MT.
   - **Do:** merge Task 1b's PR, then the Release Please PR.
   - **After:** the release's `Terraform apply` and `Monitoring apply` succeeded. Within the hour the hub's upgrade PR to it opens: merge it once `platform / Platform check` and `tests` pass (its plans stay red until O2), or leave it for the enabling release's upgrade, which replaces it.
-- **O0c. The hub's hardening** (Task 1c). Merge it, before O4. It changes nothing in AWS.
+- **O0c. The hub's hardening** (Task 1c). Merge it before O2, from which the hub's plans take the platform's state locks (ruling 20). It changes nothing in AWS.
 - **O1. The enabling edit** (Task 2, Step 2). On `hub-split/07-enabling`:
   - add plan 06's H4 `platform` lines to `config/platform.yaml`, verbatim and with the same IDs, after the first entry;
   - commit it as `feat(config): trust the hub and create its image repository`, and push.
@@ -303,7 +322,7 @@ The agent does none of these. Each says what to check before and after.
   - **The agent** posts `plans_that_ran`'s output as a PR comment. Expected: `Terraform plan`, `Monitoring plan`, `Data access plan`, and every `Site plan`, `Bot plan` and `Databricks plan` passed, each with its comment, and `0 plans skipped`. A green check alone doesn't prove its plan ran (Review Focus 6).
   - **Accept** when every plan ran and every plan comment reads `No changes.`, with ruling 5's exceptions only. Then merge the upgrade PR.
   - **If a plan shows a change, stop.** Nothing merges in the hub until the change is explained. A product fix is a `jaws` release and a new upgrade PR, and the acceptance starts again.
-- **O4. Require the plans.** Merge Task 3's PR, then run the hub's `scripts/apply-repo-settings.sh`. **After:** `gh api repos/JWall-Engineering/platform/rulesets/<main's id>` lists the three `platform /` checks (ruling 16; four under its other answer). The run also maintains the `live` and `live-tag` rulesets and `prod`, as the script does each time.
+- **O4. Require the plans.** Merge Task 3's PR, then run the hub's `scripts/apply-repo-settings.sh`. **After:** `gh api repos/JWall-Engineering/platform/rulesets/<main's id>` lists the three `platform /` checks (ruling 16). The run also maintains the `live` and `live-tag` rulesets and `prod`, as the script does each time.
 - **O5. The takeover,** in one sitting between 08:00 and 24:00 MT, with an hour to spare.
   - **Before:**
     - Tasks 4 and 5's PRs are green;
@@ -340,7 +359,7 @@ The agent does none of these. Each says what to check before and after.
 - **O10. The cleanup in `jaws`.**
   - **Before:** the seven switches have merged, and the agent's scan (the command in Task 16b, Step 1, run after the seventh switch) finds no caller of `Jaws-Platform/jaws`'s workflows in a project. Merge the hub's README PR (Task 12) first.
   - **Do:** run `jaws`'s `scripts/apply-repo-settings.sh` from the cleanup branch; merge Task 14's PR; then merge its release PR between 08:00 and 24:00 MT. It applies nothing, but it is the hub's next upgrade.
-  - **After:** the release publishes the public image. The hub's upgrade PR's plans ran, and read `No changes.` apart from `moved:` lines for `module.sites_image` (Task 11). Merge it, then the release PR it opens (ruling 17), in one sitting between 08:00 and 24:00 MT: the cleanup release goes live then. Under ruling 17's other answer the upgrade's `chore(deps)` commit opens no release PR, and the cleanup release goes live with Task 16a's.
+  - **After:** the release publishes the public image. The hub's upgrade PR's plans ran, and read `No changes.` apart from `moved:` lines for `module.sites_image` (Task 11). Merge it, then the release PR it opens (ruling 17), in one sitting between 08:00 and 24:00 MT: the cleanup release goes live then.
 - **O11. The old trust** (Task 16a). Commit the hub's `config/platform.yaml` without its first entry, `Jaws-Platform/jaws`. Merge once its plans ran and their comments read as Task 16a expects, then the release PR, between 08:00 and 24:00 MT.
 - **O12. `jaws-cli`** (Task 16b).
   - **Before:** the agent's scan finds no caller. Then empty the repository with the production account's admin profile:
@@ -354,6 +373,18 @@ The agent does none of these. Each says what to check before and after.
     Expected: `0`. Otherwise run both again until `list-images` returns `[]`.
   - **Do:** commit the hub's `config/tool.yaml` without `ecr.repository` on Task 16b's branch. Merge once its plans ran and their comments read as Task 16b expects, then the release PR, between 08:00 and 24:00 MT.
   - **After:** `jaws-cli` is gone. Optionally, delete `jaws`'s `prod` environment, its `JAWS_APP_CLIENT_ID` variable and its `JAWS_APP_PRIVATE_KEY` secret: nothing has used them since the takeover.
+- **OL. A stale state lock,** whenever a plan fails with `Error acquiring the state lock` (ruling 20).
+  - **Before:** read the failed job's log. Its `Lock Info` gives the lock's `ID` and `Path`. Check that no run that plans or applies that stack is in progress, in `jaws` or the hub: a live lock reads the same, and deleting one under a running apply lets a second writer in.
+  - **Do,** with the production account's admin profile, which holds the state bucket:
+
+    ```sh
+    aws sso login --profile jaws-prod
+    lock="s3://<Path>.tflock"
+    aws s3 cp "$lock" - --region us-east-1 --profile jaws-prod | jq -r .ID
+    ```
+
+    It must print the log's `ID`. Otherwise stop. Then delete it: `aws s3 rm "$lock" --region us-east-1 --profile jaws-prod`.
+  - **After:** the agent re-runs the failed job (`gh run rerun <run> --failed`), and its plan passes. The owner cleared the foundation's lock this way on 2026-11-28.
 
 ---
 
@@ -443,8 +474,9 @@ The body says why: a hub's release builds from Jaws's public base, and ECR Publi
 - Modify, by counted substitution (Step 3): every `Jaws-Platform/jaws-ci/aws` module pin, `0.6.0`, in every root that pins one, and the family's line in `src/jaws/product.yaml`. `AGENTS.md` bumps every pin of a family together, and `tests/test_versions.py` checks it.
 - Modify: `foundation/ci-roles.tf`: `module "infra_ci_apply"`'s `policies`
 - Modify: `.github/workflows/platform-release.yml`, `.github/workflows/platform-ci.yml`, `.github/workflows/platform-upgrade.yml` and `.github/actions/platform-role/action.yml`
-- Modify: `docs/platform-workflows.md`: "The identity" (what is masked), "The candidate" (a 429), "The build and its tags" (the login), "Re-running a failed job" (N2) and "Upgrades" (`fix(deps)`)
-- Test: `foundation/tests/foundation.tftest.hcl`, `tests/test_platform_release.py`, `tests/test_platform_ci.py`, `tests/test_platform_actions.py`, `tests/test_platform_upgrade.py`
+- Modify: `.github/workflows/ci.yml` and `.github/workflows/data-access.yml`: `cancel-in-progress: false`, and the comments above it (ruling 20)
+- Modify: `docs/platform-workflows.md`: "The identity" (what is masked), "The candidate" (a 429), "The build and its tags" (the login), "Re-running a failed job" (N2, and a plan that fails on a stale state lock, which the hub's owner clears before the re-run: ruling 20) and "Upgrades" (`fix(deps)`)
+- Test: `foundation/tests/foundation.tftest.hcl`, `tests/test_platform_release.py`, `tests/test_platform_ci.py`, `tests/test_platform_actions.py`, `tests/test_platform_upgrade.py`, `tests/test_workflow_roles.py`
 
 **Interfaces:**
 - Consumes `jaws-ci` `<ci-version>`'s `ecr-public/pull` (Task 1a).
@@ -456,7 +488,7 @@ The body says why: a hub's release builds from Jaws's public base, and ECR Publi
   - `platform-role`'s first step masks the account it is given and the ARN it builds.
 - Produces, for ruling 17: `platform-upgrade.yml` commits, and titles its pull request, `fix(deps): upgrade jaws to <tag>`.
 - Produces, for ruling 19: N1's lookup of `live` in `platform-release.yml`'s three `newest` steps; N2's correction; and N3's lookup, `gh api "repos/$GH_REPO/pulls?state=open&base=main&head=${GH_REPO%%/*}:jaws-upgrade"`.
-- Under ruling 16's other answer only: `platform-ci.yml` takes `monitoring-roles-exist` (boolean, default `false`). With `true`, `Monitoring plan` fails, rather than skips, when it can't assume its role.
+- Produces, for ruling 20: `ci.yml`'s and `data-access.yml`'s `concurrency` keep their groups and set `cancel-in-progress: false`, so no workflow of `jaws` cancels a run in progress.
 - Otherwise the interfaces the hub calls don't change: `platform-ci.yml` and `platform-upgrade.yml` take the same inputs and secrets.
 
 - [ ] **Step 0: Branch:** `git fetch origin && git switch -c hub-split/07-prepare origin/main`
@@ -469,10 +501,11 @@ The body says why: a hub's release builds from Jaws's public base, and ECR Publi
   - **N1** (`tests/test_platform_release.py`): `test_a_release_no_older_than_live_goes_on`'s `no-live-yet` case answers the branch lookup with a 404, and compares nothing. `test_a_compare_that_fails_while_live_exists_stops_the_job`: with `live` found, a compare that answers 404 (a history with no common ancestor, or an unknown commit) stops the job, naming the commit. The other cases look `live` up first.
   - **N3** (`tests/test_platform_upgrade.py`): `test_the_upgrade_asks_github_for_the_hub_s_own_pull_request_into_main`: the lookup is one `gh api` call of `repos/<hub>/pulls` with `state=open`, `base=main` and `head=<owner>:jaws-upgrade`. The fork tests keep passing.
   - **Ruling 17:** the tests that read the upgrade's message and title expect `fix(deps): upgrade jaws to <tag>`.
+  - **Ruling 20** (`tests/test_workflow_roles.py`): `test_no_workflow_cancels_a_run_in_progress`, over every workflow: no `concurrency`, at the top or in a job, sets `cancel-in-progress` to anything but `false`. Today it fails on `ci.yml` and `data-access.yml`.
 
 - [ ] **Step 2: Run them and watch them fail**
 
-Run: `uv run pytest -q -o addopts="" tests/test_platform_release.py tests/test_platform_ci.py tests/test_platform_actions.py tests/test_platform_upgrade.py; (cd foundation && terraform init -backend=false >/dev/null 2>&1 && terraform test -no-color 2>&1 | tail -1)`
+Run: `uv run pytest -q -o addopts="" tests/test_platform_release.py tests/test_platform_ci.py tests/test_platform_actions.py tests/test_platform_upgrade.py tests/test_workflow_roles.py; (cd foundation && terraform init -backend=false >/dev/null 2>&1 && terraform test -no-color 2>&1 | tail -1)`
 Expected: FAIL in each new test.
 
 - [ ] **Step 3: Bump `jaws-ci` by counted substitution, printing only counts.** Each pin's `version` line follows its `source` line. Run it with `bash`, since zsh doesn't split `$files`.
@@ -491,13 +524,14 @@ git add -u -- '*.tf' src/jaws/product.yaml && git commit -m "chore(deps): take t
 Expected: `N` and `0` before, then `0` and the same `N`; then `test_versions.py`'s `passed` line.
 
 - [ ] **Step 4: Implement the rest** per the Interfaces, one change at a time, committing each once its tests pass, in this order:
-  1. `feat(foundation): let the release role log in to ecr public` (`foundation/`);
-  2. `fix(workflows): log in to ecr public before a release builds the hub's image`;
-  3. `fix(workflows): take only a missing live branch as the hub's first release` (N1);
-  4. `fix(workflows): mask the platform's account in the hub's ci and roles`;
-  5. `fix(workflows): find the hub's own upgrade pull request on the server` (N3);
-  6. `fix(workflows): commit a jaws upgrade as a fix, so the hub releases it` (ruling 17);
-  7. `docs(workflows): say what a re-run can move back, and what the hub's logs mask` (N2, and the Files' other sections).
+  1. `ci(workflows): never cancel a pull request's run while it plans` (ruling 20);
+  2. `feat(foundation): let the release role log in to ecr public` (`foundation/`);
+  3. `fix(workflows): log in to ecr public before a release builds the hub's image`;
+  4. `fix(workflows): take only a missing live branch as the hub's first release` (N1);
+  5. `fix(workflows): mask the platform's account in the hub's ci and roles`;
+  6. `fix(workflows): find the hub's own upgrade pull request on the server` (N3);
+  7. `fix(workflows): commit a jaws upgrade as a fix, so the hub releases it` (ruling 17);
+  8. `docs(workflows): say what a re-run can move back, what the logs mask, and who clears a lock` (N2, ruling 20, and the Files' other sections).
 
 - [ ] **Step 5: Run everything and watch it pass**
 
@@ -511,7 +545,7 @@ git push -u origin hub-split/07-prepare
 gh pr create --title "feat(workflows): log in to ecr public for the hub's release build, and mask its account" --body-file <filled template>
 ```
 
-The body says why (rulings 12, 14, 15, 17 and 19), and that its plan's one change is the release role's new policy.
+The body says why (rulings 12, 14, 15, 17, 19 and 20), and that its plan's one change is the release role's new policy.
 
 - [ ] **Step 7: Count the plans that ran, and hand their reading to the owner (O0b)**
 
@@ -524,11 +558,11 @@ Expected: a `pass` line for each plan check, their headers, and `0 plans skipped
 
 ### Task 1c: The hub hardens its checks before the takeover
 
-**Repository:** the hub, branch `harden-checks`. **When:** Task 1's PR has merged. It may run alongside Tasks 1a and 1b. The owner merges it before O4 (O0c), and so before Task 5's takeover PR, whose `release.yml` its interface test covers (m15).
+**Repository:** the hub, branch `harden-checks`. **When:** Task 1's PR has merged. It may run alongside Tasks 1a and 1b. The owner merges it in O0c, before O2, whose release lets the hub's plans take the platform's state locks (ruling 20), and so before O4 and Task 5's takeover PR, whose `release.yml` its interface test covers (m15).
 
 **Files:**
 - Modify: `tests/platform/test_callers.py`, `tests/platform/test_ci.py`, `tests/platform/test_owner_folders.py`
-- Modify: `.github/workflows/ci.yml`: `tflint_version` in the `owner-access` and `billing-export` jobs
+- Modify: `.github/workflows/ci.yml`: `tflint_version` in the `owner-access` and `billing-export` jobs, and `cancel-in-progress: false` (ruling 20)
 - Modify: `README.md` ("Upgrading Jaws")
 
 **Interfaces** (plan 06's final review, group B):
@@ -543,9 +577,11 @@ Expected: a `pass` line for each plan check, their headers, and `0 plans skipped
 - **Minor 1:** `test_every_required_platform_check_is_a_job_of_platform_ci`: each `platform / X` in `REQUIRED_PLATFORM_CHECKS` is the `name` of a job of `jaws_workflow("platform-ci.yml")`. A Jaws release that renames one then fails its upgrade PR, rather than leaving it waiting on a check no job reports.
 - **Minor 4:** `test_ci_only_checks_the_owner_s_folders` also matches `owner/`, and reads every file under `.github/actions/`. Only `ci.yml`'s two jobs may name the owner's folders.
 - **Minor 5:** both `tflint_version`s are one exact release, `vX.Y.Z`: the newest when Task 1c runs (`gh release view -R terraform-linters/tflint --json tagName --jq .tagName`). `test_tflint_is_pinned_to_one_release` checks it.
-- **Minor 6, and a candidate's 429,** in README's "Upgrading Jaws":
+- **Ruling 20:** `ci.yml`'s `concurrency` keeps `CI_GROUP` and sets `cancel-in-progress: false`: from O2 its plans take the platform's state locks, and a push that cancelled one mid-plan would leave its lock behind. `test_an_edit_never_runs_or_cancels_the_platform_s_checks` expects `False`, and `test_no_workflow_cancels_a_run_in_progress` (`tests/platform/test_ci.py`) holds every workflow under `.github/workflows/` to it, as `jaws`'s does, Task 5's applying callers included.
+- **Minor 6, a candidate's 429 and a stale lock,** in README's "Upgrading Jaws":
   - ruff is Jaws's. The `tests` job runs it from the pinned release's lock (`ci.yml`'s "Format, lint and test"), so an upgrade can bring a ruff that formats the tests otherwise. The fix is a format commit, `style(repo): format the tests as jaws <tag>'s ruff does`, on a branch from `jaws-upgrade`, in its own pull request, as the README says of a workflow fix;
-  - a candidate pulls Jaws's base from ECR Public anonymously, and GitHub's runners share their addresses, so `platform / Platform check` can fail with `429 Too Many Requests: Data limit exceeded`. Re-run the failed job (ruling 15).
+  - a candidate pulls Jaws's base from ECR Public anonymously, and GitHub's runners share their addresses, so `platform / Platform check` can fail with `429 Too Many Requests: Data limit exceeded`. Re-run the failed job (ruling 15);
+  - a plan that fails with `Error acquiring the state lock`, while nothing else plans or applies its stack, holds a stale lock: the owner clears it as `jaws`'s `docs/platform-workflows.md` says (Task 1b), then re-runs the job (ruling 20).
 - Each new check also fails on a planted input, as `test_the_scan_for_unmasked_accounts_fails_on_planted_numbers` does: a call spelled `jaws-platform/JAWS`, a `.yaml` caller, a call that misses a required input, a renamed plan check, an action that names `owner/`.
 
 - [ ] **Step 0: Branch:** `git fetch origin && git switch -c harden-checks origin/main`
@@ -555,7 +591,7 @@ Expected: a `pass` line for each plan check, their headers, and `0 plans skipped
 - [ ] **Step 2: Run them and watch them fail**
 
 Run: `uv run --project .jaws-tool --locked pytest -q -o addopts="" tests/platform/test_callers.py tests/platform/test_ci.py tests/platform/test_owner_folders.py`
-Expected: FAIL in `test_tflint_is_pinned_to_one_release`, and in each planted-input test until its helper reads the new case. The checks of the hub's own files pass: every call there is canonical and complete today.
+Expected: FAIL in `test_tflint_is_pinned_to_one_release`, `test_an_edit_never_runs_or_cancels_the_platform_s_checks` and `test_no_workflow_cancels_a_run_in_progress`, and in each planted-input test until its helper reads the new case. The checks of the hub's own files pass: every call there is canonical and complete today.
 
 - [ ] **Step 3: Implement it:** the helpers, the pin and the README.
 
@@ -570,8 +606,8 @@ Expected: PASS, with the `N passed` line.
 git add tests/platform/test_callers.py tests/platform/test_ci.py
 git commit -m "test(workflows): check every jaws call's spelling and interface, and the plan checks' names"
 git add tests/platform/test_owner_folders.py && git commit -m "test(owner): guard owner/ and the composite actions too"
-git add .github/workflows/ci.yml && git commit -m "ci(owner): pin tflint to one release"
-git add README.md && git commit -m "docs(repo): say how to fix an upgrade's ruff and a candidate's ecr public limit"
+git add .github/workflows/ci.yml && git commit -m "ci(repo): pin tflint to one release, and never cancel a run while it plans"
+git add README.md && git commit -m "docs(repo): say how to fix an upgrade's ruff, a candidate's ecr public limit and a stale lock"
 git push -u origin harden-checks
 gh pr create --title "test(workflows): harden the hub's checks before the takeover" --body-file <filled template>
 ```
@@ -655,7 +691,6 @@ Expected: a `pass` line for each plan check, their headers, and `0 plans skipped
 
 **Interfaces:**
 - Produces `REQUIRED_PLATFORM_CHECKS = ["platform / Platform check", "platform / Terraform plan", "platform / Data access plan"]` (ruling 16). `REQUIRED_CHECKS` gains the same two plans. Task 1c's `test_every_required_platform_check_is_a_job_of_platform_ci` holds each to a job of `platform-ci.yml`.
-- Under ruling 16's other answer: `"platform / Monitoring plan"` too, as plan 05's "For plans 06 and 07" lists it, and `ci.yml`'s `platform` job passes `monitoring-roles-exist: true` (Task 1b).
 
 - [ ] **Step 0: Branch:** `git fetch origin && git switch -c require-plans origin/main`
 
@@ -691,7 +726,7 @@ Expected CI: the three required `platform /` checks pass, and `plans_that_ran JW
 
 ### Task 4: `jaws` stops applying, sweeping and planning the platform
 
-**Repository:** `jaws`, branch `hub-split/07-takeover`. **When:** O4 is done, and the owner has confirmed ruling 3. Otherwise the release keeps its `account` and `image` jobs, with `image` rewired off the removed `apply` (ruling 3's other answer); `test_the_release_publishes_only_the_public_image` lists them; and `test_they_reach_aws_only_to_publish` allows the infra apply role in `image`. The owner merges it in O5, not before.
+**Repository:** `jaws`, branch `hub-split/07-takeover`. **When:** O4 is done (ruling 3 is confirmed). The owner merges it in O5, not before.
 
 **Files:**
 - Delete:
@@ -1658,7 +1693,7 @@ gh pr create --title "feat(config): stop trusting jaws's workflows now that the 
 ```
 
 Run `plans_that_ran JWall-Engineering/platform <n>` once CI has run, and post its output. Expected: every plan ran, with `0 plans skipped`. The owner then reads the comments, expecting:
-- `Terraform plan` and `Monitoring plan`: `0 to add`, `0 to destroy`, only `updated in-place`. Under ruling 17's other answer, if the cleanup release hasn't been released yet, also the `moved:` lines for `module.sites_image`;
+- `Terraform plan` and `Monitoring plan`: `0 to add`, `0 to destroy`, only `updated in-place`;
 - only `assume_role_policy`, `description`, `comment`, `tags` and `tags_all` changing, with the node's `public_ip` output in hours;
 - every other plan reads `No changes.`
 
