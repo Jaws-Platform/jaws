@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.0](https://github.com/Jaws-Platform/jaws/compare/v0.83.0...v0.84.0) (2026-11-28)
+
+
+### Features
+
+* **config:** trust the hub and create its image repository ([#343](https://github.com/Jaws-Platform/jaws/issues/343)) ([ddf9aa5](https://github.com/Jaws-Platform/jaws/commit/ddf9aa5c559f82dfc2b792b7e116b9eca488f8b8))
+
 ## [0.83.0](https://github.com/Jaws-Platform/jaws/compare/v0.82.0...v0.83.0) (2026-11-28)
 
 
