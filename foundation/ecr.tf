@@ -9,7 +9,7 @@
 # (ecr/pull) and this repo's apply role, which acts as the hub's release role,
 # pushes it. jaws-ci's ECR policies take several repositories: each further one
 # adds an ecr/pull-<n> or ecr/push-<n> policy, so with a hub the infra apply role
-# holds eight managed policies (five, plus ecr/pull, ecr/pull-2 and ecr/push-2),
+# holds nine managed policies (six, plus ecr/pull, ecr/pull-2 and ecr/push-2),
 # every other role one more than today (ecr/pull, or ecr/pull-2 on a site role), none above IAM's limit of ten.
 
 locals {

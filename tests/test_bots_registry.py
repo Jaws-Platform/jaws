@@ -681,6 +681,7 @@ def test_infra_roles_read_the_databricks_secret() -> None:
         "foundation/manage",
         "ecr/push",
         "databricks/read",
+        "ecr-public/pull",
     ]
     for block in (plan, apply):
         assert "databricks = local.infra_ci.databricks" in _squashed(block)

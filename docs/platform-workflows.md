@@ -41,6 +41,17 @@ holds each literal to its configuration: `jaws platform check` compares them
 with what the configuration in the pull request's candidate image says, and
 fails a pull request where they disagree.
 
+Jaws masks the account where it first reads it, so a job's later log lines
+show `***` in its place. Each `platform-ci.yml` job reads it from the
+candidate, offline, and masks it before any step names it. `platform-role`
+masks the account it is given and the role ARN it builds, so the role shows as
+`***` in `Assume the role` and in the annotations that name it. The masks
+don't cover everything. Where a caller passes `account-id` as an input, as the
+release, the rollback, the applies, the sweep and the project-facing workflows
+take it, the header of the step that first takes it still shows it. A plan
+comment goes through GitHub's API, which masks nothing. So the account can
+still show in a hub's public logs, and in its plan comments.
+
 ### The image's tags, and one build per run
 
 Each hub release builds the image from the release commit and tags it
@@ -231,6 +242,13 @@ the candidate.
    pull request's head commit and the Jaws base, and its image ID is the one the
    runner reports.
 
+The job holds no credentials, so the build pulls the Jaws base from ECR Public
+anonymously. ECR Public limits anonymous pulls by source address, and GitHub's
+hosted runners share theirs, so a build can fail with `429 Too Many Requests`
+(`Data limit exceeded`). Re-run the failed job: it lands on another runner,
+with another address. A release's build logs in to ECR Public first
+([The build and its tags](#the-build-and-its-tags)).
+
 The candidate is never pushed (ruling 5). An ECR push grant can't be limited by
 tag, so a pull request role that could push a candidate could also move
 `current`. The job saves the candidate (`docker save`) as this run's artifact
@@ -249,9 +267,11 @@ Inside the candidate, offline (`docker run --network none`), the job:
 - runs `jaws platform check`, with the checkout mounted read-only at `/hub`;
 - reads the platform's identity and gates with
   `config env --monitoring --databricks --brand --platform`, and the projects
-  with `config projects site bot research databricks`. Each plan job builds its
-  role from that identity with `platform-role`, and the `projects` job's matrix
-  is that list.
+  with `config projects site bot research databricks`. The `projects` job's
+  matrix is that list. Each plan job builds its role from that identity with
+  `platform-role`, but for the account: GitHub drops a job output that holds a
+  masked value, so each plan job loads the candidate first, and reads and masks
+  the account itself ([The identity](#the-identity)).
 
 ### What the check holds
 
@@ -300,7 +320,7 @@ on:
     types: [opened, synchronize, reopened]
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false # a cancelled plan leaves its state lock behind
 permissions: {}
 jobs:
   ci:
@@ -355,6 +375,14 @@ a tag that never moves ([the tags](#the-images-tags-and-one-build-per-run)). It
 also loads the build on the runner, to read offline whether its configuration
 has a monitoring section (`config env --monitoring`), which `monitoring-apply`
 waits for.
+
+Before it builds, the job logs in to ECR Public as the `infra` apply role,
+whose `ecr-public/pull` allows the login. So the build pulls its Jaws base
+logged in, never anonymously, as a candidate does
+([The candidate](#the-candidate)), and ECR Public's limit on anonymous pulls,
+which GitHub's hosted runners share, can't fail a release. An account's pulls
+are free up to 5 TB a month. A re-run that reuses its build pulls nothing, and
+doesn't log in.
 
 Every later job takes the build by the digest the `image` job outputs, never
 by a tag. That digest is the one ECR has for `sha-<commit>`: a re-run's lookup
@@ -432,17 +460,26 @@ moves, so a second push would fail. Don't re-run all the jobs: Release Please
 would run again, find nothing left to release, and every later job would be
 skipped.
 
-A re-run never takes the hub back. Once a newer release is live, re-running an
-older release's job would apply the older configuration, or move `current` back
-to its build while `live` keeps the newer workflow files: the pair ruling 7
-rules out. So `apply`, `current` and `monitoring-apply` each first compare the
-release commit with `live`, with the job's own token, before they change
-anything. They go on while `live` is behind the release commit or at it, or
-doesn't exist yet, before the hub's first release. When `live` is ahead, the
-job stops with "a newer release is live". Any other answer, such as histories
-that have diverged or an error from GitHub, stops it too, naming the answer. To
-go back to an older release, run [the rollback](#rolling-back), which moves
-both on purpose.
+Once a newer release is live, re-running an older release's job would apply
+the older configuration, or move `current` back to its build while `live`
+keeps the newer workflow files: the pair ruling 7 rules out. So `apply`,
+`current` and `monitoring-apply` each first look the branch `live` up, then
+compare the release commit with it, with the job's own token, before they
+change anything. Only `live`'s own 404 means the hub's first release, whose
+`live` job creates it. With `live` there, they go on while it is behind the
+release commit or at it. When it is ahead, the job stops with "a newer release
+is live". Any other answer stops it too, naming the answer: histories that have
+diverged, a 404 from the compare, for a commit GitHub doesn't know or
+histories with no common ancestor, or an error from GitHub. To go back to an
+older release, run [the rollback](#rolling-back), which moves both on purpose.
+
+The check compares with `live`, not `current`, so a re-run can still move
+`current` back. While `live` lags behind two failed releases, as when the newer
+one failed after moving `current` and before moving `live`, a re-run of the
+older one passes the check, and its `current` job moves `current` back to the
+older build. So re-run failed releases newest first: once the newer one has
+moved `live`, a re-run of the older one stops at the check. Or skip the
+re-runs, and roll back to the release you want.
 
 The jobs that change something each hold the concurrency group
 `platform-release`, as the rollback's job does, and never cancel one in
@@ -453,6 +490,19 @@ could cancel one. Their needs run them in turn instead: `image`, `apply`,
 cancel: when a release and a rollback, or two releases, overlap, a waiting job
 can be cancelled rather than failed. Re-run it the same way, or run the
 rollback again.
+
+A plan or an apply that fails with `Error acquiring the state lock` found its
+stack's state lock held. A plan or an apply takes the lock and deletes it when
+it ends, so a run cancelled mid-plan leaves its lock behind, and every later
+plan or apply of that stack fails until the lock is deleted. No workflow of
+Jaws cancels a run in progress, and neither does a hub's CI caller written as
+[its caller](#the-caller) shows, but a run cancelled by hand can still leave
+one. Deleting it takes the platform account's admin credentials, so it is the
+hub's owner's to clear: the failed job's log gives the lock's `ID` and `Path`
+under `Lock Info`. A lock held by a run in progress reads the same, and
+deleting it would let a second writer in, so the owner first checks that no
+run that plans or applies the stack is in progress. Then re-run the failed
+job.
 
 ### The caller
 
@@ -677,29 +727,37 @@ pin, the job ends with the notice "Jaws `<pin>` is the newest release". A base
 outside ECR Public, or a registry error, stops the job.
 
 A newer release is committed on the branch `jaws-upgrade`, as the App's bot,
-`<app-slug>[bot]`, with the message `chore(deps): upgrade jaws to <tag>`. The
+`<app-slug>[bot]`, with the message `fix(deps): upgrade jaws to <tag>`. The
 commit holds the bumped files only. It never holds the tool's checkout,
 `.jaws-tool/`, even in a hub whose `.gitignore` doesn't list it. The job then
 opens the pull request against `main`, or updates the open one. Its title is
 the commit's, and its body names both releases and links Jaws's changes
 between them, `https://github.com/Jaws-Platform/jaws/compare/<pin>...<tag>`.
 
+The upgrade is a `fix`, so merging it opens the hub's release PR. Release
+Please hides a `chore`, so an upgrade alone would cut no release, and `current`
+and `live` would stay on the old Jaws while `main`'s callers call the new
+one's workflows. Merge the upgrade, then the release PR it opens, in one
+sitting ([When to release](#when-to-release)).
+
 There is one upgrade pull request at a time, on one branch, updated in place
-(ruling 12). Only the hub's own pull request from `jaws-upgrade` counts. GitHub
-also lists a fork's pull request from a branch of that name, and anyone can
-open one, so a run ignores pull requests from forks: a fork's can't hold the
-upgrade back, and is never retitled as the upgrade. While the hub's is open
-with a title that names the newest release ([A red upgrade](#a-red-upgrade)
-says when a title names it), or while its branch, `jaws-upgrade`, already holds
-the same files, a run pushes nothing and edits nothing, with the notice "the
-upgrade to `<tag>` is open". So the hub's CI runs once for each release rather
-than every hour, and a fix pushed onto the branch stays. When `jaws-upgrade`
-holds the same files but no pull request is open, as when an earlier run's push
-landed but its pull request wasn't opened, a run opens the pull request without
-pushing, with a notice that says so. Closing the upgrade's pull request
-therefore doesn't skip its release: the next run opens it again. A newer
-release force-pushes `jaws-upgrade`, then edits the pull request's title and
-body, or opens one.
+(ruling 12). Only the hub's own pull request from `jaws-upgrade` into `main`
+counts. A run asks GitHub for the open pull requests into `main` from the hub
+owner's `jaws-upgrade`, so no number of other pull requests crowds it out of
+the answer, and of those it keeps the hub's own. Anyone can open a pull
+request from a fork's branch of that name, so a run ignores pull requests from
+forks: a fork's can't hold the upgrade back, and is never retitled as the
+upgrade. While the hub's is open with a title that names the newest release
+([A red upgrade](#a-red-upgrade) says when a title names it), or while its
+branch, `jaws-upgrade`, already holds the same files, a run pushes nothing and
+edits nothing, with the notice "the upgrade to `<tag>` is open". So the hub's
+CI runs once for each release rather than every hour, and a fix pushed onto
+the branch stays. When `jaws-upgrade` holds the same files but no pull request
+is open, as when an earlier run's push landed but its pull request wasn't
+opened, a run opens the pull request without pushing, with a notice that says
+so. Closing the upgrade's pull request therefore doesn't skip its release: the
+next run opens it again. A newer release force-pushes `jaws-upgrade`, then
+edits the pull request's title and body, or opens one.
 
 The hourly schedule keeps the pin inside what ECR Public holds. Until v1, it
 keeps only the newest ten Jaws versions, about two days of releases, and
@@ -717,14 +775,14 @@ fails:
    two versions, which the body's compare link spans.
 2. Fix the configuration on `jaws-upgrade`, in the same pull request. The
    upgrade and its fix are then one hub pull request, as spec 6.5 asks.
-3. Merge it once its checks pass. Like any merge to `main`, it then goes out
-   with the hub's next release.
+3. Merge it once its checks pass. As a `fix`, it opens the hub's release PR:
+   merge that too, and the release takes the upgrade and its fix live.
 
 While the fix is pending, keep the release's tag in the pull request's title:
 a run leaves the branch alone while the title names the newest release. The
 title names it when the tag stands as a whole version, with no letter, digit
 or `.` just before it, and no digit, nor a `.` and a digit, just after it. So
-`chore(deps): upgrade jaws to v0.10.0, fix sites` and `Upgrade Jaws (v0.10.0)`
+`fix(deps): upgrade jaws to v0.10.0, fix sites` and `Upgrade Jaws (v0.10.0)`
 name `v0.10.0`, and `v0.10.01` and `v0.10.0.1` don't. A newer Jaws release
 replaces the branch with a fresh bump, so a fix that hasn't merged by then goes
 onto the new bump again.

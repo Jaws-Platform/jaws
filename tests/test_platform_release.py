@@ -120,7 +120,9 @@ esac
 #: only a valid one. A PATCH fails with FAKE_PATCH_ERROR and a POST with FAKE_POST_ERROR when
 #: set, as gh fails: GitHub's answer on stdout, its message on stderr, exit 1. A compare, asked
 #: for its answer's `--jq .status`, prints FAKE_STATUS, or fails with FAKE_COMPARE_ERROR, as
-#: HTTP FAKE_COMPARE_CODE (404 when unset).
+#: HTTP FAKE_COMPARE_CODE (404 when unset). A lookup of the branch live, asked for its
+#: `--jq .name`, prints live, or fails with FAKE_LIVE_ERROR, as HTTP FAKE_LIVE_CODE (404 when
+#: unset).
 FAKE_GH = """#!/usr/bin/env bash
 echo "gh $*" >> "$FAKE_LOG"
 fail() {
@@ -141,6 +143,10 @@ case "$*" in
   "api repos/"*"/compare/"*" --jq .status")
     [[ -z "${FAKE_COMPARE_ERROR:-}" ]] || fail "$FAKE_COMPARE_ERROR" "${FAKE_COMPARE_CODE:-404}"
     echo "$FAKE_STATUS"
+    ;;
+  "api repos/"*"/branches/live --jq .name")
+    [[ -z "${FAKE_LIVE_ERROR:-}" ]] || fail "$FAKE_LIVE_ERROR" "${FAKE_LIVE_CODE:-404}"
+    echo live
     ;;
   *) echo "unexpected: gh $*" >&2; exit 2 ;;
 esac
@@ -572,8 +578,9 @@ def test_the_build_is_tagged_with_the_release_commit(tmp_path: Path) -> None:
     credentials = _one(RELEASE, "image", CREDENTIALS)
     assert credentials["with"]["role-to-assume"] == "${{ steps.role.outputs.arn }}"
     assert credentials["with"]["aws-region"] == "us-east-1"
-    login = _one(RELEASE, "image", ECR_LOGIN)
-    assert login["id"] == "ecr"
+    login = _by_id(RELEASE, "image", "ecr")
+    assert login["uses"] == f"{ECR_LOGIN}@v2"
+    assert "with" not in login, "the platform's own registry, which the build is pushed to"
     base = _one(RELEASE, "image", BASE)
     assert base["id"] == "base"
     assert "with" not in base, "the release checks its Jaws base is still published"
@@ -605,6 +612,37 @@ def test_the_build_is_tagged_with_the_release_commit(tmp_path: Path) -> None:
     assert ran.result.returncode == 0, ran.result.stdout + ran.result.stderr
     assert ran.output.splitlines() == [f"commit={COMMIT}"]
     assert ran.calls == ["git rev-parse HEAD"]
+
+
+def test_the_release_logs_in_to_ecr_public_before_it_builds() -> None:
+    """ECR Public limits anonymous pulls by source address, which GitHub's hosted runners
+    share, so a build that pulls its Jaws base anonymously can fail with a 429 (ruling 15).
+    The `image` job logs in to ECR Public as the infra apply role, whose `ecr-public/pull`
+    allows it: after its credentials and the lookup whose output its condition reads, before
+    the base and the build. Its condition is the build's, so a re-run that reuses its first
+    attempt's build doesn't log in."""
+    login = _by_id(RELEASE, "image", "ecr-public")
+    assert login["name"] == "Log in to ECR Public"
+    assert login["uses"] == f"{ECR_LOGIN}@v2"
+    assert login["with"] == {"registry-type": "public"}
+    build = _one(RELEASE, "image", BUILD)
+    assert login["if"] == build["if"] == "steps.built.outputs.digest == ''"
+    steps = [
+        _one(RELEASE, "image", CREDENTIALS),
+        _by_id(RELEASE, "image", "built"),
+        login,
+        _one(RELEASE, "image", BASE),
+        build,
+    ]
+    order = [_position(RELEASE, "image", s) for s in steps]
+    assert order == sorted(order), "its credentials, the lookup, the login, the base, the build"
+    public = [
+        (name, step.get("id"))
+        for name in _jobs(RELEASE)
+        for step in _using(RELEASE, name, ECR_LOGIN)
+        if step.get("with", {}).get("registry-type") == "public"
+    ]
+    assert public == [("image", "ecr-public")], "only the build logs in to ECR Public"
 
 
 @needs_yq
@@ -892,7 +930,10 @@ def test_a_release_or_rollback_is_never_cancelled() -> None:
 GUARDED = ["apply", "current", "monitoring-apply"]
 #: The check's environment: the release commit, and the job's own token, which reads live.
 NEWEST = {"COMMIT": BUILD_COMMIT, "GH_TOKEN": "${{ github.token }}"}
-#: The check's one call: GitHub's comparison of the release commit with live.
+#: The check's first call, the branch live's lookup: only its 404 means the hub's first
+#: release (N1).
+LOOKUP = f"gh api repos/{HUB_NAME}/branches/live --jq .name"
+#: Its second, with live there: GitHub's comparison of the release commit with live.
 COMPARE = f"gh api repos/{HUB_NAME}/compare/{COMMIT}...live --jq .status"
 
 
@@ -939,19 +980,44 @@ def test_each_job_that_applies_or_moves_first_checks_no_newer_release_is_live() 
 
 @pytest.mark.parametrize("name", GUARDED)
 @pytest.mark.parametrize(
-    "env",
-    [{"FAKE_STATUS": "behind"}, {"FAKE_STATUS": "identical"}, {"FAKE_COMPARE_ERROR": "Not Found"}],
+    ("env", "calls"),
+    [
+        ({"FAKE_STATUS": "behind"}, [LOOKUP, COMPARE]),
+        ({"FAKE_STATUS": "identical"}, [LOOKUP, COMPARE]),
+        ({"FAKE_LIVE_ERROR": "Branch not found"}, [LOOKUP]),
+    ],
     ids=["live-is-older", "live-is-this-release", "no-live-yet"],
 )
 def test_a_release_no_older_than_live_goes_on(
-    tmp_path: Path, name: str, env: dict[str, str]
+    tmp_path: Path, name: str, env: dict[str, str], calls: list[str]
 ) -> None:
     """live is behind the release commit; or at it, as on a re-run once this release has moved
-    it; or doesn't exist yet, before the hub's first release, and GitHub can't find it."""
+    it; or doesn't exist yet, before the hub's first release: GitHub has no branch live, and
+    nothing is compared."""
     ran = _newest(tmp_path, name, **env)
     assert ran.result.returncode == 0, ran.result.stdout + ran.result.stderr
-    assert ran.calls == [COMPARE]
+    assert ran.calls == calls
     assert _errors(ran) == []
+    assert ran.output == ""
+
+
+@pytest.mark.parametrize("name", GUARDED)
+@pytest.mark.parametrize(
+    "message",
+    ["Not Found", f"No common ancestor between {COMMIT} and live."],
+    ids=["an-unknown-commit", "no-common-ancestor"],
+)
+def test_a_compare_that_fails_while_live_exists_stops_the_job(
+    tmp_path: Path, name: str, message: str
+) -> None:
+    """With live there, a compare GitHub answers with a 404, for a commit it doesn't know or a
+    history with no common ancestor, is never the hub's first release (N1): the job stops,
+    naming the commit and GitHub's answer."""
+    ran = _newest(tmp_path, name, FAKE_STATUS="behind", FAKE_COMPARE_ERROR=message)
+    assert ran.result.returncode != 0
+    (error,) = _errors(ran)
+    assert COMMIT in error and f"{message} (HTTP 404)" in error, error
+    assert ran.calls == [LOOKUP, COMPARE]
     assert ran.output == ""
 
 
@@ -964,30 +1030,36 @@ def test_a_re_run_once_a_newer_release_is_live_stops(tmp_path: Path, name: str) 
     (error,) = _errors(ran)
     assert error.startswith("::error::a newer release is live"), error
     assert COMMIT in error and "rollback" in error, error
-    assert ran.calls == [COMPARE]
+    assert ran.calls == [LOOKUP, COMPARE]
 
 
 @pytest.mark.parametrize("name", GUARDED)
 @pytest.mark.parametrize(
-    ("env", "named"),
+    ("env", "named", "calls"),
     [
-        ({"FAKE_STATUS": "diverged"}, "'diverged'"),
+        ({"FAKE_STATUS": "diverged"}, "'diverged'", [LOOKUP, COMPARE]),
         (
             {"FAKE_COMPARE_ERROR": "Server Error", "FAKE_COMPARE_CODE": "500"},
             "Server Error (HTTP 500)",
+            [LOOKUP, COMPARE],
         ),
-        ({"GH_TOKEN": "another-token"}, "Bad credentials (HTTP 401)"),
+        (
+            {"FAKE_LIVE_ERROR": "Server Error", "FAKE_LIVE_CODE": "500"},
+            "Server Error (HTTP 500)",
+            [LOOKUP],
+        ),
+        ({"GH_TOKEN": "another-token"}, "Bad credentials (HTTP 401)", [LOOKUP]),
     ],
-    ids=["diverged", "a-server-error", "a-refused-token"],
+    ids=["diverged", "a-server-error", "a-server-error-looking-live-up", "a-refused-token"],
 )
 def test_any_other_answer_stops_the_job_naming_it(
-    tmp_path: Path, name: str, env: dict[str, str], named: str
+    tmp_path: Path, name: str, env: dict[str, str], named: str, calls: list[str]
 ) -> None:
     ran = _newest(tmp_path, name, **env)
     assert ran.result.returncode != 0
     (error,) = _errors(ran)
     assert named in error and COMMIT in error, error
-    assert ran.calls == [COMPARE]
+    assert ran.calls == calls
 
 
 @pytest.mark.parametrize("name", GUARDED)

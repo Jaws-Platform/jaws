@@ -4,10 +4,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
-# One run per PR; a new push cancels the previous run.
+# One run per PR at a time, and none cancelled once it runs (ruling 20): its
+# plans hold their stacks' state locks, and a plan cancelled mid-run leaves its
+# lock behind, which fails every later plan and apply of that stack until the
+# owner deletes it. A new push or edit waits for the running run instead.
+# GitHub keeps one pending run per group and drops the older, which never
+# started and so holds no lock.
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions: {}
 
