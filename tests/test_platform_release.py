@@ -572,8 +572,9 @@ def test_the_build_is_tagged_with_the_release_commit(tmp_path: Path) -> None:
     credentials = _one(RELEASE, "image", CREDENTIALS)
     assert credentials["with"]["role-to-assume"] == "${{ steps.role.outputs.arn }}"
     assert credentials["with"]["aws-region"] == "us-east-1"
-    login = _one(RELEASE, "image", ECR_LOGIN)
-    assert login["id"] == "ecr"
+    login = _by_id(RELEASE, "image", "ecr")
+    assert login["uses"] == f"{ECR_LOGIN}@v2"
+    assert "with" not in login, "the platform's own registry, which the build is pushed to"
     base = _one(RELEASE, "image", BASE)
     assert base["id"] == "base"
     assert "with" not in base, "the release checks its Jaws base is still published"
@@ -605,6 +606,37 @@ def test_the_build_is_tagged_with_the_release_commit(tmp_path: Path) -> None:
     assert ran.result.returncode == 0, ran.result.stdout + ran.result.stderr
     assert ran.output.splitlines() == [f"commit={COMMIT}"]
     assert ran.calls == ["git rev-parse HEAD"]
+
+
+def test_the_release_logs_in_to_ecr_public_before_it_builds() -> None:
+    """ECR Public limits anonymous pulls by source address, which GitHub's hosted runners
+    share, so a build that pulls its Jaws base anonymously can fail with a 429 (ruling 15).
+    The `image` job logs in to ECR Public as the infra apply role, whose `ecr-public/pull`
+    allows it: after its credentials and the lookup whose output its condition reads, before
+    the base and the build. Its condition is the build's, so a re-run that reuses its first
+    attempt's build doesn't log in."""
+    login = _by_id(RELEASE, "image", "ecr-public")
+    assert login["name"] == "Log in to ECR Public"
+    assert login["uses"] == f"{ECR_LOGIN}@v2"
+    assert login["with"] == {"registry-type": "public"}
+    build = _one(RELEASE, "image", BUILD)
+    assert login["if"] == build["if"] == "steps.built.outputs.digest == ''"
+    steps = [
+        _one(RELEASE, "image", CREDENTIALS),
+        _by_id(RELEASE, "image", "built"),
+        login,
+        _one(RELEASE, "image", BASE),
+        build,
+    ]
+    order = [_position(RELEASE, "image", s) for s in steps]
+    assert order == sorted(order), "its credentials, the lookup, the login, the base, the build"
+    public = [
+        (name, step.get("id"))
+        for name in _jobs(RELEASE)
+        for step in _using(RELEASE, name, ECR_LOGIN)
+        if step.get("with", {}).get("registry-type") == "public"
+    ]
+    assert public == [("image", "ecr-public")], "only the build logs in to ECR Public"
 
 
 @needs_yq

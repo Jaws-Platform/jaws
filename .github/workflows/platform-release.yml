@@ -7,9 +7,9 @@ name: Platform release
 #
 #   release-please    Release Please, with the release App's token: opens or updates the
 #                     release PR, and releases when it merges. Every push runs it.
-#   image             builds the release commit's Dockerfile and pushes it as sha-<commit>,
-#                     a tag that never moves, then reads the build's digest back from ECR
-#                     by that tag.
+#   image             builds the release commit's Dockerfile, logged in to ECR Public for its
+#                     Jaws base, and pushes it as sha-<commit>, a tag that never moves, then
+#                     reads the build's digest back from ECR by that tag.
 #   apply             applies the foundation with that build, by its digest.
 #   current           moves the hub image's current tag to the build.
 #   live              moves the live branch, which projects call the hub at, to the release
@@ -124,7 +124,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write # the infra apply role, which holds ecr/push
+      id-token: write # the infra apply role, which holds ecr/push and ecr-public/pull
     outputs:
       tag: ${{ needs.release-please.outputs.tag_name }}
       commit: ${{ steps.commit.outputs.commit }}
@@ -217,6 +217,16 @@ jobs:
           account-id: ${{ inputs.account-id }}
           repository: ${{ inputs.platform-image }}
           digest: ${{ steps.built.outputs.digest }}
+      # The build pulls its Jaws base from ECR Public logged in, as the infra apply role, whose
+      # ecr-public/pull allows the login (ruling 15): ECR Public limits anonymous pulls by
+      # source address, which GitHub's hosted runners share, and an anonymous pull can fail
+      # with a 429. A re-run that reuses its build pulls nothing, and doesn't log in.
+      - name: Log in to ECR Public
+        id: ecr-public
+        if: steps.built.outputs.digest == ''
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
       - name: Read the Dockerfile's Jaws base
         id: base
         if: steps.built.outputs.digest == ''
