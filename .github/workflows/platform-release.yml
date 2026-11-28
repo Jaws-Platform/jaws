@@ -321,28 +321,37 @@ jobs:
             echo "::error::needs.image.outputs.commit must be the release commit, 40 lowercase hex digits, got '$COMMIT'"
             exit 1
           fi
-          # gh prints the status, or on a failure GitHub's answer and its message: both kept.
-          if status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
-            case "$status" in
-              behind) echo "live is behind $COMMIT: this release is newer" ;;
-              identical) echo "live is at $COMMIT, this release" ;;
-              ahead)
-                echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
-                exit 1
-                ;;
-              *)
-                echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
-                exit 1
-                ;;
-            esac
-          elif [[ "$status" == *"HTTP 404"* ]]; then
-            # live doesn't exist yet: this is the hub's first release, whose live job creates it.
-            echo "live doesn't exist yet: this is the hub's first release"
-          else
+          # live is looked up first: only its own 404 means the hub's first release, whose live
+          # job creates it. gh prints the branch's name, or on a failure GitHub's answer and its
+          # message: both kept.
+          if ! found=$(gh api "repos/$GITHUB_REPOSITORY/branches/live" --jq .name 2>&1); then
+            if [[ "$found" == *"HTTP 404"* ]]; then
+              echo "live doesn't exist yet: this is the hub's first release"
+              exit 0
+            fi
+            echo "$found" >&2
+            echo "::error::could not look the branch live up, to compare this release's commit $COMMIT with it: $(tail -n 1 <<<"$found")"
+            exit 1
+          fi
+          # With live there, any failure of the compare stops the job, a 404 included: a history
+          # with no common ancestor, or a commit GitHub doesn't know, is never a first release.
+          if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
             echo "$status" >&2
             echo "::error::could not compare this release's commit $COMMIT with live: $(tail -n 1 <<<"$status")"
             exit 1
           fi
+          case "$status" in
+            behind) echo "live is behind $COMMIT: this release is newer" ;;
+            identical) echo "live is at $COMMIT, this release" ;;
+            ahead)
+              echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
+              exit 1
+              ;;
+            *)
+              echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
+              exit 1
+              ;;
+          esac
       - name: Check out jaws at this workflow's own commit
         uses: actions/checkout@v7
         with:
@@ -439,28 +448,37 @@ jobs:
             echo "::error::needs.image.outputs.commit must be the release commit, 40 lowercase hex digits, got '$COMMIT'"
             exit 1
           fi
-          # gh prints the status, or on a failure GitHub's answer and its message: both kept.
-          if status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
-            case "$status" in
-              behind) echo "live is behind $COMMIT: this release is newer" ;;
-              identical) echo "live is at $COMMIT, this release" ;;
-              ahead)
-                echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
-                exit 1
-                ;;
-              *)
-                echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
-                exit 1
-                ;;
-            esac
-          elif [[ "$status" == *"HTTP 404"* ]]; then
-            # live doesn't exist yet: this is the hub's first release, whose live job creates it.
-            echo "live doesn't exist yet: this is the hub's first release"
-          else
+          # live is looked up first: only its own 404 means the hub's first release, whose live
+          # job creates it. gh prints the branch's name, or on a failure GitHub's answer and its
+          # message: both kept.
+          if ! found=$(gh api "repos/$GITHUB_REPOSITORY/branches/live" --jq .name 2>&1); then
+            if [[ "$found" == *"HTTP 404"* ]]; then
+              echo "live doesn't exist yet: this is the hub's first release"
+              exit 0
+            fi
+            echo "$found" >&2
+            echo "::error::could not look the branch live up, to compare this release's commit $COMMIT with it: $(tail -n 1 <<<"$found")"
+            exit 1
+          fi
+          # With live there, any failure of the compare stops the job, a 404 included: a history
+          # with no common ancestor, or a commit GitHub doesn't know, is never a first release.
+          if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
             echo "$status" >&2
             echo "::error::could not compare this release's commit $COMMIT with live: $(tail -n 1 <<<"$status")"
             exit 1
           fi
+          case "$status" in
+            behind) echo "live is behind $COMMIT: this release is newer" ;;
+            identical) echo "live is at $COMMIT, this release" ;;
+            ahead)
+              echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
+              exit 1
+              ;;
+            *)
+              echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
+              exit 1
+              ;;
+          esac
       - name: Check out jaws at this workflow's own commit
         uses: actions/checkout@v7
         with:
@@ -621,28 +639,37 @@ jobs:
             echo "::error::needs.image.outputs.commit must be the release commit, 40 lowercase hex digits, got '$COMMIT'"
             exit 1
           fi
-          # gh prints the status, or on a failure GitHub's answer and its message: both kept.
-          if status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
-            case "$status" in
-              behind) echo "live is behind $COMMIT: this release is newer" ;;
-              identical) echo "live is at $COMMIT, this release" ;;
-              ahead)
-                echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
-                exit 1
-                ;;
-              *)
-                echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
-                exit 1
-                ;;
-            esac
-          elif [[ "$status" == *"HTTP 404"* ]]; then
-            # live doesn't exist yet: this is the hub's first release, whose live job creates it.
-            echo "live doesn't exist yet: this is the hub's first release"
-          else
+          # live is looked up first: only its own 404 means the hub's first release, whose live
+          # job creates it. gh prints the branch's name, or on a failure GitHub's answer and its
+          # message: both kept.
+          if ! found=$(gh api "repos/$GITHUB_REPOSITORY/branches/live" --jq .name 2>&1); then
+            if [[ "$found" == *"HTTP 404"* ]]; then
+              echo "live doesn't exist yet: this is the hub's first release"
+              exit 0
+            fi
+            echo "$found" >&2
+            echo "::error::could not look the branch live up, to compare this release's commit $COMMIT with it: $(tail -n 1 <<<"$found")"
+            exit 1
+          fi
+          # With live there, any failure of the compare stops the job, a 404 included: a history
+          # with no common ancestor, or a commit GitHub doesn't know, is never a first release.
+          if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
             echo "$status" >&2
             echo "::error::could not compare this release's commit $COMMIT with live: $(tail -n 1 <<<"$status")"
             exit 1
           fi
+          case "$status" in
+            behind) echo "live is behind $COMMIT: this release is newer" ;;
+            identical) echo "live is at $COMMIT, this release" ;;
+            ahead)
+              echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
+              exit 1
+              ;;
+            *)
+              echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
+              exit 1
+              ;;
+          esac
       - name: Check out jaws at this workflow's own commit
         uses: actions/checkout@v7
         with:
