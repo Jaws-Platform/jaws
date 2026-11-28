@@ -17,6 +17,7 @@ job's, run here as Actions runs them, with stand-ins for `curl` and `docker`.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -115,15 +116,15 @@ def _position(name: str, step: dict[str, Any]) -> int:
 
 # -- the candidate --------------------------------------------------------------------
 
-#: Stands in for docker in the candidate job: logs each call, and answers `config show`
-#: with FAKE_SHOWN, `config env` and `config projects` with the files FAKE_ENV and
-#: FAKE_PROJECTS, and `platform check` with its verdict.
+#: Stands in for docker in the candidate job, and in a plan job's mask step: logs each call,
+#: and answers `config show` with FAKE_SHOWN, `config env` and `config projects` with the files
+#: FAKE_ENV and FAKE_PROJECTS, and `platform check` with its verdict.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$FAKE_LOG"
 case "$*" in
   "run "*" config show") echo "$FAKE_SHOWN" ;;
   "run "*" platform check "*) echo "the hub's pins and identity agree: Jaws v0.81.0" ;;
-  "run "*" config env "*) cat "$FAKE_ENV" ;;
+  "run "*" config env" | "run "*" config env "*) cat "$FAKE_ENV" ;;
   "run "*" config projects "*) cat "$FAKE_PROJECTS" ;;
   "save "*) ;;
   *) echo "unexpected: docker $*" >&2; exit 2 ;;
@@ -152,13 +153,21 @@ def _candidate_step(
 ) -> tuple[subprocess.CompletedProcess[str], str, list[str]]:
     """Run the candidate job's step `step_id` in a hub's workspace with a stand-in docker;
     the result, GITHUB_OUTPUT and the docker calls."""
+    return _job_step(tmp_path, "candidate", step_id, **env)
+
+
+def _job_step(
+    tmp_path: Path, name: str, step_id: str, **env: str
+) -> tuple[subprocess.CompletedProcess[str], str, list[str]]:
+    """Run job `name`'s step `step_id` in a hub's workspace with a stand-in docker, given the
+    candidate's image ID; the result, GITHUB_OUTPUT and the docker calls."""
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     log = tmp_path / "docker.log"
     log.write_text("")
     result, output = run_step(
         CI,
-        "candidate",
+        name,
         step_id,
         cwd=workspace,
         env={
@@ -311,9 +320,10 @@ def test_the_hub_is_checked_inside_its_candidate(
     assert written["name_root"] == "jaws"
     assert written["platform_image"] == "jaws-platform"
     outputs = job(CI, "candidate")["outputs"]
-    for key in ("account_id", "name_root", "monitoring", "databricks", "platform_image"):
+    for key in ("name_root", "monitoring", "databricks", "platform_image"):
         assert key in written, key
         assert outputs[key] == "${{ steps.env.outputs." + key + " }}"
+    assert "account_id" not in outputs, "GitHub drops a job output that holds a masked value"
 
     _, output, args = ran["projects"]
     assert args[args.index(IMAGE_ID) + 1 :] == [
@@ -395,12 +405,14 @@ def test_every_platform_stack_and_project_is_planned() -> None:
 
 
 def test_each_plan_assumes_its_own_plan_role() -> None:
+    """Each plan job loads the candidate first, which needs no credentials, and builds its role
+    from the account its mask step reads from the candidate (ruling 14)."""
     for name, project in PLAN_ROLES.items():
         role = _one(name, ROLE)
         assert role["id"] == "role", name
         assert role["with"] == {
             "platform-image": "${{ needs.candidate.outputs.platform_image }}",
-            "account-id": "${{ needs.candidate.outputs.account_id }}",
+            "account-id": "${{ steps.account.outputs.account_id }}",
             "name-root": "${{ needs.candidate.outputs.name_root }}",
             "role": "plan",
             "project": project,
@@ -408,8 +420,97 @@ def test_each_plan_assumes_its_own_plan_role() -> None:
         credentials = _one(name, CREDENTIALS)
         assert credentials["with"]["role-to-assume"] == "${{ steps.role.outputs.arn }}", name
         assert credentials["with"]["aws-region"] == "us-east-1", name
-        order = [_position(name, s) for s in (role, credentials, _one(name, IMAGE))]
-        assert order == sorted(order), f"{name}: the role, its credentials, then the candidate"
+        steps = (_one(name, IMAGE), _by_id(name, "account"), role, credentials)
+        order = [_position(name, s) for s in steps]
+        assert order == sorted(order), (
+            f"{name}: the candidate, its account's mask, the role, then its credentials"
+        )
+
+
+#: What a step is given that names the platform's account: the account, as an output or an
+#: input, or the role ARN platform-role builds from it.
+NAMES_THE_ACCOUNT = re.compile(r"account[-_]id|steps\.role\.outputs\.arn")
+
+
+def _masks(step: dict[str, Any]) -> bool:
+    return "::add-mask::" in str(step.get("run", ""))
+
+
+def _names_the_account(step: dict[str, Any]) -> bool:
+    given = json.dumps([step.get("with", {}), step.get("env", {})])
+    return NAMES_THE_ACCOUNT.search(given) is not None
+
+
+def test_each_platform_ci_job_masks_the_account_before_any_step_names_it() -> None:
+    """Ruling 14: each job reads the account from the candidate, offline, and masks it before
+    any step names it, so the job's log shows *** for it, in the role's ARN, the annotations
+    that name the role and the plans. No job outputs it: GitHub drops a job output that holds
+    a masked value, so each plan job reads its own."""
+    for name, spec in _workflow()["jobs"].items():
+        steps = _steps(name)
+        masking = [i for i, s in enumerate(steps) if _masks(s)]
+        assert len(masking) == 1, f"{name}: one step masks the account"
+        naming = [i for i, s in enumerate(steps) if _names_the_account(s)]
+        if name in PLAN_JOBS:
+            assert naming, f"{name}: no step names the account or its role, so none was checked"
+        early = [steps[i].get("id", steps[i].get("name")) for i in naming if i < masking[0]]
+        assert not early, f"{name}: {early} name the account before it is masked"
+        given = json.dumps(spec.get("outputs", {}))
+        assert not NAMES_THE_ACCOUNT.search(given), f"{name}: a job output names the account"
+    # `platform check` quotes both values when the identity disagrees: it runs masked too.
+    candidate = [s.get("id") for s in _steps("candidate")]
+    assert candidate.index("account") < candidate.index("check")
+
+
+def test_every_plan_job_s_mask_step_is_the_foundation_job_s() -> None:
+    """One step, copied into each plan job, so no copy can drift. Each runs when its job's
+    candidate loads: in `projects`, only for a project whose plan the gate and its file let
+    through, as the role it feeds. The candidate job runs the same script on its own build."""
+    mask = _by_id("foundation", "account")
+    assert mask["env"] == {"IMAGE_ID": "${{ steps.image.outputs.image-id }}"}
+    for name in PLAN_JOBS:
+        copy = _by_id(name, "account")
+        assert {k: v for k, v in copy.items() if k != "if"} == {
+            k: v for k, v in mask.items() if k != "if"
+        }, f"{name}: its mask step is the foundation job's"
+        assert copy.get("if") == _one(name, IMAGE).get("if"), f"{name}: as its candidate loads"
+    candidate = _by_id("candidate", "account")
+    assert (candidate["name"], candidate["run"]) == (mask["name"], mask["run"])
+    assert candidate["env"] == {"IMAGE_ID": "${{ steps.build.outputs.image-id }}"}
+
+
+@pytest.mark.parametrize("name", ["candidate", *PLAN_JOBS])
+def test_the_account_is_masked_before_the_step_writes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The step reads the account from the candidate offline, as the candidate job's checks
+    do, and masks it before it writes its output: it prints nothing else."""
+    printed = _printed(tmp_path, monkeypatch, "config", "env")
+    account = dict(line.split("=", 1) for line in printed.splitlines())["account_id"]
+    env_file = tmp_path / "env.txt"
+    env_file.write_text(printed)
+    result, output, calls = _job_step(tmp_path, name, "account", FAKE_ENV=str(env_file))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [f"docker run --rm --network none --pull never {IMAGE_ID} config env"]
+    assert result.stdout.splitlines() == [f"::add-mask::{account}"]
+    assert output.splitlines() == [f"account_id={account}"]
+
+
+@pytest.mark.parametrize(
+    "printed",
+    ["name_root=jaws\n", "account_id=\nname_root=jaws\n", "account_id=12345\nname_root=jaws\n"],
+    ids=["no-account", "an-empty-account", "not-twelve-digits"],
+)
+def test_a_candidate_that_names_no_account_stops_the_job(tmp_path: Path, printed: str) -> None:
+    """The refusal names the field, never what the candidate holds there."""
+    env_file = tmp_path / "env.txt"
+    env_file.write_text(printed)
+    result, output, _ = _job_step(tmp_path, "foundation", "account", FAKE_ENV=str(env_file))
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == [
+        "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+    ]
+    assert output == ""
 
 
 def test_monitoring_is_planned_once_its_role_exists(tmp_path: Path) -> None:
@@ -435,8 +536,8 @@ def test_monitoring_is_planned_once_its_role_exists(tmp_path: Path) -> None:
     assert result.stdout.startswith(f"::notice::could not assume {role}")
     assert "## Monitoring plan skipped" in summary.read_text()
     assert output == ""
-    for step in (_one("monitoring", IMAGE), _one("monitoring", JAWS)):
-        assert step["if"] == "steps.assume.outcome == 'success'"
+    assert "if" not in _one("monitoring", IMAGE), "loaded before the role, for its account"
+    assert _one("monitoring", JAWS)["if"] == "steps.assume.outcome == 'success'"
     assert _position("monitoring", assume) < _position("monitoring", skip)
 
 
@@ -487,9 +588,12 @@ def test_a_project_plan_waits_for_databricks_its_file_and_its_role(
     assert assume["continue-on-error"] is True, "the role does not exist until the release"
     (skip,) = [s for s in _steps("projects") if "::warning::" in str(s.get("run", ""))]
     assert skip["if"] == "steps.file.outputs.matches == 'true' && steps.assume.outcome != 'success'"
-    image, run = _one("projects", IMAGE), _one("projects", JAWS)
-    assert image["if"] == run["if"] == "steps.assume.outcome == 'success'"
-    order = [_position("projects", s) for s in (gate, file, role, assume, skip, image, run)]
+    image, account = _one("projects", IMAGE), _by_id("projects", "account")
+    assert image["if"] == account["if"] == role["if"], "a gated or mismatched project loads nothing"
+    run = _one("projects", JAWS)
+    assert run["if"] == "steps.assume.outcome == 'success'"
+    steps = (gate, file, image, account, role, assume, skip, run)
+    order = [_position("projects", s) for s in steps]
     assert order == sorted(order)
 
 

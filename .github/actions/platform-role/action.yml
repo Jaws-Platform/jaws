@@ -8,7 +8,9 @@ description: >-
   any credentials. It keeps spec 6.4's rule that a run builds its role ARN from
   the account ID and the name root before it can pull anything: half an
   identity, such as an account and a name root with no platform image, stops
-  the job here, naming the input, before anything reaches AWS.
+  the job here, naming the input, before anything reaches AWS. It masks the
+  account and the ARN before it prints anything, so the job's later steps
+  show *** for both.
 
 inputs:
   platform-image:
@@ -56,6 +58,14 @@ runs:
         PROJECT_FILE: ${{ inputs.project-file }}
         ROLE_ARN: ${{ inputs.role-arn }}
       run: |
+        # The account, and then the role, are masked before anything names them (ruling
+        # 14), so every later line of the job's log shows *** for both: the role in
+        # "Assume the role", and in the annotations that name it. The step's own header,
+        # printed before it runs, still shows what it was given. An empty account is not
+        # masked: the runner warns on an empty mask.
+        if [[ -n "$ACCOUNT_ID" ]]; then
+          echo "::add-mask::$ACCOUNT_ID"
+        fi
         # The identity comes whole: a job given an account and a name root but no
         # image would assume a hub's role, then run without the hub's image.
         kebab='^[a-z0-9]+(-[a-z0-9]+)*$'
@@ -110,4 +120,5 @@ runs:
           fi
           arn="arn:aws:iam::${ACCOUNT_ID}:role/${NAME_ROOT}-${project}-ci-${ROLE}"
         fi
+        echo "::add-mask::$arn"
         echo "arn=$arn" >> "$GITHUB_OUTPUT"

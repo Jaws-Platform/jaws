@@ -17,6 +17,12 @@ name: Platform CI
 #   projects     one plan for each site, bot, research and Databricks project the
 #                configuration onboards, as the project's plan role.
 #
+# Each job reads the platform's account from the candidate, offline, and masks it before any
+# step names it (ruling 14), so its log shows *** in its place, in the role's ARN and in every
+# plan. No job outputs the account, since GitHub drops a job output that holds a masked value:
+# each plan job loads the candidate before it builds its role, and reads its own. A plan
+# comment goes through the API, which masks nothing.
+#
 # The candidate is passed between jobs as this run's artifact `platform-image`, and never
 # pushed (ruling 5): an ECR push grant can't be limited by tag, so a pull request role that
 # could push a candidate could also move `current`. Every plan runs with it (spec 6.3,
@@ -52,7 +58,6 @@ jobs:
       # The candidate's image ID as this runner reports it: each plan job checks the
       # build it loads from the artifact against it.
       image-id: ${{ steps.build.outputs.image-id }}
-      account_id: ${{ steps.env.outputs.account_id }}
       name_root: ${{ steps.env.outputs.name_root }}
       # configured or absent: the monitoring plan's gate.
       monitoring: ${{ steps.env.outputs.monitoring }}
@@ -103,6 +108,21 @@ jobs:
         run: |
           # A validation only: the hub's logs are public, so what it prints is discarded.
           docker run --rm --network none --pull never "$IMAGE_ID" config show > /dev/null
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
       - name: Check the hub's pins and identity (offline, inside the candidate)
         id: check
         env:
@@ -175,12 +195,33 @@ jobs:
             exit 1
           fi
           echo "jaws at $actual, this workflow's own commit"
+      - name: Load the candidate
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          artifact: platform-image
+          image-id: ${{ needs.candidate.outputs.image-id }}
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
       - name: Build the plan role from the platform's identity
         id: role
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ needs.candidate.outputs.platform_image }}
-          account-id: ${{ needs.candidate.outputs.account_id }}
+          account-id: ${{ steps.account.outputs.account_id }}
           name-root: ${{ needs.candidate.outputs.name_root }}
           role: plan
           project: infra
@@ -190,12 +231,6 @@ jobs:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           role-session-name: gha-plan-pr-${{ github.event.pull_request.number }}
-      - name: Load the candidate
-        id: image
-        uses: ./.jaws-tool/.github/actions/platform-image
-        with:
-          artifact: platform-image
-          image-id: ${{ needs.candidate.outputs.image-id }}
       - name: platform plan foundation
         id: plan
         uses: ./.jaws-tool/.github/actions/jaws
@@ -265,12 +300,33 @@ jobs:
             exit 1
           fi
           echo "jaws at $actual, this workflow's own commit"
+      - name: Load the candidate
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          artifact: platform-image
+          image-id: ${{ needs.candidate.outputs.image-id }}
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
       - name: Build the plan role from the platform's identity
         id: role
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ needs.candidate.outputs.platform_image }}
-          account-id: ${{ needs.candidate.outputs.account_id }}
+          account-id: ${{ steps.account.outputs.account_id }}
           name-root: ${{ needs.candidate.outputs.name_root }}
           role: plan
           project: monitoring
@@ -294,13 +350,6 @@ jobs:
             echo
             echo "$ROLE cannot be assumed yet. The foundation apply of the hub's release creates it, and the same release then applies the monitoring stack."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Load the candidate
-        id: image
-        if: steps.assume.outcome == 'success'
-        uses: ./.jaws-tool/.github/actions/platform-image
-        with:
-          artifact: platform-image
-          image-id: ${{ needs.candidate.outputs.image-id }}
       - name: platform plan monitoring
         id: plan
         if: steps.assume.outcome == 'success'
@@ -374,12 +423,33 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .base
           sparse-checkout: datasets
+      - name: Load the candidate
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          artifact: platform-image
+          image-id: ${{ needs.candidate.outputs.image-id }}
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
       - name: Build the plan role from the platform's identity
         id: role
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ needs.candidate.outputs.platform_image }}
-          account-id: ${{ needs.candidate.outputs.account_id }}
+          account-id: ${{ steps.account.outputs.account_id }}
           name-root: ${{ needs.candidate.outputs.name_root }}
           role: plan
           project: data-access
@@ -389,12 +459,6 @@ jobs:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
           role-session-name: gha-data-access-plan-pr-${{ github.event.pull_request.number }}
-      - name: Load the candidate
-        id: image
-        uses: ./.jaws-tool/.github/actions/platform-image
-        with:
-          artifact: platform-image
-          image-id: ${{ needs.candidate.outputs.image-id }}
       - name: platform plan data-access
         id: plan
         uses: ./.jaws-tool/.github/actions/jaws
@@ -492,13 +556,38 @@ jobs:
           project: ${{ matrix.project }}
           repository: ${{ matrix.repository }}
           on-mismatch: skip
+      # Loaded before the role, which takes its account from the candidate, and only when the
+      # role is built: a gated or mismatched project loads nothing.
+      - name: Load the candidate
+        id: image
+        if: steps.file.outputs.matches == 'true'
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          artifact: platform-image
+          image-id: ${{ needs.candidate.outputs.image-id }}
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        if: steps.file.outputs.matches == 'true'
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
       - name: Build the plan role from the platform's identity
         id: role
         if: steps.file.outputs.matches == 'true'
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ needs.candidate.outputs.platform_image }}
-          account-id: ${{ needs.candidate.outputs.account_id }}
+          account-id: ${{ steps.account.outputs.account_id }}
           name-root: ${{ needs.candidate.outputs.name_root }}
           role: plan
           project: ${{ matrix.project }}
@@ -523,13 +612,6 @@ jobs:
             echo
             echo "$ROLE cannot be assumed yet. It is created by the foundation apply of the release that onboards the project."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Load the candidate
-        id: image
-        if: steps.assume.outcome == 'success'
-        uses: ./.jaws-tool/.github/actions/platform-image
-        with:
-          artifact: platform-image
-          image-id: ${{ needs.candidate.outputs.image-id }}
       - name: jaws plan
         id: plan
         if: steps.assume.outcome == 'success'

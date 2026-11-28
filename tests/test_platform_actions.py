@@ -289,7 +289,87 @@ def test_a_project_file_that_names_no_valid_project_stops_the_job_before_aws(
     part of the role ARN. The refusal names the file, never the value it holds."""
     result, output, aws = _role(tmp_path, jaws_yaml)
     assert result.returncode != 0
-    assert result.stdout.splitlines() == [message]
+    assert result.stdout.splitlines() == [f"::add-mask::{ACCOUNT}", message]
+    assert output == ""
+    assert aws == ""
+
+
+@pytest.mark.parametrize(
+    ("jaws_yaml", "env", "role"),
+    [
+        pytest.param(
+            GUITAR_KNOWLEDGE_BASE,
+            {},
+            "jaws-guitar-knowledge-base-ci-plan",
+            id="from-the-project-file",
+            marks=needs_yq,
+        ),
+        pytest.param(
+            None,
+            {"ROLE": "release", "PROJECT": "braveheart"},
+            "jaws-braveheart-ci-release",
+            id="a-given-project",
+        ),
+        pytest.param(
+            None,
+            {"ROLE_ARN": f"arn:aws:iam::{ACCOUNT}:role/jaws-site-ci-plan"},
+            "jaws-site-ci-plan",
+            id="an-override-in-the-account",
+        ),
+    ],
+)
+def test_platform_role_masks_the_account_and_the_role_it_builds(
+    tmp_path: Path, jaws_yaml: str | None, env: dict[str, str], role: str
+) -> None:
+    """Ruling 14: the step masks the account it is given, then the role ARN, before anything
+    names either, so every later step of the job shows ***: the role in "Assume the role", and
+    the annotations that name it. It prints nothing else."""
+    arn = f"arn:aws:iam::{ACCOUNT}:role/{role}"
+    result, output, aws = _role(tmp_path, jaws_yaml, **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [f"::add-mask::{ACCOUNT}", f"::add-mask::{arn}"]
+    assert output.splitlines() == [f"arn={arn}"]
+    assert aws == ""
+
+
+#: A role in another account than the identity's.
+ELSEWHERE = f"arn:aws:iam::{OTHER_ACCOUNT}:role/jaws-site-ci-plan"
+
+
+@pytest.mark.parametrize(
+    ("env", "printed"),
+    [
+        pytest.param(
+            {"ACCOUNT_ID": ACCOUNT[:-1]},
+            [
+                f"::add-mask::{ACCOUNT[:-1]}",
+                f"::error::account-id must be 12 digits, got '{ACCOUNT[:-1]}'",
+            ],
+            id="eleven-digits",
+        ),
+        pytest.param(
+            {"ROLE_ARN": ELSEWHERE},
+            [
+                f"::add-mask::{ACCOUNT}",
+                f"::error::role-arn must be a role in account-id {ACCOUNT}, got '{ELSEWHERE}'",
+            ],
+            id="an-override-in-another-account",
+        ),
+        pytest.param(
+            {"ACCOUNT_ID": ""},
+            ["::error::account-id must be 12 digits, got ''"],
+            id="no-account",
+        ),
+    ],
+)
+def test_a_refusal_that_names_the_account_comes_after_its_mask(
+    tmp_path: Path, env: dict[str, str], printed: list[str]
+) -> None:
+    """Whatever account the step is given is masked before anything else is printed, a
+    mistyped one included. An empty one is never masked: the runner warns on an empty mask."""
+    result, output, aws = _role(tmp_path, **env)
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == printed
     assert output == ""
     assert aws == ""
 
