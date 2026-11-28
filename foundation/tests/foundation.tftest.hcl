@@ -424,8 +424,8 @@ run "no_hub_image_without_a_hub" {
   }
 
   assert {
-    condition     = toset(keys(module.infra_ci_apply.policy_arns)) == toset(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read"])
-    error_message = "without a hub the infra apply role's policies are today's five"
+    condition     = toset(keys(module.infra_ci_apply.policy_arns)) == toset(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull"])
+    error_message = "without a hub the infra apply role's policies are its six"
   }
 
   assert {
@@ -500,7 +500,7 @@ run "a_hub_keeps_every_role_within_ten_policies" {
   }
 
   # IAM's default quota: 10 managed policies attached to a role. The infra apply
-  # role goes from five to eight with a hub; every other role gains exactly one (ecr/pull, or ecr/pull-2 on a site role).
+  # role goes from six to nine with a hub; every other role gains exactly one (ecr/pull, or ecr/pull-2 on a site role).
   assert {
     condition = alltrue([
       for keys in concat(
@@ -520,6 +520,40 @@ run "a_hub_keeps_every_role_within_ten_policies" {
       ) : length(keys) <= 10
     ])
     error_message = "a role may attach at most 10 managed policies (IAM's default quota)"
+  }
+}
+
+run "the_release_role_may_log_in_to_ecr_public" {
+  command = plan
+
+  # A hub release's image job builds as the infra apply role, and logs in to ECR
+  # Public with it first, so the build pulls its Jaws base logged in: ECR Public
+  # limits anonymous pulls by the address GitHub's runners share (ruling 15). A
+  # pull request's candidate builds with no credentials, so no other role needs it.
+  assert {
+    condition     = contains(keys(module.infra_ci_apply.policy_arns), "ecr-public/pull")
+    error_message = "the infra apply role, which builds a hub's release image, may log in to ECR Public"
+  }
+
+  assert {
+    condition = alltrue([
+      for keys in concat(
+        [keys(module.infra_ci_plan.policy_arns)],
+        [keys(module.data_access_ci_plan.policy_arns), keys(module.data_access_ci_apply.policy_arns)],
+        [for r in module.monitoring_ci_plan : keys(r.policy_arns)],
+        [for r in module.monitoring_ci_apply : keys(r.policy_arns)],
+        [for k, r in module.bot_ci_plan : keys(r.policy_arns)],
+        [for k, r in module.bot_ci_apply : keys(r.policy_arns)],
+        [for k, r in module.bot_ci_release : keys(r.policy_arns)],
+        [for k, r in module.bot_ci_task : keys(r.policy_arns)],
+        [for k, r in module.databricks_ci_plan : keys(r.policy_arns)],
+        [for k, r in module.databricks_ci_apply : keys(r.policy_arns)],
+        [for k, r in module.site_ci_plan : keys(r.policy_arns)],
+        [for k, r in module.site_ci_preview : keys(r.policy_arns)],
+        [for k, r in module.site_ci_apply : keys(r.policy_arns)],
+      ) : !contains(keys, "ecr-public/pull")
+    ])
+    error_message = "no role but the infra apply role may log in to ECR Public"
   }
 }
 

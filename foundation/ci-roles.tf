@@ -2,12 +2,17 @@
 #
 #   jaws-infra-ci-plan   trusted for pull_request      tfstate/read, foundation/read, databricks/read
 #   jaws-infra-ci-apply  trusted for environment:prod  tfstate/write, foundation/read, foundation/manage, ecr/push,
-#                                                                   databricks/read
+#                                                                   databricks/read, ecr-public/pull
 #
 # databricks/read lets both roles read the Databricks client secret, which
 # the foundation's Databricks resources (databricks.tf) authenticate with.
 # It does not wait for databricks.enabled: the plan of the pull request that
 # flips it to true must already be able to read the secret.
+#
+# ecr-public/pull lets the apply role log in to ECR Public. A hub's release
+# builds its image as this role, and logs in first, so the build pulls its Jaws
+# base logged in: ECR Public limits anonymous pulls by source address, which
+# GitHub's hosted runners share. No other role takes it.
 #
 # Each role gets its permissions as managed policies from the library's
 # ci-policies catalog, built for this stack. The plan role only accepts read
@@ -91,7 +96,7 @@ module "infra_ci_apply" {
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
 
-  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read"], local.hub_image_pull)
+  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull"], local.hub_image_pull)
 
   policy_inputs = {
     tfstate    = local.infra_ci.tfstate
