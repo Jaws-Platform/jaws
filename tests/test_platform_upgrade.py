@@ -56,7 +56,7 @@ REGISTRY = "https://public.ecr.aws/v2/example-alias/jaws"
 ANONYMOUS = (
     "https://public.ecr.aws/token/?service=public.ecr.aws&scope=repository:example-alias/jaws:pull"
 )
-MESSAGE = f"chore(deps): upgrade jaws to {TAG}"
+MESSAGE = f"fix(deps): upgrade jaws to {TAG}"
 
 #: The upgrade App, as create-github-app-token names it, and its bot, the commit's author.
 APP_SLUG = "example-upgrades"
@@ -582,7 +582,7 @@ def test_the_pull_request_is_opened_once_and_updated_after(tmp_path: Path) -> No
     assert updated.result.returncode == 0, updated.result.stdout + updated.result.stderr
     assert _writes(updated) == [
         "git push --force origin jaws-upgrade",
-        f"gh pr edit 7 --title chore(deps): upgrade jaws to {LATER} --body-file <body>",
+        f"gh pr edit 7 --title fix(deps): upgrade jaws to {LATER} --body-file <body>",
     ]
     assert f"https://github.com/Jaws-Platform/jaws/compare/{PIN}...{LATER}" in updated.body
 
@@ -682,7 +682,7 @@ def test_the_hub_s_own_pull_request_is_updated_beside_a_fork_s(tmp_path: Path) -
     assert _pull_request(repo, []).result.returncode == 0
     _landed(repo)
     assert _rewrite(repo, tag=LATER, digest=LATER_DIGEST).returncode == 0
-    later = f"chore(deps): upgrade jaws to {LATER}"
+    later = f"fix(deps): upgrade jaws to {LATER}"
     updated = _pull_request(repo, [_open(9, later, fork=True), _open(7, MESSAGE)], tag=LATER)
     assert updated.result.returncode == 0, updated.result.stdout + updated.result.stderr
     assert _writes(updated) == [
@@ -698,8 +698,8 @@ def test_the_hub_s_own_pull_request_is_updated_beside_a_fork_s(tmp_path: Path) -
         (f"{MESSAGE}, fix sites", True),
         (f"Upgrade Jaws ({TAG})", True),
         (f"Upgrade Jaws to {TAG}.", True),
-        (f"chore(deps): upgrade jaws to {TAG}1", False),
-        (f"chore(deps): upgrade jaws to {TAG}.1", False),
+        (f"fix(deps): upgrade jaws to {TAG}1", False),
+        (f"fix(deps): upgrade jaws to {TAG}.1", False),
     ],
     ids=["then-a-comma", "in-brackets", "then-a-full-stop", "a-longer-patch", "a-fourth-part"],
 )

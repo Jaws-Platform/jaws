@@ -23,6 +23,7 @@ name: Platform upgrade
 #   rewrite       bumps the FROM line to that release's tag and digest, and every call of a
 #                 Jaws workflow to the release.
 #   pull-request  commits only the files rewrite bumped, on jaws-upgrade, as the App's bot,
+#                 as a fix(deps), so merging it opens the hub's release PR (ruling 17),
 #                 and opens the pull request against main, or updates the open one: one pull
 #                 request, on one branch (ruling 12). Only the hub's own pull request from
 #                 jaws-upgrade into main counts, which GitHub looks up on the server, never a
@@ -222,7 +223,10 @@ jobs:
             exit 1
           fi
           email="$id+$bot@users.noreply.github.com"
-          message="chore(deps): upgrade jaws to $TAG"
+          # A fix, so merging the upgrade opens the hub's release PR (ruling 17): Release Please
+          # hides a chore, and an upgrade alone would cut no release, leaving current and live
+          # on the old Jaws while main's pins call the new one's workflows.
+          message="fix(deps): upgrade jaws to $TAG"
           git switch -C jaws-upgrade
           # Only the files rewrite bumped, the Dockerfile and the workflows: never git add -A,
           # which would commit the tool's checkout, .jaws-tool/, in a hub whose .gitignore
