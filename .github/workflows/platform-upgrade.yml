@@ -25,12 +25,12 @@ name: Platform upgrade
 #   pull-request  commits only the files rewrite bumped, on jaws-upgrade, as the App's bot,
 #                 and opens the pull request against main, or updates the open one: one pull
 #                 request, on one branch (ruling 12). Only the hub's own pull request from
-#                 jaws-upgrade counts, never a fork's from a branch of the same name. While
-#                 it is open with a title that names the release, or with a branch that holds
-#                 the same tree, it pushes nothing and edits nothing: the hub's CI runs once
-#                 per release, not hourly, and a fix pushed onto the branch stays. A branch
-#                 that holds the same tree with no pull request open gets its pull request,
-#                 with no push.
+#                 jaws-upgrade into main counts, which GitHub looks up on the server, never a
+#                 fork's from a branch of the same name. While it is open with a title that
+#                 names the release, or with a branch that holds the same tree, it pushes
+#                 nothing and edits nothing: the hub's CI runs once per release, not hourly,
+#                 and a fix pushed onto the branch stays. A branch that holds the same tree
+#                 with no pull request open gets its pull request, with no push.
 #
 # The App's token does every write. GITHUB_TOKEN can't: a push that changes
 # .github/workflows/ needs the Workflows permission, which GITHUB_TOKEN never has, and a pull
@@ -230,15 +230,17 @@ jobs:
           git add --update -- Dockerfile .github/workflows
           GIT_AUTHOR_NAME="$bot" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_NAME="$bot" GIT_COMMITTER_EMAIL="$email" \
             git commit --message "$message"
-          # One pull request, from the hub's own jaws-upgrade. gh lists every open pull request
-          # whose branch is named jaws-upgrade, a fork's too, and anyone can open one from a
-          # fork: only the hub's own counts, so a fork's never holds the upgrade back, nor is
-          # retitled as it. While the hub's is open with a title that names this release, or
+          # One pull request, from the hub's own jaws-upgrade into main. GitHub filters the open
+          # pull requests on the server, to those into main from the hub owner's jaws-upgrade,
+          # so no number of forks' pull requests from a branch of that name, which anyone can
+          # open, and no pull request into another base, crowds the upgrade's out of the answer.
+          # Of those, only the hub's own counts, so a fork's never holds the upgrade back, nor
+          # is retitled as it. While the hub's is open with a title that names this release, or
           # with a branch that holds this tree already, nothing is pushed or edited: a push
           # would run the hub's whole CI again every hour, and drop a fix pushed onto the
           # branch.
-          prs=$(gh pr list --head jaws-upgrade --state open --json number,title,isCrossRepository \
-            --jq 'map(select(.isCrossRepository == false))')
+          listed=$(gh api "repos/$GH_REPO/pulls?state=open&base=main&head=${GH_REPO%%/*}:jaws-upgrade")
+          prs=$(jq -c --arg hub "$GH_REPO" 'map(select(.head.repo.full_name == $hub))' <<<"$listed")
           number=$(jq -r '.[0].number // empty' <<<"$prs")
           title=$(jq -r '.[0].title // empty' <<<"$prs")
           tree=$(git rev-parse 'HEAD^{tree}')
