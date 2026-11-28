@@ -27,11 +27,13 @@ on:
 
 # A pull request's plan never shares a group with the sweep: GitHub keeps one
 # pending run per group and cancels the older, which would cancel a required
-# check. Sweeps queue behind each other and are never cancelled mid-apply; the
+# check. No run is cancelled once it runs (ruling 20): a pull request's next
+# push waits for its running plan, and sweeps queue behind each other, since a
+# plan or apply cancelled mid-run leaves the stack's state lock behind. The
 # state lock (-lock-timeout) orders a plan against a running apply.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('data-access-pr-{0}', github.event.pull_request.number) || 'data-access-sweep' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions: {}
 
