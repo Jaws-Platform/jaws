@@ -33,7 +33,15 @@ from tests.conftest import fixture_config
 from tests.test_databricks_workflows import needs_yq
 from tests.test_foundation_fixtures import HUB, HUB_REPOSITORY
 from tests.test_public_image import FAKE_CURL
-from tests.workflow_steps import ACTIONS, WORKFLOWS, action_step, job, run_action_step, run_step
+from tests.workflow_steps import (
+    ACTIONS,
+    WORKFLOWS,
+    action_step,
+    job,
+    run_action_step,
+    run_step,
+    uses,
+)
 
 CI = "platform-ci.yml"
 #: The jobs that plan with the candidate, and the project each one's plan role is for.
@@ -966,7 +974,7 @@ def test_a_build_the_runner_does_not_hold_stops_the_job(tmp_path: Path) -> None:
 # -- platform-project-file ------------------------------------------------------------
 
 
-def test_the_project_file_is_checked_out_as_bot_apply_does() -> None:
+def test_the_project_file_and_lichess_are_checked_out_at_the_given_ref() -> None:
     action = _action("platform-project-file")
     inputs = action["inputs"]
     assert {name for name, spec in inputs.items() if spec.get("required")} == {
@@ -978,16 +986,14 @@ def test_the_project_file_is_checked_out_as_bot_apply_does() -> None:
     assert action["outputs"]["matches"]["value"] == "${{ steps.names.outputs.matches }}"
     checkout, names = action["runs"]["steps"]
     assert names["id"] == "names"
-    bot_apply = next(
-        s
-        for s in job("bot-apply.yml", "apply")["steps"]
-        if s.get("with", {}).get("path") == ".consumer"
-    )
-    assert checkout["uses"] == bot_apply["uses"]
+    # The checkout jaws's own jobs use, so a bump of it moves both.
+    assert checkout["uses"] == uses(job("ci.yml", "python"), "actions/checkout")["uses"]
     assert checkout["with"] == {
-        **bot_apply["with"],
         "repository": "${{ inputs.repository }}",
         "ref": "${{ inputs.ref }}",
+        "path": ".consumer",
+        "sparse-checkout": "jaws.yaml\nlichess\n",
+        "sparse-checkout-cone-mode": False,
     }
     assert names["env"] == {
         "PROJECT": "${{ inputs.project }}",

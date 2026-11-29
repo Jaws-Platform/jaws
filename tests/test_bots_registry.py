@@ -1,6 +1,6 @@
 """The bot and research projects of the onboarding registry (the platform's projects file),
-the foundation that serves them, the workflows that plan and apply them, and their
-project files agree."""
+the foundation that serves them, the workflows that release them, and their project files
+agree."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from jaws.site import load_site_config
-from tests.conftest import CONFIG_DIR, FIXTURES, REPO_ROOT, fixture_root, onboarded, repo_config
+from tests.conftest import FIXTURES, REPO_ROOT, onboarded, repo_config
 
 BOTS_TF = REPO_ROOT / "foundation" / "bots.tf"
 #: Each registered project's file, as its repository commits it.
@@ -127,35 +127,6 @@ def test_every_repository_is_trusted_with_its_owners_id() -> None:
     assert "github_owner_id" not in BOTS_TF.read_text()
 
 
-def test_bot_apply_reads_the_project_file_from_a_ref_and_refuses_another_project() -> None:
-    apply: dict[Any, Any] = _yaml(".github/workflows/bot-apply.yml")
-    ref = apply[True]["workflow_dispatch"]["inputs"]["consumer-ref"]
-    assert ref["required"] is False and ref["default"] == ""
-    steps = apply["jobs"]["apply"]["steps"]
-    checkout = next(s for s in steps if s.get("with", {}).get("path") == ".consumer")
-    assert checkout["with"]["ref"] == "${{ inputs.consumer-ref }}"
-    names = [s.get("name", "") for s in steps]
-    refuse = names.index("Refuse a project file that names another project")
-    run = next(i for i, s in enumerate(steps) if "$COMMAND" in s.get("run", ""))
-    assert refuse < run
-    assert "exit 1" in steps[refuse]["run"]
-
-
-def test_bot_plan_skips_an_entry_the_project_file_does_not_name() -> None:
-    ci: dict[Any, Any] = _yaml(".github/workflows/ci.yml")
-    steps = ci["jobs"]["bot-plan"]["steps"]
-    by_id = {s["id"]: s for s in steps if "id" in s}
-    assert "matches=false" in by_id["file"]["run"] and "::warning::" in by_id["file"]["run"]
-    assert by_id["assume"]["if"] == "steps.file.outputs.matches == 'true'"
-    ids = [s.get("id") for s in steps]
-    assert ids.index("file") < ids.index("assume")
-    # A skipped assume is not "the roles do not exist yet".
-    notice = next(s for s in steps if s.get("name") == "Skip the plan until the bot's roles exist")
-    assert notice["if"] == (
-        "steps.file.outputs.matches == 'true' && steps.assume.outcome != 'success'"
-    )
-
-
 def test_registry_matches_each_projects_file() -> None:
     for project, (repository, _) in registry().items():
         file = project_file(project)
@@ -175,82 +146,6 @@ def _yaml(path: str) -> dict[Any, Any]:
 
     data: dict[Any, Any] = yaml.safe_load((REPO_ROOT / path).read_text())
     return data
-
-
-def _listed(*types: str) -> list[dict[str, str]]:
-    import json
-
-    out = subprocess.run(
-        ["scripts/projects.sh", "--config", str(CONFIG_DIR), *types],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    listed: list[dict[str, str]] = json.loads(out.stdout)
-    return listed
-
-
-def test_the_workflows_take_every_bot_from_the_registry() -> None:
-    """Onboarding a bot or research project is one change to config/projects.yaml:
-    the plan matrix and the apply lookup both read it through scripts/projects.sh."""
-    assert {e["project"]: e["repository"] for e in _listed("bot", "research")} == {
-        k: r for k, (r, _) in registry().items()
-    }
-    ci: dict[Any, Any] = _yaml(".github/workflows/ci.yml")
-    lister = ci["jobs"]["bot-projects"]
-    assert "scripts/projects.sh bot research" in lister["steps"][-1]["run"]
-    plan = ci["jobs"]["bot-plan"]
-    assert plan["needs"] == ["terraform-static", "bot-projects"]
-    assert plan["strategy"]["matrix"] == {
-        "include": "${{ fromJSON(needs.bot-projects.outputs.projects) }}"
-    }
-    apply: dict[Any, Any] = _yaml(".github/workflows/bot-apply.yml")
-    # PyYAML reads the bare `on:` key as True. A string, not a choice: no list to keep.
-    assert apply[True]["workflow_dispatch"]["inputs"]["project"]["type"] == "string"
-    lookup = next(s for s in apply["jobs"]["apply"]["steps"] if s.get("id") == "bot")
-    assert "scripts/projects.sh bot research" in lookup["run"]
-
-
-@pytest.mark.parametrize(
-    ("project", "repository"),
-    [
-        ("braveheart-bot", "Braveheart-Chess/braveheart-lichess-bot"),
-        ("main-site", None),
-        ("nope", None),
-    ],
-    ids=["a-bot", "a-site", "unknown"],
-)
-def test_bot_apply_looks_up_only_bot_and_research_projects(
-    tmp_path: Path, project: str, repository: str | None
-) -> None:
-    apply: dict[Any, Any] = _yaml(".github/workflows/bot-apply.yml")
-    lookup = next(s for s in apply["jobs"]["apply"]["steps"] if s.get("id") == "bot")
-    output = tmp_path / "out"
-    result = subprocess.run(
-        ["bash", "-e", "-c", lookup["run"]],
-        cwd=fixture_root(tmp_path),
-        env={**os.environ, "PROJECT": project, "GITHUB_OUTPUT": str(output)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if repository is None:
-        assert result.returncode != 0
-        assert (
-            f"{project} is not a bot or research project in config/projects.yaml" in result.stdout
-        )
-    else:
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert output.read_text().splitlines() == [f"repository={repository}"]
-
-
-def test_bot_plan_and_apply_use_the_bots_roles() -> None:
-    ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
-    apply = (REPO_ROOT / ".github/workflows/bot-apply.yml").read_text()
-    assert ':role/${name_root}-${PROJECT}-ci-plan"' in ci
-    assert ':role/${name_root}-${PROJECT}-ci-apply"' in apply
-    assert "environment:" in apply and "name: prod" in apply
 
 
 def test_container_release_runs_this_commit_and_pins_nothing() -> None:
@@ -292,23 +187,6 @@ def test_container_release_role_is_optional() -> None:
     role = release[True]["workflow_call"]["inputs"]["release-role-arn"]
     assert role["required"] is False
     assert role["default"] == ""
-
-
-def test_bot_plan_runs_without_a_variable_and_skips_until_roles_exist() -> None:
-    ci: dict[Any, Any] = _yaml(".github/workflows/ci.yml")
-    job = ci["jobs"]["bot-plan"]
-    # No repository variable gates the job; it waits only for a non-empty registry.
-    assert job["if"] == "needs.bot-projects.outputs.projects != '[]'"
-    steps = {s.get("id"): s for s in job["steps"] if "id" in s}
-    assert steps["assume"]["continue-on-error"] is True
-    # The steps that run the CLI (not the one that only reads the project file's name).
-    # Every command that needs the role; `config env` runs before it, to name it.
-    gated = [
-        s
-        for s in job["steps"]
-        if "uv run jaws" in str(s.get("run", "")) and "config env" not in s["run"]
-    ]
-    assert gated and all("steps.assume.outcome == 'success'" in s["if"] for s in gated)
 
 
 def test_foundation_takes_the_account_from_config() -> None:

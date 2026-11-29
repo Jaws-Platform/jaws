@@ -425,11 +425,11 @@ in no plan. `jaws bot status` reads the current IP from EC2.
 
 ## Applying and replacing
 
-The bot's stack is planned on every pull request of this repository: the
-`Bot plan` job posts a comment. Merging the pull request does not apply it.
-It is applied by hand with the **Bot apply** workflow (`workflow_dispatch`,
-`prod` environment), and its plan comment says what the next Bot apply would
-do.
+A hub plans the bot's stack on each of its pull requests: its `Bot plan` job
+posts a comment. Merging the pull request does not apply it. It is applied by
+hand with the hub's **Bot apply** workflow (`workflow_dispatch`, `prod`
+environment; [platform-workflows.md](platform-workflows.md)), and its plan
+comment says what the next Bot apply would do.
 
 **Applying from another ref.** Bot apply reads the project file from the bot
 repository's default branch. Its `consumer-ref` input names a branch, tag or
@@ -545,20 +545,20 @@ No repository variables or secrets are needed: every role ARN is derived
 from the primary account in `config/aws.yaml`, `context.name_root` in
 `config/tool.yaml` and the project name.
 
-1. **Register the bot.**
+1. **Register the bot in the hub.**
    - Add its entry to `config/projects.yaml`, under its repository's GitHub
      owner: a `description`, `type: bot`, the `repository` and its
      `repository_id` (`gh api repos/<owner>/<repo> --jq .id`). A new owner gets
      its group and `owner_id` (`gh api users/<owner> --jq .id`). Nothing else
-     changes: the `Bot plan` job and the **Bot apply** workflow take the
+     changes: the hub's `Bot plan` job and **Bot apply** workflow take the
      project from the file.
-   - Merge, then release this repository. The foundation apply creates the
+   - Merge, then release the hub. Its foundation apply creates the
      three CI roles; until then, bot plans are skipped with a notice.
 2. **Prepare the bot repository.** On its default branch, commit the project
    file, the caller workflow and any config changes
    (`matchmaking.allow_matchmaking: true` if wanted). Bot apply reads the
    project file from there.
-3. **Apply the stack.** Run **Bot apply** for the project.
+3. **Apply the stack.** Run the hub's **Bot apply** for the project ([platform-workflows.md](platform-workflows.md)).
 4. **Set the token.** Run `bot secrets set LICHESS_TOKEN` from your shell
    with admin credentials.
 5. **Stop the laptop bot.** Exactly one process may hold the token.

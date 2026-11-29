@@ -6,7 +6,8 @@ the owner's Databricks-on-AWS account: a customer-managed VPC with private
 subnets and a NAT instance, a workspace, its own Unity Catalog catalog on a
 dedicated bucket, central compute policies, and an event log of every run.
 The project repository holds one file and no Terraform; the infrastructure is
-planned and applied from here, like a bot.
+planned and applied from a hub, like a bot
+([platform-workflows.md](platform-workflows.md)).
 
 The one workspace project today is `braveheart-databricks`. The first,
 `databricks-poc`, was retired on 2026-11-19; its file stays as the sample below
@@ -110,15 +111,15 @@ In this order:
    here. Only a `databricks` project has a `databricks` entry, and its type
    makes it neither a site nor a bot.
 2. Commit `jaws.yaml` in the project repository (below).
-3. Open a pull request here. Nothing else changes: the `Databricks plan` job
+3. Open a pull request in the hub. Nothing else changes: the hub's `Databricks plan` job
    takes its projects from `config/projects.yaml`
-   (`scripts/projects.sh databricks`) and posts one comment for both stacks;
+   and posts one comment for both stacks;
    until the release that creates the project's roles, it skips with a
-   warning.
-4. Merge and release. The foundation apply creates the project's
+   warning ([platform-workflows.md](platform-workflows.md)).
+4. Merge and release. The hub's foundation apply creates the project's
    `jaws-<name>-ci-plan` and `-ci-apply` roles (`foundation/databricks.tf`;
    `compute/*` and `databricks/*` policies; no release or task role).
-5. After the owner reads the plan, run the **Databricks apply** workflow with
+5. After the owner reads the plan, run the hub's **Databricks apply** workflow with
    the project name (`workflow_dispatch`, in the `prod` environment). It
    refuses a name that is not a Databricks project in `config/projects.yaml`.
 
@@ -161,7 +162,7 @@ shared bucket, one file per stack:
 
 `users` is a list of email addresses (lowercased on load, no duplicates, each
 a plausible email). The team edits it in its own repository, so membership
-changes need no change or release here. The Databricks plan and apply
+changes need no change or release in the hub. Its Databricks plan and apply
 workflows read the project file from the repository's default branch on every
 run, so a change takes effect on the next plan/apply after it is merged. Each
 user must already be an account user in the console (`DBX-LIVE-005` checks).
@@ -233,8 +234,8 @@ stack and, when it can, the workspace stack, and writes one comment for both
 - If the account plan fails, the workspace stack is reported as not planned.
   A failed check stops the plan before Terraform, with exit code 3.
 
-A merge does not apply anything. Applying is the **Databricks apply**
-workflow, by hand.
+A merge does not apply anything. Applying is the hub's **Databricks apply**
+workflow, by hand ([platform-workflows.md](platform-workflows.md)).
 
 ## What `apply` does
 
@@ -406,7 +407,7 @@ hold. Either side ends it alone by removing its half.
     workspace, and `<consumer>-workspace-users` gets `USE_CATALOG`,
     `USE_SCHEMA` on the dataset's schema and `READ_VOLUME` on its volume, and
     nothing more; the dataset's location and credential are bound to the
-    workspace (the **Data access** sweep);
+    workspace (the hub's sweep);
   - the consumer's S3 endpoint policy allows the role's reads under the prefix
     (the consumer's **Databricks apply**).
 
@@ -434,8 +435,8 @@ hold. Either side ends it alone by removing its half.
   of the same producer shared only with the other. A dedicated catalog per
   sensitive dataset would close it (not built).
 - **The reconcile.** `data-access/` is a root module of its own (state key
-  `project=data-access/env=prod/data-access-prod.tfstate`), planned and applied
-  by the **Data access** workflow (`.github/workflows/data-access.yml`) with
+  `project=data-access/env=prod/data-access-prod.tfstate`), planned on a hub's
+  pull requests and applied by its sweep ([platform-workflows.md](platform-workflows.md)) with
   the roles `jaws-data-access-ci-plan` and
   `jaws-data-access-ci-apply`, which reach only that state and the
   Databricks secret. `jaws access render` reads `datasets/`,
@@ -444,13 +445,13 @@ hold. Either side ends it alone by removing its half.
   writes the stack's variables and a summary. A file that cannot be read fails
   the run before Terraform: it is never taken for a file without a handshake,
   which would revoke access unseen.
-- **Latency.** The sweep runs every 15 minutes (the `schedule` in
-  `data-access.yml` is the knob), so a merged half takes effect within one
+- **Latency.** The hub's sweep runs every 15 minutes (the `schedule` of its
+  caller is the knob), so a merged half takes effect within one
   sweep, with no run anywhere else. Every sweep plans and applies exactly what
-  its plan found (`scripts/data-access-sweep.sh`): nothing in the state is
+  its plan found (`jaws platform apply data-access`): nothing in the state is
   trusted to say an earlier apply finished, so a failed or cancelled apply is
   retried by the next sweep, and a grant made by hand or a recreated workspace
-  is undone or reported. Dispatching **Data access** runs a sweep now. Each
+  is undone or reported. Dispatching the hub's sweep runs one now. Each
   sweep costs only requests for the state and the Databricks secret.
 - **Waiting, never failing everyone.** A dataset whose location, producer
   catalog, schema or `files` volume does not exist yet (its onboarding release
@@ -503,7 +504,7 @@ onboarded datasets' provider is configured from the host's URL:
 1. With `databricks.shared_host_url` unset (`null`) for the account, the
    foundation creates the metastore, the audit log delivery and the host, and
    onboards nothing. Its plan reports the missing URL as a check warning, and
-   the **Data access** workflow has nothing to reconcile.
+   the hub's sweep has nothing to reconcile.
 2. Once `databricks.shared_host_url` in `config/databricks.yaml` records the
    host's URL (output `databricks_shared_host.workspace_url`), the next apply
    creates the producer
@@ -731,12 +732,11 @@ at the largest node type) can need more vCPUs than the account's *Running
 On-Demand Standard instances* quota. Request an increase, or lower
 `num_workers` in the policy. It compares the quota with the policy, not with
 current usage. The CI roles may read the quota (`servicequotas:GetServiceQuota`
-in the `databricks/read` policy, from library 0.19.0), and the Databricks plan
-and apply jobs run the CLI with `uv` from a checkout with all of botocore, so
-in CI the check reads the quota. It SKIPs when the role in use is refused that
-read (apply the foundation at 0.19.0 or later), or when the CLI runs from the
-container image, which prunes botocore's service models and does not keep
-service-quotas.
+in the `databricks/read` policy, from library 0.19.0). It SKIPs when the role
+in use is refused that read (apply the foundation at 0.19.0 or later), or when
+the CLI runs from the container image, which prunes botocore's service models
+and does not keep service-quotas. A hub's Databricks plan and apply run the
+CLI from its image, so in CI the check SKIPs.
 
 ### NAT AMI
 

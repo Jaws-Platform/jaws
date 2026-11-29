@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import subprocess
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -28,7 +27,7 @@ from jaws.access import (
 )
 from jaws.errors import ConfigError
 from jaws.settings import load_settings
-from tests.conftest import CONFIG_DIR, FIXTURES, REPO_ROOT
+from tests.conftest import CONFIG_DIR, FIXTURES
 
 PROJECT_FILE = (FIXTURES / "registry" / "braveheart-selfplay.yaml").read_text()
 URL = "https://api.github.com/repos/Braveheart-Chess/braveheart-selfplay/contents/jaws.yaml"
@@ -36,23 +35,6 @@ URL = "https://api.github.com/repos/Braveheart-Chess/braveheart-selfplay/content
 
 def _settings() -> Any:
     return load_settings(CONFIG_DIR, environ={})
-
-
-def test_the_registry_is_read_like_the_workflows_read_it() -> None:
-    """The workflows list projects with scripts/projects.sh, independently of Python."""
-    repositories = project_repositories(_settings())
-    assert repositories["braveheart-selfplay"] == "Braveheart-Chess/braveheart-selfplay"
-    assert repositories["braveheart-databricks"] == "Braveheart-Chess/braveheart-databricks"
-    listed = json.loads(
-        subprocess.run(
-            ["scripts/projects.sh", "--config", str(CONFIG_DIR), "bot", "research", "databricks"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    )
-    assert repositories == {entry["project"]: entry["repository"] for entry in listed}
 
 
 class FakeOpener:

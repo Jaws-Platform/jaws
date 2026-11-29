@@ -99,7 +99,7 @@ left unmanaged:
 
 1. **The project file drops the dataset** (and every profile's grant on it).
 2. **`config/projects.yaml` drops its approval** from the project's
-   `datasets`, a reviewed change in this repository, released before the
+   `datasets`, a reviewed change in the hub, released before the
    project's next apply.
 
 While the file has dropped it but `config/projects.yaml` still approves it,
@@ -254,12 +254,13 @@ position. So 100 million positions are about 1.8 GB, and a billion about
 ## Adding a dataset
 
 1. Add the component to the project's `jaws.yaml`.
-2. Add the bucket under `datasets` in the project's entry in
+2. In the hub, add the bucket under `datasets` in the project's entry in
    `config/projects.yaml`, with its approved retention (`{}` for none), and
-   release. A project not yet onboarded gets its entry first, under its GitHub
+   release the hub. A project not yet onboarded gets its entry first, under its GitHub
    owner with its type, repository and `repository_id`
    ([research projects](research-projects.md#onboarding-a-research-project)).
    `foundation/bots.tf` reads the bucket names from it and gives the project's
    plan and apply roles `dataset/read` and `dataset/manage` for the bucket.
-3. Run **Bot apply** for the project. It creates the bucket and the
+3. Run the hub's **Bot apply** for the project
+   ([platform-workflows.md](platform-workflows.md)). It creates the bucket and the
    writers' policies.

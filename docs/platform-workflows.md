@@ -137,6 +137,8 @@ With an identity, a job builds its role with `platform-role`, assumes it,
 resolves the image once with `platform-image`, and runs every `jaws` step by
 that image's ID. Without one, it runs as it does at a pin from before hubs: the
 same `jaws-cli` image, the role input, and `config/` from the tool checkout.
+Releases from the takeover on push no `jaws-cli` image, so that path works only
+at a pin from before the takeover.
 Half an identity stops the job before any AWS call.
 
 A hub's caller for `site-plan`, with placeholder values. `app-client-id` is
@@ -403,7 +405,7 @@ monitoring's (ruling 7). The spec's reason for the timing is "the moment the
 foundation has created any roles the new configuration names". Monitoring is
 applied last, after `live`, once the foundation's apply has succeeded, whatever
 the moves did: a failed move doesn't hold it back, and a failed monitoring
-apply holds back nothing, as it holds back nothing of `jaws`'s own release. A
+apply holds back nothing, as it held back nothing of `jaws`'s own release. A
 failed foundation apply moves nothing: `current`, `live` and `monitoring-apply`
 are skipped.
 
@@ -670,8 +672,9 @@ first, so exactly one runs.
 A caller of these three holds none of their groups, at its top or on its job:
 GitHub cancels a caller that holds the group of a job it calls, as a deadlock,
 on every run, so the sweep or the apply would never run. `jaws`'s own
-`data-access.yml`, `bot-apply.yml` and `databricks-apply.yml` hold those groups
-at their top, so a caller modelled on them drops that `concurrency:` block.
+`data-access.yml`, `bot-apply.yml` and `databricks-apply.yml`, gone since the
+takeover, held those groups at their top, so a caller modelled on them drops
+that `concurrency:` block.
 
 A hub's caller, with placeholder values:
 

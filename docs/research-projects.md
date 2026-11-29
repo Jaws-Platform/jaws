@@ -91,14 +91,14 @@ runs:
 |---|---|
 | IAM allow-lists (instance types, profiles, dataset policies) | at the foundation apply, after the release |
 | `task run` checks (cost ceiling, limits, cross-checks) | when the consumer bumps its pinned tool version, because `remote-task.yml` reads `config/` from that version |
-| **Bot apply** (retention and allow-list checks) | at once: it runs this repository's current code |
+| **Bot apply** (retention and allow-list checks) | at the hub's release: its **Bot apply** runs the build the hub image's `current` tag names ([platform-workflows.md](platform-workflows.md)) |
 
 ### Changing a guardrail
 
-1. A pull request here that changes the project's entry in
+1. A pull request in the hub that changes the project's entry in
    `config/projects.yaml` (or `tasks` in `config/bots.yaml`). A reviewer reads
    it as a decision.
-2. A release. The foundation apply updates the IAM allow-lists.
+2. The hub's release. Its foundation apply updates the IAM allow-lists.
 3. A pin bump in the consumer, so its `task run` uses the new checks.
 
 A consumer that stays on an older pin skips the newer CLI checks. IAM still
@@ -120,11 +120,11 @@ apply** check it out, and task instances fetch it anonymously.
 In the consumer, first:
 
 1. Merge the project file (`jaws.yaml`) to the default
-   branch. **Bot plan** and **Bot apply** read it from there, and from step 5 on
-   every pull request here runs a plan that fails without it. Add no workflow
-   that uses the CLI yet: no release carries the project's entry until step 5.
+   branch. **Bot plan** and **Bot apply** read it from there, and from step 4 on
+   every pull request of the hub runs a plan that fails without it. Add no workflow
+   that uses the CLI yet: no release carries the project's entry until step 4.
 
-Then, in this repository, one pull request:
+Then, in the hub, one pull request:
 
 2. Add the project's entry to `config/projects.yaml`, under its GitHub owner.
    A new owner gets its group and `owner_id`
@@ -133,35 +133,29 @@ Then, in this repository, one pull request:
    no release role), its `repository` and `repository_id`, and its
    guardrails: instance types, task profiles, and each dataset bucket with its
    retention, named `<name_root>-<project>-<name>`
-   (`jaws-<project>-<name>`). Regenerate the foundation's test fixtures with
-   `uv run python -m tests.test_foundation_fixtures`.
-3. Add a copy of the project file as `tests/fixtures/registry/<project>.yaml`.
-   `tests/test_bots_registry.py` checks step 2 against it. Add the project to
-   that file's `test_registry_lists_braveheart`, which lists every entry.
-   (`tests/fixtures/bots/` holds samples, such as `math-prover`, that are not
-   registered.)
-4. Open the pull request. Nothing else changes: the foundation takes its bots
+   (`jaws-<project>-<name>`).
+3. Open the pull request. Nothing else changes: the foundation takes its bots
    and research projects from `config/projects.yaml`, **Bot plan** takes its
    matrix from it, and **Bot apply** checks the project's name against it. On
    this pull request **Bot plan** for the project is expected to skip with a
    warning, because its plan role does not exist yet.
-5. Release. The foundation apply creates the project's roles and grants. From
-   then on **Bot plan** runs for the project on every pull request here.
+4. Release. The foundation apply creates the project's roles and grants. From
+   then on **Bot plan** runs for the project on every pull request of the hub.
 
 Then, in the consumer and by the owner:
 
-6. Run **Bot apply** for the project. It creates the buckets, launch
+5. Run **Bot apply** for the project. It creates the buckets, launch
    templates, roles, network and log group.
-7. Add the consumer's workflows, pinned to the release from step 5 or later.
+6. Add the consumer's workflows, pinned to the release from step 4 or later.
    `remote-task.yml` reads `config/` from the pinned version, so an older pin
    has no entry for the project and refuses its file.
-8. If a dataset is versioned, wait 15 minutes before the first task writes (see
+7. If a dataset is versioned, wait 15 minutes before the first task writes (see
    **Versioning order** below).
-9. Raise the GPU quota if needed. On 2026-11-02 the account had 5 on-demand
+8. Raise the GPU quota if needed. On 2026-11-02 the account had 5 on-demand
    G/VT vCPUs and 0 G/VT spot vCPUs, so one `g6e.xlarge` (4 vCPUs) at a time,
    and no `g6e.2xlarge` (8). See [remote-tasks.md](remote-tasks.md#quotas).
    Keep the profile's `max_vcpus` within the quota.
-10. Run a GPU smoke test first (see [Not yet proven](#not-yet-proven)).
+9. Run a GPU smoke test first (see [Not yet proven](#not-yet-proven)).
 
 **Project names.** The project's roles are `<org>-<project>-...`, and the
 policies match them as `<org>-<project>-*`. A project named `math` would

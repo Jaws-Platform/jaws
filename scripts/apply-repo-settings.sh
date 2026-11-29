@@ -54,7 +54,6 @@ ruleset='{
           { "context": "Commit messages" },
           { "context": "PR title" },
           { "context": "Terraform fmt, validate, tflint" },
-          { "context": "Terraform plan" },
           { "context": "Python lint, types, tests" },
           { "context": "Site stack validate, tflint" },
           { "context": "Image build and smoke test" },
@@ -62,14 +61,11 @@ ruleset='{
           { "context": "Databricks account stack validate, tflint" },
           { "context": "Databricks workspace stack validate, tflint" },
           { "context": "Stack plans against mock providers" },
-          { "context": "Databricks projects" },
           { "context": "Owner access stack validate, tflint, test" },
           { "context": "Data access stack validate, tflint, test" },
-          { "context": "Data access plan" },
           { "context": "Monitoring stack validate, tflint, test" },
           { "context": "Billing export validate, tflint, test" },
-          { "context": "Release infrastructure validate, tflint, test" },
-          { "context": "Monitoring plan" }
+          { "context": "Release infrastructure validate, tflint, test" }
         ]
       }
     }
