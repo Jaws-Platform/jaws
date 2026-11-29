@@ -13,7 +13,7 @@ The foundation stack for every [jwall.engineering](https://jwall.engineering) si
 - the `jwall.engineering` Route 53 hosted zone (zone-level records only)
 - for each site onboarded in `config/projects.yaml`, an S3 bucket and three CI roles
 - its own plan and apply CI roles
-- the `jaws` CLI that every site repository's CI runs to plan, preview, apply and publish, its public image (the `jaws-cli` images that releases pushed before the takeover stay in a private ECR repository until cleanup), and the reusable workflows that run it
+- the `jaws` CLI that every site repository's CI runs to plan, preview, apply and publish, its public image, and the reusable workflows that run it
 - the owner's admin access: an IAM Identity Center user with the AdministratorAccess permission set, in its own stack that only the owner applies ([guide](docs/owner-access.md))
 - bot and research projects: for each one onboarded in `config/projects.yaml`, CI roles (a research project has no release role), and the bot stack (`stacks/bot`) that runs a repository's GitHub releases as a permanent Lichess bot ([guide](docs/lichess-bot.md))
 - the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana at `grafana.jwall.engineering` with cost and host dashboards and Slack alerts, applied by a hub's release after the foundation ([guide](docs/monitoring.md))
@@ -94,13 +94,13 @@ docker build --target jaws-cli --build-arg "TERRAFORM_VERSION=$(yq -r .terraform
 
 ### Reusable workflows for site repositories
 
-Site repositories do not run the image themselves. They call the reusable
-workflows this repository publishes, pinned to an exact tag that Dependabot
-bumps. The workflow at tag `vX.Y.Z` runs image `vX.Y.Z` (the composite action
-`.github/actions/jaws` pins the tag, and Release Please
-bumps it with the package version), so one pin covers both. That holds for the
-releases before the takeover: from it, no release pushes its `jaws-cli` image, so
-a site repository that runs `jaws-cli` keeps its pin until it switches to its hub.
+Site repositories do not run the image themselves. They call a hub's copy of the
+reusable workflows this repository publishes, at `@live`. Every workflow here runs
+the platform's image, which the hub's caller names, and no other: none runs an
+image of this repository's own. The workflows from the takeover's cleanup on
+require the platform's identity (`platform-image`, `account-id` and `name-root`),
+so a project still pinned to an earlier release keeps that release's behavior and
+takes no newer one until it switches to its hub.
 
 That holds because each reusable workflow checks this repository out at its
 own commit, `job.workflow_sha`, and the next step stops the job unless the
@@ -111,22 +111,22 @@ image tag, whatever it pinned.)
 
 | Workflow | Calls | Caller needs |
 | --- | --- | --- |
-| `site-plan.yml` | `validate`, then `plan`, and posts the sticky plan comment | `plan-role-arn` (or, in a hub, `platform-image`, `account-id`, `name-root` and `check-prefix`); `id-token: write`, `pull-requests: write`; optionally `app-client-id` and the `app-private-key` secret |
-| `site-preview.yml` | `preview deploy` on open/synchronize/reopen, `preview remove` on close, and the sticky preview comment | `artifact`, `preview-role-arn` (or, in a hub, `platform-image`, `account-id`, `name-root` and `check-prefix`); the same permissions and optional app inputs |
+| `site-plan.yml` | `validate`, then `plan`, and posts the sticky plan comment | `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `plan-role-arn`; `id-token: write`, `pull-requests: write`; optionally `app-client-id` and the `app-private-key` secret |
+| `site-preview.yml` | `preview deploy` on open/synchronize/reopen, `preview remove` on close, and the sticky preview comment | `artifact`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `preview-role-arn`; the same permissions and optional app inputs |
 | `site-release-please.yml` | Release Please with the release bot; outputs `release_created` and `tag` | the `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` secrets, passed by name (`secrets: inherit` only reaches callers in the Jaws-Platform organization) |
-| `site-deploy.yml` | `release` in the caller's `prod` environment at the tag | `artifact`, `tag`, `apply-role-arn` (or, in a hub, `platform-image`, `account-id`, `name-root` and `check-prefix`); `id-token: write` |
+| `site-deploy.yml` | `release` in the caller's `prod` environment at the tag | `artifact`, `tag`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `apply-role-arn`; `id-token: write` |
 
 **In a hub.** A project calls the hub's copy of each workflow at `@live` and
 names no version. The hub's caller spells the platform's identity
 (`platform-image`, `account-id`, `name-root`) and a `check-prefix`, and the run
 then derives every role ARN from the identity, resolves `current` once, and
-names the hub commit in the comment's footer. Without those inputs a job runs as
-above, so a project on a pinned release keeps working. See
+names the hub commit in the comment's footer. The identity is required: no
+workflow runs without it. See
 [docs/platform-workflows.md](docs/platform-workflows.md).
 
 Every job uploads `.jaws/` (the debug log, plan text and
-comment files) as an artifact. A site's preview workflow is a build job plus
-one call:
+comment files) as an artifact. A hub's preview workflow, with placeholder
+values, is a build job plus one call:
 
 ```yaml
 on:
@@ -145,10 +145,12 @@ jobs:
   preview:
     needs: build
     if: always() && !cancelled()
-    uses: Jaws-Platform/jaws/.github/workflows/site-preview.yml@v0.6.1
+    uses: Jaws-Platform/jaws/.github/workflows/site-preview.yml@vX.Y.Z
     with:
       artifact: site
-      preview-role-arn: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+      platform-image: jaws-platform
+      account-id: "<account-id>"
+      name-root: jaws
       app-client-id: ${{ vars.JAWS_APP_CLIENT_ID }} # optional: comments come from the app
     secrets:
       app-private-key: ${{ secrets.JAWS_APP_PRIVATE_KEY }}

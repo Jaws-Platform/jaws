@@ -87,6 +87,9 @@ jobs:
     with:
       project: braveheart
       script: ci/strength-task.sh
+      platform-image: jaws-platform           # the platform's identity, which a hub's caller spells
+      account-id: "<account-id>"
+      name-root: jaws
       args: '["--mode", "${{ matrix.mode }}"]'  # a JSON array of strings
       artifact: sprt-${{ matrix.mode }}        # the uploaded $OUT_DIR; also names the task
     permissions:
@@ -101,12 +104,11 @@ jobs:
       - run: echo "outcome ${{ needs.play.outputs.outcome }}"
 ```
 
-**In a hub.** A project that a hub runs calls the hub's copy of the workflow at
-`@live`, which spells the platform's identity (`platform-image`, `account-id` and
-`name-root`) for it. The job then builds its task role from that identity and
-runs with the configuration in the hub's image. The project passes none of
-them. At a Jaws pin, with no identity, it runs as before, from this tool's own
-`config/`.
+**The identity.** `platform-image`, `account-id` and `name-root` are required, with
+no default. A project that a hub runs calls the hub's copy of the workflow at
+`@live`, which spells them for it, so the project passes none of them. The job
+builds its task role from that identity and runs with the configuration in the
+hub's image.
 
 **Inputs.** `project` and `script` are required. The rest are optional:
 
@@ -138,9 +140,9 @@ names anyway. The task ID defaults to the artifact name. It tags the instance
 and scopes the cleanup step, and `task run` refuses (exit 3) to start a task
 whose run and task ID are already running.
 
-Pin the tool release and let Dependabot bump it. The bot repository sets no
-variables or secrets. The workflow builds the role ARN from this tool's
-configuration (`config/`) and `project`.
+A hub's caller pins the tool release. The bot repository sets no variables or
+secrets. The workflow builds the role ARN from the platform's identity and
+`project`.
 
 ## Writing a task script
 

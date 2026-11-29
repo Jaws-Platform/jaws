@@ -4,7 +4,7 @@ name: Site preview
 # open, synchronize and reopen, and removes it on close. The caller builds the
 # site and uploads it as an artifact first. Pass `app-client-id` and the
 # `app-private-key` secret to post the comment as the platform's
-# comments App instead of github-actions. A hub's caller also passes the platform's
+# comments App instead of github-actions. The caller passes the platform's
 # identity (`platform-image`, `account-id`, `name-root`) and a `check-prefix`.
 
 on:
@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       preview-role-arn:
-        description: ARN of the site's ci-preview role (usually vars.AWS_PREVIEW_ROLE_ARN). Needed without platform-image; with it, an override that must be a role in account-id.
+        description: ARN of the site's ci-preview role (usually vars.AWS_PREVIEW_ROLE_ARN). Empty builds it from the platform's identity; an override must be a role in account-id.
         required: false
         type: string
         default: ""
@@ -25,22 +25,19 @@ on:
         type: string
         default: ""
       platform-image:
-        description: A hub's image repository in ECR (for example jaws-platform). With it, account-id and name-root, the run builds its role from the platform's identity and runs the hub's image. Empty runs as a project on Jaws's own pin does.
-        required: false
+        description: A platform's image repository in ECR (for example jaws-platform). It names the image the run uses and builds the role's name from the platform's identity.
+        required: true
         type: string
-        default: ""
       account-id:
-        description: The platform account, 12 digits. Needed with platform-image.
-        required: false
+        description: The platform account, 12 digits.
+        required: true
         type: string
-        default: ""
       name-root:
-        description: The platform's name root (context.name_root). Needed with platform-image.
-        required: false
+        description: The platform's name root (context.name_root).
+        required: true
         type: string
-        default: ""
       check-prefix:
-        description: The first word of the job's check name. The default, jaws, keeps today's names.
+        description: The first word of the job's check name. The default, jaws, keeps the names the live sites require.
         required: false
         type: string
         default: jaws
@@ -89,7 +86,6 @@ jobs:
           echo "jaws at $actual, this workflow's own commit"
       - name: Build the role from the platform's identity
         id: role
-        if: inputs.platform-image != '' || inputs.account-id != '' || inputs.name-root != ''
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ inputs.platform-image }}
@@ -98,7 +94,6 @@ jobs:
           role: preview
           role-arn: ${{ inputs.preview-role-arn }}
       - name: Assume the role
-        if: steps.role.outputs.arn != ''
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
@@ -106,7 +101,6 @@ jobs:
           role-session-name: gha-site-preview-deploy-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Resolve the platform image
         id: image
-        if: steps.role.outputs.arn != ''
         uses: ./.jaws-tool/.github/actions/platform-image
         with:
           account-id: ${{ inputs.account-id }}
@@ -120,7 +114,6 @@ jobs:
         uses: ./.jaws-tool/.github/actions/jaws
         with:
           command: preview deploy --pr ${{ github.event.pull_request.number }} --dist .jaws-dist
-          role-arn: ${{ steps.role.outputs.arn == '' && inputs.preview-role-arn || '' }}
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}
@@ -182,7 +175,6 @@ jobs:
           echo "jaws at $actual, this workflow's own commit"
       - name: Build the role from the platform's identity
         id: role
-        if: inputs.platform-image != '' || inputs.account-id != '' || inputs.name-root != ''
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ inputs.platform-image }}
@@ -191,7 +183,6 @@ jobs:
           role: preview
           role-arn: ${{ inputs.preview-role-arn }}
       - name: Assume the role
-        if: steps.role.outputs.arn != ''
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
@@ -199,7 +190,6 @@ jobs:
           role-session-name: gha-site-preview-remove-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Resolve the platform image
         id: image
-        if: steps.role.outputs.arn != ''
         uses: ./.jaws-tool/.github/actions/platform-image
         with:
           account-id: ${{ inputs.account-id }}
@@ -208,7 +198,6 @@ jobs:
         uses: ./.jaws-tool/.github/actions/jaws
         with:
           command: preview remove --pr ${{ github.event.pull_request.number }}
-          role-arn: ${{ steps.role.outputs.arn == '' && inputs.preview-role-arn || '' }}
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}

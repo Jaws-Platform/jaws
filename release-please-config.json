@@ -62,11 +62,7 @@
   "packages": {
     ".": {
       "extra-files": [
-        "src/jaws/__init__.py",
-        {
-          "type": "generic",
-          "path": ".github/actions/jaws/action.yml"
-        }
+        "src/jaws/__init__.py"
       ]
     }
   }

@@ -27,6 +27,9 @@ name: Remote task
 #         script: scripts/sprt.sh
 #         args: '["--games", "2000"]'   # a JSON array of strings
 #         artifact: sprt-results     # also the task id; keep it distinct per matrix leg
+#         platform-image: jaws-platform  # the platform's identity, which a hub's caller spells
+#         account-id: "<platform account>"
+#         name-root: jaws
 #       permissions:
 #         contents: read
 #         id-token: write
@@ -100,20 +103,17 @@ on:
         type: string
         default: ""
       platform-image:
-        description: A hub's image repository in ECR (for example jaws-platform). With it, account-id and name-root, the run builds its role from the platform's identity and reads its configuration from the hub's image. Empty runs as a project on Jaws's own pin does.
-        required: false
+        description: A platform's image repository in ECR (for example jaws-platform). The run builds its role from the platform's identity and reads its configuration from that image.
+        required: true
         type: string
-        default: ""
       account-id:
-        description: The platform account, 12 digits. Needed with platform-image.
-        required: false
+        description: The platform account, 12 digits.
+        required: true
         type: string
-        default: ""
       name-root:
-        description: The platform's name root (context.name_root). Needed with platform-image.
-        required: false
+        description: The platform's name root (context.name_root).
+        required: true
         type: string
-        default: ""
     outputs:
       outcome:
         description: passed, failed, interrupted (spot reclaimed the instance; no result, re-run), no-capacity (neither spot nor on-demand had room) or no-price (the cost ceiling could not be checked).
@@ -138,7 +138,7 @@ jobs:
     env:
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       TASK_ID: ${{ inputs.task-id || inputs.artifact }}
-      JAWS_TOOL_CONFIG: ${{ inputs.platform-image != '' && '.jaws-platform/config' || '.jaws-tool/config' }}
+      JAWS_TOOL_CONFIG: .jaws-platform/config
     steps:
       - name: Refuse fork pull requests and other events
         env:
@@ -191,7 +191,6 @@ jobs:
       - run: uv sync --locked --no-dev --project .jaws-tool
       - name: Build the task role from the platform's identity
         id: platform
-        if: inputs.platform-image != '' || inputs.account-id != '' || inputs.name-root != ''
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ inputs.platform-image }}
@@ -203,19 +202,10 @@ jobs:
         id: role
         env:
           PLATFORM_ARN: ${{ steps.platform.outputs.arn }}
-          PROJECT: ${{ inputs.project }}
           PROFILE: ${{ inputs.profile }}
           MAX_HOURS: ${{ inputs.max-hours }}
         run: |
-          if [ -n "$PLATFORM_ARN" ]; then
-            arn="$PLATFORM_ARN"
-          else
-            resolved=$(uv run --no-dev --project .jaws-tool jaws --config "$JAWS_TOOL_CONFIG" config env)
-            account=$(sed -n 's/^account_id=//p' <<<"$resolved")
-            name_root=$(sed -n 's/^name_root=//p' <<<"$resolved")
-            [[ "$account" =~ ^[0-9]{12}$ && -n "$name_root" ]] || { echo "::error::jaws config env named no account or name root for $PROJECT"; exit 1; }
-            arn="arn:aws:iam::${account}:role/${name_root}-${PROJECT}-ci-task"
-          fi
+          arn="$PLATFORM_ARN"
           [[ "$PROFILE" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo "::error::profile must be kebab-case, got $PROFILE"; exit 2; }
           file=jaws.yaml
           hours="$MAX_HOURS"
@@ -242,7 +232,6 @@ jobs:
           role-session-name: remote-task-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Resolve the platform image
         id: image
-        if: steps.platform.outputs.arn != ''
         uses: ./.jaws-tool/.github/actions/platform-image
         with:
           account-id: ${{ inputs.account-id }}

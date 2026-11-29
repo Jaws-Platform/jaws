@@ -331,23 +331,23 @@ jobs:
     uses: Jaws-Platform/jaws/.github/workflows/container-release.yml@vX.Y.Z
     with:
       project: braveheart
+      platform-image: jaws-platform           # the platform's identity, which a hub's caller spells
+      account-id: "<account-id>"
+      name-root: jaws
     permissions:
       contents: read
       id-token: write
 ```
 
-Pin the tool release that ships the workflow, and let Dependabot bump it.
 The bot repository sets no variables or secrets. The workflow builds the
-release role's ARN from this tool's configuration (the primary account's
-`account_id` in `config/aws.yaml`, `context.name_root` in
-`config/tool.yaml`) and `project`, and the role's trust policy accepts
+release role's ARN from the platform's identity (`platform-image`, `account-id`
+and `name-root`, all required) and `project`, and the role's trust policy accepts
 only that repository's `v*` tags. A `release-role-arn` input can override the
 derived role.
 
-In a hub, call the hub's copy of the workflow at `@live`, which spells the
-platform's identity (`platform-image`, `account-id` and `name-root`) for you:
-the release then assumes the role that identity names and reads the
-configuration from the hub's image. Without an identity, it runs as above.
+A bot repository calls the hub's copy of the workflow at `@live`, which spells
+the identity for it: the release then assumes the role that identity names and
+reads the configuration from the hub's image.
 
 ## Costs
 
