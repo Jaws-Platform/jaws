@@ -1,7 +1,7 @@
 # Monitoring and costs
 
 The monitoring and cost platform is one node, serving Grafana at
-[grafana.jwall.engineering](https://grafana.jwall.engineering), that shows
+[grafana.example.com](https://grafana.example.com), that shows
 every provider's spend next to its own health and posts to Slack; the billing
 bucket every bill lands in; and the pipeline that fills it. It costs about
 $24 to $27 a month on its schedule ([Cost](#cost)). The design is
@@ -28,7 +28,7 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
 
 ```text
  management account                 production account
- jaws-focus-daily export ──daily──► s3://jaws-billing-570327089884/raw/provider=aws/…
+ jaws-focus-daily export ──daily──► s3://jaws-billing-<account-id>/raw/provider=aws/…
                                     raw/provider=databricks/…   ◄── the Databricks billing job, daily
                                     raw/provider=jaws/…         ◄── task run, task sweep
                                           │
@@ -42,12 +42,12 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
 
 | Part | Name | Defined in | Applied by |
 | --- | --- | --- | --- |
-| The billing bucket | `jaws-billing-570327089884` | `foundation/monitoring.tf` | the release's foundation apply |
+| The billing bucket | `jaws-billing-<account-id>` | `foundation/monitoring.tf` | the release's foundation apply |
 | The Databricks billing job | `jaws-databricks-billing-export`, on the shared workspace, daily at 06:00 UTC | `foundation/monitoring.tf` | the release's foundation apply |
 | The stack's CI roles | `jaws-monitoring-ci-plan`, `jaws-monitoring-ci-apply` | `foundation/monitoring.tf` | the release's foundation apply |
 | The node's VPC | `jaws-monitoring`: one public subnet in `us-east-1a`, no NAT | `monitoring/` | the release's apply, after the foundation |
 | The normalizer | `jaws-monitoring-normalizer` (Lambda, hourly) | `monitoring/` | the same |
-| The node | `jaws-monitoring`, its data volume `jaws-monitoring-data`, the snapshot vault `jaws-monitoring-snapshots`, the config bucket `jaws-monitoring-config-570327089884` | `monitoring/` | the same |
+| The node | `jaws-monitoring`, its data volume `jaws-monitoring-data`, the snapshot vault `jaws-monitoring-snapshots`, the config bucket `jaws-monitoring-config-<account-id>` | `monitoring/` | the same |
 | The watchdog | `jaws-monitoring-watchdog` (Lambda) and two status-check alarms | `monitoring/` | the same |
 | The organization's AWS bill | the `jaws-focus-daily` export, in the management account | the hub's owner root | the owner (see the platform's runbook, in its hub) |
 
@@ -80,19 +80,19 @@ roles are scoped to.
 
 ## Configuration
 
-`config/monitoring.yaml` holds the one `monitoring` section. Jaws's values:
+`config/monitoring.yaml` holds the one `monitoring` section. An example platform's values:
 
-| Key | Jaws | What it does |
+| Key | Example | What it does |
 | --- | --- | --- |
 | `instance_type` | `t9g.medium` | The node's type, a Graviton (arm64) type. Changing it stops, modifies and starts the instance |
 | `ami` | `al2023-ami-2023.12.20261026.1-kernel-6.18-arm64` | The pinned Amazon Linux 2023 arm64 image, by name. Bumping it replaces the instance, which is how the node is patched ([below](#replacing-the-instance-patching)) |
-| `domain` | `grafana.jwall.engineering` | Grafana over HTTPS at this name, in the `dns` zone of `config/sites.yaml`. Left out, the node is private, reached through Session Manager |
+| `domain` | `grafana.example.com` | Grafana over HTTPS at this name, in the `dns` zone of `config/sites.yaml`. Left out, the node is private, reached through Session Manager |
 | `snapshots` | `true` | Daily snapshots of the data volume (AWS Backup), kept 7 days |
 | `schedule.timezone` | `America/Denver` | The schedule's IANA time zone |
 | `schedule.days` | `[mon, tue, wed, thu, fri, sat, sun]` | The days it runs |
 | `schedule.on` | `"08:00"` | When the node starts |
 | `schedule.off` | `"24:00"` | When it stops: midnight, so it is off from 00:00 to 08:00 |
-| `cost.bucket` | `jaws-billing-570327089884` | The billing bucket, which the foundation creates. Bucket names are global, so it carries the account ID |
+| `cost.bucket` | `jaws-billing-<account-id>` | The billing bucket, which the foundation creates. Bucket names are global, so it carries the account ID |
 | `cost.protect_raw` | `false` | Deny every delete under `raw/`. Becomes `true` once the first deliveries are checked ([first-time setup](#first-time-setup)) |
 | `cost.aws` | `true` | The organization's AWS bill, which the owner's billing export delivers |
 | `cost.databricks` | `true` | Databricks billing, from the foundation's job on the shared workspace (once Databricks is enabled and its shared host recorded) |
@@ -219,7 +219,7 @@ Set them from your shell, with admin credentials in the primary account
 (the command refuses another account's):
 
 ```sh
-aws sso login --sso-session jwall-engineering
+aws sso login --sso-session <sso-session>
 export AWS_PROFILE=jaws-prod                         # the primary account
 jaws monitoring secrets set grafana-admin-user      # prompts, no echo
 jaws monitoring secrets set grafana-admin-password
@@ -235,7 +235,7 @@ names every missing secret while any is missing.
 
 ## Reaching Grafana
 
-- **At <https://grafana.jwall.engineering>**, from 08:00 to midnight Mountain
+- **At <https://grafana.example.com>**, from 08:00 to midnight Mountain
   time. Sign in as the admin user (`grafana-admin-user`). Anonymous access
   and sign-up are off, and brute-force protection is on. Other users are added
   in Grafana's administration pages; they live in the data volume's Postgres,
@@ -348,7 +348,7 @@ changes. It posts to the `host` route's channel, `platform`:
 | --- | --- | --- |
 | Monitoring node not running | critical | It should be running and isn't, on two checks in a row; never in the 15 minutes after the scheduled start |
 | Monitoring node running off-hours | warning | It runs between midnight and 08:00: a stop that failed, or a start by hand, quietly costing money; never in the 15 minutes after the scheduled stop |
-| Grafana not answering | critical | `https://grafana.jwall.engineering/api/health` failed twice in a row, 15 minutes or more after a start |
+| Grafana not answering | critical | `https://grafana.example.com/api/health` failed twice in a row, 15 minutes or more after a start |
 | EC2 system status check failed, EC2 instance status check failed | critical | While its alarm is in ALARM |
 
 Each problem posts once, again every 4 hours while it lasts, and once when it
@@ -407,7 +407,7 @@ aws ec2 reboot-instances --instance-ids "$id"
   and `journalctl -u monitoring-cost-sync` show the last runs, and
   `sudo systemctl start monitoring-reconcile.service` applies a new bundle now
   instead of within 5 minutes.
-- **A pipeline alert:** `s3://jaws-billing-570327089884/normalized/_runs/latest.json`
+- **A pipeline alert:** `s3://jaws-billing-<account-id>/normalized/_runs/latest.json`
   is the normalizer's last run, with its errors and warnings. After a fix, run
   it at once with
   `aws lambda invoke --function-name jaws-monitoring-normalizer --invocation-type Event out.json`

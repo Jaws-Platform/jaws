@@ -36,9 +36,7 @@ Everything is in `us-east-1`, managed with Terraform `>= 1.11` and the AWS provi
 
 Jaws 🦈 started as a static-site tool and now provisions every
 kind of project here: sites, bots, research projects and Databricks
-workspaces. It was called JWall Engineering Infra, with the command
-`jwall-engineering-sites`, until v0.44; every name it builds now starts with
-`jaws`.
+workspaces. Every name it builds starts with `jaws`.
 
 `jaws` is the Python CLI (Typer, managed with `uv`) that
 provisions and publishes every site from one YAML file in its repository,
@@ -132,7 +130,7 @@ workflow runs without it. See
 
 Every job uploads `.jaws/` (the debug log, plan text and
 comment files) as an artifact. A site's preview workflow is a build job plus
-one call to its hub's copy, for example `JWall-Engineering/platform`'s, at
+one call to its hub's copy, for example `Example-Hub/platform`'s, at
 `@live`; the hub's copy spells the identity and the comments App's ID itself:
 
 ```yaml
@@ -152,7 +150,7 @@ jobs:
   preview:
     needs: build
     if: always() && !cancelled()
-    uses: JWall-Engineering/platform/.github/workflows/site-preview.yml@live
+    uses: Example-Hub/platform/.github/workflows/site-preview.yml@live
     with:
       artifact: site
     secrets:
@@ -348,14 +346,14 @@ This stack is a consumer of the eight Jaws module families, published to the pub
 | --- | --- | --- |
 | [`Jaws-Platform/jaws-foundation/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-foundation/aws) | `context` (the tag set applied through `default_tags`), `tfstate-bucket` (the shared state bucket), `service-linked-role`, `private-bucket` (bot records and task results) | `foundation/`, `stacks/bot/`, `monitoring/`, `release-infra/` |
 | [`Jaws-Platform/jaws-ci/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-ci/aws) | `ci-plan-role`, `ci-preview-role`, `ci-apply-role`, `ci-release-role` and `ci-task-role`, each with policies from the `ci-policies` catalog, and `github-oidc-role` (the publishing role) | `foundation/`, `release-infra/` |
-| [`Jaws-Platform/jaws-static-site/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-static-site/aws) | The root module (the site stack), `site-bucket` (one S3 bucket per site, `jaws-<project>`), `hosted-zone` (the `jwall.engineering` zone, its CAA record and the GitHub Pages verification TXT record) | `stacks/site/`, `foundation/` |
+| [`Jaws-Platform/jaws-static-site/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-static-site/aws) | The root module (the site stack), `site-bucket` (one S3 bucket per site, `jaws-<project>`), `hosted-zone` (the platform's zone, for example `example.com`, its CAA record and the GitHub Pages verification TXT record) | `stacks/site/`, `foundation/` |
 | [`Jaws-Platform/jaws-lichess-bot/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-lichess-bot/aws) | `container-instance` (the bot), `ecr-repository` (bot images, and the private repository for the `jaws` CLI image) | `stacks/bot/`, `foundation/ecr.tf` |
 | [`Jaws-Platform/jaws-research/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-research/aws) | `task-runner` (one per task profile), `dataset-bucket` | `stacks/bot/` |
 | [`Jaws-Platform/jaws-network/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-network/aws) | `vpc`, `nat-instance` | `stacks/bot/`, `stacks/databricks-account/`, `monitoring/` |
 | [`Jaws-Platform/jaws-databricks/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-databricks/aws) | The twelve `databricks-*` modules: the account baseline and shared datasets, each project's workspace, catalog and compute policies, who may read each dataset, and the billing export job | `foundation/databricks.tf`, `foundation/monitoring.tf`, `stacks/databricks-account/`, `stacks/databricks-workspace/`, `data-access/` |
 | [`Jaws-Platform/jaws-monitoring/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-monitoring/aws) | The root module (the billing normalizer and the monitoring node: the monitoring stack), `billing-bucket` (the billing bucket) | `monitoring/`, `foundation/monitoring.tf` |
 
-Until Jaws 0.66 these were one library, [`jwallace145/jaws/aws`](https://registry.terraform.io/modules/jwallace145/jaws/aws), which is deprecated at its last version, 0.29.0. Version 0.1.0 of each family holds the same module code, so the move changed no resource.
+Until Jaws 0.66 these were one library on the Terraform Registry, now deprecated at its last version, 0.29.0. Version 0.1.0 of each family holds the same module code, so the move changed no resource.
 
 The root module itself creates no resources directly. It is the composition: identity, the projects it reads from `config/projects.yaml`, module calls, and outputs.
 
@@ -456,13 +454,13 @@ Every AWS resource this tool manages carries the same six tags, plus the platfor
 | `Environment` | `prod` | the deployment environment |
 | `Repository` | the project's `owner/repo` | the repository whose code it serves |
 | `ManagedBy` | `JAWS` by default | this tool, which provisions and changes it |
-| `Owner` | `jwallace145` | the person responsible for it |
+| `Owner` | `example-owner` | the person responsible for it |
 
 Project files state `Project`, `Environment`, `Repository` and `Owner`; the CLI cross-checks the first three against the rest of the file and adds `Organization` and `ManagedBy` itself (a file that states either is refused). Names come from `context.name_root` (`jaws`), never from a tag. The foundation stack gets the same set from the library's `context` module. Components add `Component`, `Purpose` and `Lifecycle` where they apply. These tags are the cost allocation tags `cost report` groups by; [docs/costs.md](docs/costs.md) lists which must be active.
 
 ## State bucket and key convention
 
-Every jaws stack keeps its state in `jaws-terraform-state-570327089884` under the key
+Every jaws stack keeps its state in `jaws-terraform-state-<account-id>` under the key
 
 ```
 project=<project>/env=<env>/<project>-<env>.tfstate
@@ -485,13 +483,13 @@ numeric ID once:
 ```yaml
 projects:
   Braveheart-Chess:                  # the GitHub owner
-    owner_id: "356866252"            # gh api users/<owner> --jq .id
+    owner_id: "<owner-id>"            # gh api users/<owner> --jq .id
     projects:
       braveheart-trainer:            # the key: kebab-case, unique across owners
         description: The trainer for Braveheart's NNUE nets, with bullet on GPU instances
         type: research               # site, bot, research or databricks
         repository: braveheart-trainer
-        repository_id: "1459456509"  # gh api repos/<owner>/<repo> --jq .id
+        repository_id: "<repository-id>"  # gh api repos/<owner>/<repo> --jq .id
         instance_types: [c8a.xlarge, g6.xlarge, g6.2xlarge, g6e.xlarge]
         task_profiles: [cpu, gpu]
         datasets:
@@ -548,9 +546,9 @@ The sites are the entries of type `site`, which `projects.tf` takes as
 
 | Key | Repository | Domain |
 | --- | --- | --- |
-| `main-site` | `jwallace145/site` | `jwall.engineering` |
-| `cs-survival-guide` | `jwallace145/cs-survival-guide` | `survival-guide.jwall.engineering` |
-| `guitar-knowledge-base` | `jwallace145/guitar-knowledge-base` | `guitar.jwall.engineering` |
+| `main-site` | `example-owner/site` | `example.com` |
+| `cs-survival-guide` | `example-owner/cs-survival-guide` | `survival-guide.example.com` |
+| `guitar-knowledge-base` | `example-owner/guitar-knowledge-base` | `guitar.example.com` |
 
 Each entry is passed to the `site-bucket`, `ci-plan-role`, `ci-preview-role` and `ci-apply-role` submodules of the [registry module](#shared-modules-from-the-terraform-registry), which create:
 
@@ -627,7 +625,7 @@ The policies come from the library's `ci-policies` catalog, whose README holds t
 - IAM actions are limited to roles and policies named `jaws-*`. It cannot touch any other principal, and it cannot modify the shared GitHub OIDC provider. The one exception is the account's EC2 Spot service-linked role (`AWSServiceRoleForEC2Spot`), in an account with a task runner: the apply role may create it (`iam:CreateServiceLinkedRole`, only for `spot.amazonaws.com`) and tag it, and the plan role may read it. Neither may delete it. EC2 needs the role before the first Spot launch in an account, and a task launch role must not be able to create it.
 - `iam:AttachRolePolicy` only accepts a `jaws-*` customer-managed policy, so it cannot hand out `AdministratorAccess` to a role it creates. It can still edit the inline and customer-managed policies of `jaws-*` roles, itself included, so treat a compromise of `prod` as a compromise of the account.
 - S3 access is limited to the state bucket's configuration (no `DeleteBucket`) and to the `jaws-*` buckets themselves, never their objects. The state bucket matches that pattern, so object access would have exposed every project's state; the role reaches only this stack's own state through `tfstate/write`.
-- Route 53 access is limited to the `jwall.engineering` zone. It cannot create or delete zones.
+- Route 53 access is limited to the platform's zone, for example `example.com`. It cannot create or delete zones.
 - Neither role carries `ReadOnlyAccess`, which would grant `s3:GetObject` on every bucket, every project's state included. `foundation/read` grants the reads refresh and drift detection need for this stack.
 
 The platform's roles trust the repositories in `platform.repositories` (`config/platform.yaml`), today the hub's and, until cleanup, `Jaws-Platform/jaws`, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
@@ -676,7 +674,7 @@ product's own: its repository and its release. A platform's setup is its hub's.
 **From the conventions:**
 
 - Add repository secrets `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` (the full `.pem` contents).
-- Install the `jwallace145-release-bot` GitHub App on this repo with Contents read/write and Pull requests read/write.
+- Install the `jaws-platform-release-bot` GitHub App on this repo with Contents read/write and Pull requests read/write.
 - After the first pull request is merged, run `scripts/apply-repo-settings.sh` to set merge methods, auto-delete of head branches, and the `main` ruleset.
 
 **For [Jaws's public image](#jawss-public-image),** in this order (the commands are in [release-infra/README.md](release-infra/README.md#run-it)):

@@ -65,7 +65,7 @@ monitoring:
     on: "08:00"
     off: "24:00"                                          # midnight; off 00:00-08:00 MT
   cost:
-    bucket: jaws-billing-570327089884                     # bucket names are global; the account makes it ours
+    bucket: jaws-billing-<account-id>                     # bucket names are global; the account makes it ours
     protect_raw: false                                    # true once the first deliveries are checked (spec 10)
     aws: true
     databricks: true
@@ -126,7 +126,7 @@ monitoring:
 ### Task 3: The foundation
 
 - [ ] **Failing `foundation/tests/*.tftest.hcl` runs:**
-  - **the billing bucket:** `jaws-billing-570327089884`, when `monitoring.cost` is set; its export source is the management account (`management.account_id`); `protect_raw` comes from config;
+  - **the billing bucket:** `jaws-billing-<account-id>`, when `monitoring.cost` is set; its export source is the management account (`management.account_id`); `protect_raw` comes from config;
   - **the Databricks billing export,** when `cost.databricks` is set and Databricks is enabled;
   - **the monitoring plan and apply roles,** with the `monitoring/read` leaf for plan, and every `monitoring/*` leaf for apply, `zone_id` and `domain` from config;
   - **the state prefix entry** for `monitoring/`;

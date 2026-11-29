@@ -92,7 +92,7 @@ Release Please opens and maintains a release PR as changes land on `main`. Mergi
 1. tags a new version (starting at `v0.1.0`), updates `CHANGELOG.md`, and bumps the infra CLI version in `src/jaws/__init__.py` (the `x-release-please-version` annotation; keep it, and never add one under `.github/workflows/`, which the release bot cannot commit to);
 2. publishes the public image: once publishing is set up (see README.md, "Jaws's public image"), the public image job pushes the generic image to ECR Public, then prunes the public repository to the newest `JAWS_PUBLIC_IMAGE_KEEP` versions.
 
-`jaws` applies nothing to a platform: a hub's release does ([docs/platform-workflows.md](docs/platform-workflows.md)). Release PRs are authored by `jwallace145-release-bot[bot]` so that CI runs on them.
+`jaws` applies nothing to a platform: a hub's release does ([docs/platform-workflows.md](docs/platform-workflows.md)). Release PRs are authored by `jaws-platform-release-bot[bot]` so that CI runs on them.
 
 ## Project layout
 

@@ -35,7 +35,7 @@ tags:
   Project: braveheart
   Environment: prod
   Repository: Braveheart-Chess/braveheart
-  Owner: jwallace145
+  Owner: example-owner
 
 components:
   - kind: container-image
@@ -157,7 +157,7 @@ components:
 ## Names the tool derives
 
 Every name starts with the name root, `jaws` (`context.name_root` in
-`config/tool.yaml`); no tag carries it. State is in `jaws-terraform-state-570327089884`.
+`config/tool.yaml`); no tag carries it. State is in `jaws-terraform-state-<account-id>`.
 
 | What | Name |
 |---|---|
@@ -169,7 +169,7 @@ Every name starts with the name root, `jaws` (`context.name_root` in
 | Parameters | `/jaws/<project>/bot/{desired-version,running-version,status,last-sync}` |
 | CI roles | `jaws-<project>-ci-{plan,apply,release}` |
 | Schedules, with `schedule` | `jaws-<project>-bot-{start,drain,stop}` (EventBridge Scheduler, default group), run as the role `jaws-<project>-bot-scheduler` |
-| State | `s3://jaws-terraform-state-570327089884/project=<project>/env=prod/<project>-prod.tfstate` |
+| State | `s3://jaws-terraform-state-<account-id>/project=<project>/env=prod/<project>-prod.tfstate` |
 
 ## How a release reaches the bot
 
@@ -292,7 +292,7 @@ sudo docker ps; sudo docker logs --tail 100 app
 
 The commands check that they run as the role in the table. In CI the
 workflows assume it. From your own shell with admin credentials (the
-`jwall-admin` profile, see the platform's runbook, in its hub), either
+owner's admin profile, see the platform's runbook, in its hub), either
 assume the role, or set `JAWS_SKIP_ROLE_CHECK=1` for read-only commands such
 as `bot status` and `bot logs`, and for `bot start` and `bot stop`.
 `bot secrets` needs no role.

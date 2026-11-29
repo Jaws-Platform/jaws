@@ -62,13 +62,13 @@ tasks:
 # config/projects.yaml
 projects:
   Braveheart-Chess:
-    owner_id: "356866252"
+    owner_id: "<owner-id>"
     projects:
       braveheart-selfplay:
         description: Braveheart's self-play dataset and the datagen and relabel pipeline that grows it
         type: research
         repository: braveheart-selfplay
-        repository_id: "1459456470"
+        repository_id: "<repository-id>"
         instance_types: [c8a.xlarge, c8a.8xlarge, c8a.16xlarge]
         task_profiles: [cpu, datagen, relabel]
         datasets:
@@ -222,18 +222,18 @@ components:
 ```
 
 The matching entry in `config/projects.yaml` would be, under the repository's
-owner (`jwallace145` is already in the file with its `owner_id`):
+owner (`example-owner` is already in the file with its `owner_id`):
 
 ```yaml
 projects:
-  jwallace145:
-    owner_id: "35950238"
+  example-owner:
+    owner_id: "<owner-id>"
     projects:
       math-prover:
         description: Fine-tunes open-weight models on a GPU and checks the proofs
         type: research
         repository: math-prover
-        repository_id: "<gh api repos/jwallace145/math-prover --jq .id>"
+        repository_id: "<gh api repos/example-owner/math-prover --jq .id>"
         instance_types: [c8a.xlarge, g6e.xlarge, g6e.2xlarge, g6e.4xlarge]
         task_profiles: [cpu, train]
         datasets:

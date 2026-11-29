@@ -10,12 +10,12 @@ place: nothing is renamed or replaced, and no access is granted or revoked.
 
 | Tag | Value | Source | Set by |
 | --- | --- | --- | --- |
-| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `jwallace145`. For jaws's own stacks it is `Jaws-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For jaws's own stacks, `context.organization` in `config/tool.yaml`. | the tool |
+| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `example-owner`. For jaws's own stacks it is `Jaws-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For jaws's own stacks, `context.organization` in `config/tool.yaml`. | the tool |
 | `ManagedBy` | `JAWS` by default | `context.managed_by` in `config/tool.yaml` | the tool |
 | `Project` | The project's key, e.g. `braveheart-bot`. The name root (`jaws`) for the foundation. | the project file, cross-checked against `project` | the project file |
 | `Environment` | `prod` | the project file, cross-checked | the project file |
 | `Repository` | The project's `owner/repo` | the project file, cross-checked against `repository` | the project file |
-| `Owner` | The person responsible, e.g. `jwallace145` | the project file | the project file |
+| `Owner` | The person responsible, e.g. `example-owner` | the project file | the project file |
 
 A project file (`jaws.yaml`) states `Project`, `Environment`, `Repository` and
 `Owner`. It may not state `Organization` or `ManagedBy`: the CLI refuses a file
@@ -26,7 +26,7 @@ tags:
   Project: braveheart-bot
   Environment: prod
   Repository: Braveheart-Chess/braveheart-lichess-bot
-  Owner: jwallace145
+  Owner: example-owner
 ```
 
 Modules and components add their own tags where these apply:

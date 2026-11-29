@@ -654,7 +654,7 @@ as it is in Jaws; without it there are none, and nothing is said.
 **Where.** One JSON object per event, in the billing bucket:
 
 ```text
-s3://jaws-billing-570327089884/raw/provider=jaws/source=task-runs/
+s3://jaws-billing-<account-id>/raw/provider=jaws/source=task-runs/
   project=<project>/date=YYYY-MM-DD/<run-id>.<task-id>.<event>.json
 ```
 

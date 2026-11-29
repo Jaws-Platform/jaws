@@ -219,7 +219,7 @@ git commit -q -m "feat(billing-normalizer): add the FOCUS schema, tag promotion 
   - Assert: `{p: d.execution_id for p, d in latest_aws_deliveries(...).items()} == {"2026-10": "c", "2026-11": "b"}`, and the `data_keys` are the manifest's `dataFiles` with `s3://acme-billing/` stripped.
 - **`test_manifest_files_in_another_bucket_are_an_error`:** a `dataFiles` entry of `s3://other/x.parquet` raises `ValueError` naming the manifest key.
 - **`test_maps_focus_columns_and_promotes_tags`:**
-  - Setup: one row with `BilledCost = 1.5`, `Tags = {"user:Project": "braveheart"}`, `ServiceName = "Amazon Elastic Compute Cloud"` and `SubAccountId = "570327089884"`.
+  - Setup: one row with `BilledCost = 1.5`, `Tags = {"user:Project": "braveheart"}`, `ServiceName = "Amazon Elastic Compute Cloud"` and `SubAccountId = "<account-id>"`.
   - Assert: the output keeps those values, sets `x_Project == "braveheart"`, `x_Serverless is None` and `x_Source == "src"`, and has exactly the keys of `focus_schema(["Project"]).names`.
 - **`test_rows_from_excluded_publishers_are_dropped`:** `PublisherName = "Databricks"` with `exclude_publishers=["Databricks"]` gives `[]`.
 - **`test_null_tags_become_an_empty_map`:** `Tags = None` gives `Tags == {}` and `x_Project is None`.

@@ -1,6 +1,6 @@
 # Guidance for coding agents
 
-This repository is Terraform for the jaws foundation stack (state bucket, GitHub OIDC provider, `jwall.engineering` hosted zone, per-project buckets and CI roles). Read [README.md](README.md) for the layout and [CONTRIBUTING.md](CONTRIBUTING.md) for the full rules. The rules below are the ones you MUST follow.
+This repository is Terraform for the jaws foundation stack (state bucket, GitHub OIDC provider, the platform's hosted zone, per-project buckets and CI roles). Read [README.md](README.md) for the layout and [CONTRIBUTING.md](CONTRIBUTING.md) for the full rules. The rules below are the ones you MUST follow.
 
 ## Rules
 
@@ -45,4 +45,4 @@ scripts/test-stack-plans.sh   # plans stacks/bot and the databricks stacks again
 
 ## Things that need the owner
 
-Anything in the "Owner hand-off" section of README.md: AWS admin credentials (the owner's `jwall-admin` Identity Center session), applying `release-infra/`, GitHub secrets, the `publish` environment, the `v*` tag ruleset, repository variables and repository settings. Setting `JAWS_PUBLIC_IMAGE_KEEP` to `all` at v1 is the owner's too. A platform's own owner steps are its hub's. List them in the PR instead of attempting them.
+Anything in the "Owner hand-off" section of README.md: AWS admin credentials (the owner's admin profile), applying `release-infra/`, GitHub secrets, the `publish` environment, the `v*` tag ruleset, repository variables and repository settings. Setting `JAWS_PUBLIC_IMAGE_KEEP` to `all` at v1 is the owner's too. A platform's own owner steps are its hub's. List them in the PR instead of attempting them.

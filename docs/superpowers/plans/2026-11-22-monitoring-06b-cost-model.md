@@ -128,7 +128,7 @@ Series: [00-roadmap](2026-11-21-monitoring-00-roadmap.md).
 
 - [x] **Step 1: Write the failing cases**
 
-`cost_model_rows.sql` inserts straight into `cost.lines` (key `test/model`, provider `aws`, account `570327089884` named `production`), at fixed dates in UTC:
+`cost_model_rows.sql` inserts straight into `cost.lines` (key `test/model`, provider `aws`, account `<account-id>` named `production`), at fixed dates in UTC:
 - **Project `alpha`:** $10 on each of 2026-10-01 … 2026-11-18, then $50 on 2026-11-21.
 - **Project `beta`:** $5 on 2026-11-21 only.
 - **Untagged:**
@@ -145,7 +145,7 @@ The cases run their checks in a `psql` session that first does `SET cost.now = '
 - **`the_forecast_uses_the_last_7_complete_days`:** `alpha` has `complete_mtd = 180` (Nov 1–18), `avg7 = 10`, `days_left = 12`, and `forecast = 300`, so `forecast_percent = 100`.
 - **`the_forecast_carries_across_a_month_boundary`:** with `cost.now = '2026-11-02T06:00:00Z'`, `alpha` has `complete_mtd = 0`, `avg7 = 10` (from Oct 24–30, since Oct 31 isn't 48 hours old yet), and `forecast = 300`.
 - **`budgets_match_by_id_or_name_and_show_with_no_spend`:**
-  - the `account` row for `570327089884` has `budget = 1000`;
+  - the `account` row for `<account-id>` has `budget = 1000`;
   - `gamma` has `mtd = 0` and `used_percent = 0`;
   - `total`'s `budget = 400`.
 - **`a_new_project_is_not_an_anomaly_of_infinity`:**
