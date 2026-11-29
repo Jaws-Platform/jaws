@@ -597,8 +597,8 @@ bucket, readable by the plan role and writable by the apply role:
 
 | Role | Trusted for | Policies |
 | --- | --- | --- |
-| `jaws-<key>-ci-plan` | `pull_request` on this repository | `tfstate/read`, `container/read`, `task/read`, and `dataset/read` with datasets |
-| `jaws-<key>-ci-apply` | `environment:prod` on this repository | `tfstate/write`, `container/read`, `container/manage`, `task/read`, `task/manage`, `container/schedule` (a research project gets `compute/*` and no `container/schedule`), and `dataset/read`, `dataset/manage` with datasets |
+| `jaws-<key>-ci-plan` | `pull_request` on the platform's hub | `tfstate/read`, `container/read`, `task/read`, and `dataset/read` with datasets |
+| `jaws-<key>-ci-apply` | `environment:prod` on the platform's hub | `tfstate/write`, `container/read`, `container/manage`, `task/read`, `task/manage`, `container/schedule` (a research project gets `compute/*` and no `container/schedule`), and `dataset/read`, `dataset/manage` with datasets |
 | `jaws-<key>-ci-release` | the bot repository's `v*` tags | `container/release` (which also lets `bot start` start the instance) |
 | `jaws-<key>-ci-task` | the bot repository's `pull_request` and `main` (never forks) | `task/launch`: launch from the project's task template, run commands on and terminate its `Purpose=ci-task` instances; with `monitoring.cost`, `task/records`: put the task-run records under `raw/provider=jaws/source=task-runs/project=<key>/` in the billing bucket, nothing else there |
 

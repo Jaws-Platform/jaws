@@ -33,12 +33,12 @@ only with a schedule and a domain).
 
 ## How it is applied
 
-- **Pull requests:** `ci.yml` validates and tests it, and plans it with
-  `jaws-monitoring-ci-plan` (skipped, with a notice, until the release that
-  creates that role).
-- **Releases:** the Release monitoring-apply job applies it after the
-  foundation's apply job, with `jaws-monitoring-ci-apply`, so the first release
-  creates the roles, the billing bucket and then the stack.
+- **Pull requests:** `ci.yml` validates, tests and lints it against mock
+  providers. A platform's hub plans it, with `jaws-monitoring-ci-plan`.
+- **Releases:** the hub's release applies it after the foundation's apply,
+  with `jaws-monitoring-ci-apply`, so the first release creates the roles, the
+  billing bucket and then the stack. The stack stops without a configuration:
+  the hub passes its `config/` as `TF_VAR_config_path`.
 - State: `project=monitoring/env=prod/monitoring-prod.tfstate` in the shared
   state bucket (the backend `jaws platform` writes from `state`), reachable only
   by the stack's two roles.

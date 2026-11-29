@@ -458,9 +458,13 @@ path has not been rehearsed yet: read each plan before the release.
    `Name = jaws-monitoring-data` and `Project = monitoring`: the stack's apply
    role may change only volumes tagged with its project.
 2. In `monitoring/`, with the owner's credentials, swap it into the state in
-   place of the old volume. Never `terraform apply` from the shell:
+   place of the old volume. Run it from the platform's hub, in its checkout of
+   `jaws` at the pinned tag, with `TF_VAR_config_path` set to the hub's
+   `config/`: the stack stops without a configuration. Never `terraform apply`
+   from the shell:
 
    ```sh
+   export TF_VAR_config_path=<the hub's config/ directory>
    cd monitoring
    # The backend `jaws platform` writes; state.bucket is in the platform's config/terraform.yaml
    terraform init -backend-config="bucket=<state.bucket>" \

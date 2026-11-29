@@ -49,8 +49,10 @@ with a pointer back here.
    `databricks.enabled` is true, a nil-UUID ID or an `@example.com` metastore
    admin left in `config/databricks.yaml` stops the CLI from loading it and
    fails the foundation plan, so fill them in before flipping it.
-4. **Store the secret.** From a checkout of this repository, in the owner's
-   shell with AWS credentials:
+4. **Store the secret.** From the platform's hub, in its checkout of `jaws`
+   at the pinned tag, in the owner's shell with AWS credentials and
+   `JAWS_CONFIG` set to the hub's `config/` (the CLI stops without a
+   configuration):
 
    ```sh
    uv run jaws --file tests/fixtures/bots/databricks-poc.yaml databricks credentials set

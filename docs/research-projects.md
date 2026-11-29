@@ -458,11 +458,13 @@ confirmed either.
 
 It needs **admin credentials** on the administrator's machine. The apply role
 cannot be used: it trusts only GitHub's `environment:prod`. It also needs a
-checkout of this repository, not of the consumer, which holds no Terraform. The
-stack is here, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
+checkout of `jaws` at the platform's pinned tag, run from the platform's hub,
+not of the consumer, which holds no Terraform; `JAWS_CONFIG` (and the stack's
+`TF_VAR_config_path`) is the hub's `config/`, and the CLI and the stack stop
+without it. The stack is in that checkout, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
 only in a temporary directory that the CLI deletes unless the run failed and
 `JAWS_KEEP_WORKDIR=1` or debug logging is on. So render them with the CLI's code,
-from this repository's root, and with the Terraform version in
+from that checkout's root, and with the Terraform version in
 `src/jaws/product.yaml`:
 
 ```sh
@@ -471,6 +473,7 @@ work=$(mktemp -d)
 tar -C stacks/bot --exclude=.terraform -cf - . | tar -C "$work" -xf -
 uv run python - "$consumer_file" "$work" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -479,7 +482,7 @@ from jaws.settings import load_settings
 from jaws.site import load_site_config
 from jaws.stack import render_backend, render_tfvars
 
-settings = load_settings(Path("config"))
+settings = load_settings(Path(os.environ["JAWS_CONFIG"]))
 project = Project.from_config(load_site_config(Path(sys.argv[1])), settings)
 work = Path(sys.argv[2])
 (work / "terraform.tfvars.json").write_text(json.dumps(render_tfvars(project, settings), indent=2))
