@@ -1,12 +1,12 @@
 # GitHub Actions OIDC identity provider.
 #
 # An account can hold only one IAM OIDC provider per URL. It is created outside
-# this stack: by hand at bootstrap in a new account (README.md, "Bootstrap"); in
-# this account by prog-strength-infra (see the TODO(owner) below). Every stack
-# shares it and this one only reads it. Destroying the stack that owns it removes
-# the provider every CI role trusts. Sharing is safe: the provider grants nothing
-# by itself, and each role's trust policy restricts which repository/environment
-# may assume it.
+# this stack: by hand at bootstrap in a new account (the platform's runbook, in
+# its hub); in this account by prog-strength-infra (see the TODO(owner) below).
+# Every stack shares it and this one only reads it. Destroying the stack that
+# owns it removes the provider every CI role trusts. Sharing is safe: the
+# provider grants nothing by itself, and each role's trust policy restricts
+# which repository/environment may assume it.
 #
 # TODO(owner): move ownership of the provider into this stack. Steps:
 #   1. In prog-strength-infra, `terraform state rm` the provider and replace

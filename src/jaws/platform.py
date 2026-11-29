@@ -2,8 +2,8 @@
 
 A hub's workflows run them from the image, which holds each root module at
 /opt/jaws/stacks/<name>, as `jaws platform plan|apply <stack>`. Each run works in a
-copy of the stack's directory. Each backend is the stack's `backend/prod.hcl`, built
-from `state`: the state `jaws`'s own workflows plan and apply, so no state moves
+copy of the stack's directory. Each backend is written from `state`, at the key
+`jaws`'s own workflows planned and applied before the takeover, so no state moved
 (spec 6.10). The stacks read the configuration themselves, from the paths in their
 environment. The Databricks credential, for a stack that needs it, reaches Terraform's
 environment and nothing else.
@@ -64,8 +64,8 @@ def platform_stack(name: str) -> PlatformStack:
 
 
 def platform_backend(settings: Settings, stack: PlatformStack) -> str:
-    """backend.hcl for `terraform init -backend-config=`: the stack's backend/prod.hcl,
-    laid out the same way, from `state`."""
+    """backend.hcl for `terraform init -backend-config=`, from `state`: the bucket, the
+    stack's key, the region, and S3's native lockfile."""
     return (
         f'bucket       = "{settings.state.bucket}"\n'
         f'key          = "{settings.state_key(stack.state_project, ENVIRONMENT)}"\n'

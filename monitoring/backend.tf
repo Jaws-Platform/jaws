@@ -1,7 +1,7 @@
 # Remote state in S3 with native lockfile locking, as every jaws
-# stack: the bucket, key and region live in backend/prod.hcl and are passed with
-#
-#   terraform init -backend-config=backend/prod.hcl
+# stack. The block is intentionally empty: `jaws platform` writes the bucket, key
+# and region from the configuration's `state` and passes them with
+# `terraform init -backend-config=` (jaws.platform.platform_backend).
 terraform {
   backend "s3" {}
 }

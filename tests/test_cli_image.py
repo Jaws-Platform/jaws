@@ -79,14 +79,14 @@ def test_the_image_ships_every_stack_where_the_cli_looks() -> None:
 
 
 def test_the_build_context_keeps_backends_lock_files_and_stack_tests_out() -> None:
-    """backend/prod.hcl names the owner's state bucket, and the stacks' tests/ hold
-    fixtures generated from the owner's configuration: neither may reach the public image."""
+    """A backend names a platform's state bucket (`jaws platform` writes the platform
+    stacks' from `state`), and the stacks' tests/ hold fixtures: neither may reach the
+    public image."""
     ignored = set((REPO_ROOT / ".dockerignore").read_text().split())
     assert {
         "**/backend",
         "**/tests",
         "**/.terraform",
         "**/.terraform.lock.hcl",
-        "owner-access",
     } <= ignored
     assert not ignored & {"stacks", *PLATFORM_STACKS, "config", "datasets", "src"}

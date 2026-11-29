@@ -694,7 +694,7 @@ run "rejects_an_admin_role_of_another_account" {
 # --------------------------------------------------- the monitoring platform
 # config/monitoring.yaml: the billing bucket, the Databricks billing job, and
 # the monitoring stack's roles and state (monitoring.tf). The stack itself is
-# monitoring/'s; the AWS export is the owner's billing-export/.
+# monitoring/'s; the AWS export is the platform owner's, in its hub.
 
 run "the_billing_bucket_takes_the_organizations_export" {
   command = plan
@@ -830,7 +830,7 @@ run "the_monitoring_stack_reaches_its_state" {
       read  = ["arn:aws:iam::222222222222:role/jaws-monitoring-ci-plan"]
       write = ["arn:aws:iam::222222222222:role/jaws-monitoring-ci-apply"]
     })
-    error_message = "the state bucket policy lists monitoring/'s key (monitoring/backend/prod.hcl), readable by its plan role and writable by its apply role"
+    error_message = "the state bucket policy lists monitoring/'s key (the one jaws platform writes into its backend), readable by its plan role and writable by its apply role"
   }
 
   assert {

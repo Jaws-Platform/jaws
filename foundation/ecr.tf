@@ -1,17 +1,20 @@
-# The private ECR repository that holds the old jaws CLI image, when the platform
-# still has one (ecr.repository); without it, the hub image's is the only one.
-# Every site's CI roles pull it (ecr/pull); this repo's apply role pushes a
-# tagged image on each release (ecr/push). Name and lifecycle come from
-# config/tool.yaml, the tool's configuration, so the CLI and the repository that
-# holds it agree.
+# The platform's private ECR repositories.
 #
-# With a hub (platform.hub in config/platform.yaml) a second private repository,
-# named platform.hub.image, holds the hub's own image. Every CI role pulls it
-# (ecr/pull) and this repo's apply role, which acts as the hub's release role,
-# pushes it. jaws-ci's ECR policies take several repositories: each further one
-# adds an ecr/pull-<n> or ecr/push-<n> policy, so with a hub the infra apply role
-# holds nine managed policies (six, plus ecr/pull, ecr/pull-2 and ecr/push-2),
-# every other role one more than today (ecr/pull, or ecr/pull-2 on a site role), none above IAM's limit of ten.
+# The old jaws CLI image's, when the platform still has one (ecr.repository in
+# config/tool.yaml, which also sets its lifecycle). A platform whose image is its
+# hub's leaves it out, and nothing creates it.
+#
+# With a hub (platform.hub in config/platform.yaml), a second repository, named
+# platform.hub.image, holds the hub's own image. Every CI role pulls it
+# (ecr/pull), and the infra apply role, which acts as the hub's release role,
+# pushes it.
+#
+# The site roles pull, and the infra apply role pushes, every repository the
+# platform has (image_repository_arns): none, one or both. jaws-ci's ECR policies
+# take several repositories, and each further one adds an ecr/pull-<n> or
+# ecr/push-<n> policy. So with both, the infra apply role holds nine managed
+# policies (its five, plus ecr/push, ecr/push-2, ecr/pull and ecr/pull-2), and a
+# site role one more than with one; none is above IAM's limit of ten.
 
 locals {
   # The old jaws-cli image's repository (ecr.repository in config/tool.yaml). A

@@ -1,6 +1,6 @@
 <!--
 Title: one Conventional Commit header with one of this repository's scopes,
-for example `feat(config): onboard a project`. It becomes the squash commit
+for example `feat(bots): add a task profile`. It becomes the squash commit
 on main, so write the line you want to read in `git log`.
 
 Fill in every section. Write "n/a" rather than deleting one.

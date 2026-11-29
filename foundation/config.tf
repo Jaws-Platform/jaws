@@ -1,11 +1,11 @@
 # The tool configuration, the account it builds in, and every onboarded project.
 #
-# A platform's image holds the tool configuration at /etc/jaws/config as several
-# YAML files, read as one document: each file holds some of its top-level sections.
-# This root builds in the account registry's primary account
-# (config/aws.yaml), read here as `local.account`; the registry's other accounts
-# are owner-access's, never this root's. Every project it gives roles, buckets
-# and state prefixes to is an entry of config/projects.yaml (`local.registry`).
+# The tool configuration is several YAML files read as one document, each file
+# holding some of its top-level sections: /etc/jaws/config in a platform's image,
+# or config_path. This root builds in the account registry's primary account
+# (config/aws.yaml), read here as `local.account`, and never in the registry's
+# other accounts. Every project it gives roles, buckets and state prefixes to is
+# an entry of config/projects.yaml (`local.registry`).
 
 variable "config_path" {
   description = "The tool configuration: a directory of .yaml files, or one .yaml file holding every section. Null reads /etc/jaws/config when a platform's image has it, and otherwise stops the plan; a caller passes JAWS_CONFIG (TF_VAR_config_path), the tests a fixture."

@@ -12,10 +12,10 @@
 # Built from config/monitoring.yaml only: no variable is set by hand. The
 # foundation creates what this stack reads first: the billing bucket, the
 # Databricks billing job and this stack's roles and state prefix. The owner sets
-# the secrets (`jaws monitoring secrets`) and applies billing-export/, which
-# delivers the AWS bill. Planned on pull requests (ci.yml monitoring-plan) and
-# applied by the release's monitoring-apply job after the foundation's apply
-# (release-please.yml).
+# the secrets (`jaws monitoring secrets`) and the organization's AWS billing
+# export, which delivers the AWS bill. A hub plans it on its pull requests
+# (platform-ci.yml's Monitoring plan) and its release applies it after the
+# foundation's apply (platform-release.yml's Monitoring apply).
 
 locals {
   enabled = local.monitoring != null
@@ -25,7 +25,7 @@ locals {
   # data volume. The plan stops if the instance type is not offered there.
   availability_zones = ["us-east-1a"]
 
-  # billing-export/'s export (the owner's root): AWS delivers under
+  # The organization's AWS billing export (the owner's): AWS delivers under
   # <aws_export_prefix>/<name>/, the billing bucket's aws_export_prefix.
   aws_export = {
     prefix = "raw/provider=aws/source=data-exports"

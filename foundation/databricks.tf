@@ -25,8 +25,8 @@
 #                                                                               databricks/read, databricks/manage
 #
 # and no release or task role. Like a bot's, the project's stacks are planned
-# and applied from this repository (ci.yml databricks-plan,
-# databricks-apply.yml). Both stacks' state (account and workspace) lives
+# and applied by the platform's hub (its Databricks plan job and its
+# Databricks apply workflow). Both stacks' state (account and workspace) lives
 # under project=<key>/ in the shared bucket (state.tf).
 
 locals {

@@ -47,7 +47,7 @@ locals {
       service_linked_role_services = local.hosts_task_runners ? ["spot.amazonaws.com"] : []
     }
 
-    # The infra CLI image this repo publishes on release.
+    # The platform's image repositories, which the apply role pushes to (ecr.tf).
     ecr = {
       repository_arns = local.image_repository_arns
     }
@@ -106,7 +106,7 @@ module "infra_ci_apply" {
   }
 }
 
-# The reconcile's roles (data-access/, .github/workflows/data-access.yml):
+# The reconcile's roles (data-access/, which a hub's sweep applies):
 #
 #   jaws-data-access-ci-plan   trusted for pull_request      tfstate/read, databricks/read
 #   jaws-data-access-ci-apply  trusted for environment:prod  tfstate/write, databricks/read

@@ -13,20 +13,20 @@
 locals {
   state_bucket_name = local.account.state.bucket
 
-  # This stack's own state, used by the CI role policies. Must match
-  # backend/<account>.hcl, which cannot reference variables.
+  # This stack's own state, used by the CI role policies. Must match the key
+  # `jaws platform` writes into the stack's backend (jaws.platform.platform_backend).
   state_key = "project=infra/env=prod/infra-prod.tfstate"
 
   # Break-glass principals exempt from the hardened bucket policies on the
   # state bucket and every site bucket. Being exempt grants nothing by itself.
   #
-  # - The owner's Identity Center admin role (owner-access/), for the console
-  #   and the CLI. Its exact ARN, path included, from
-  #   `terraform -chdir=owner-access output -raw admin_role_arn`: a literal,
-  #   because the CI roles cannot list IAM roles and an empty lookup would
-  #   silently drop the owner. AWS generates the suffix, so a recreated
-  #   permission set needs a new ARN here (use root until that release lands).
-  # - The root user, for emergencies (docs/owner-access.md).
+  # - The platform owner's admin role (the primary account's admin_role_arn,
+  #   config/aws.yaml), for the console and the CLI. Its exact ARN, path
+  #   included: a literal, because the CI roles cannot list IAM roles and an
+  #   empty lookup would silently drop the owner. For an Identity Center role
+  #   AWS generates the suffix, so a recreated permission set needs a new ARN
+  #   there (use root until that release lands).
+  # - The root user, for emergencies.
   # - The apply role, which applies these policies.
   bucket_admin_principal_arns = [
     local.account.aws.admin_role_arn,

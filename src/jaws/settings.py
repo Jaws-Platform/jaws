@@ -828,7 +828,7 @@ class MonitoringCost(_Section):
     bucket: str = Field(pattern=_S3_BUCKET)
     #: Deny overwrites and deletes under raw/; on once the first deliveries are checked.
     protect_raw: bool = False
-    #: The organization's AWS bill (the owner's billing-export/ root delivers it).
+    #: The organization's AWS bill, which the platform's owner exports into the bucket.
     aws: bool = True
     #: Databricks' billing, exported by a job on the shared workspace.
     databricks: bool = False

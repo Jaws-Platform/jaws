@@ -1,9 +1,9 @@
 # The tool configuration, read as the foundation reads it (foundation/config.tf):
-# the configuration directory (/etc/jaws/config in a platform's image), several YAML files read as one document. This
-# stack builds in the account registry's primary account (config/aws.yaml), from
-# the `monitoring` section of config/monitoring.yaml; the CLI validates that
-# section (jaws.settings.MonitoringSection) and this root reads it as written,
-# with the same defaults for the keys it may leave out.
+# several YAML files read as one document, /etc/jaws/config in a platform's image,
+# or config_path. This stack builds in the account registry's primary account
+# (config/aws.yaml), from the `monitoring` section of config/monitoring.yaml; the
+# CLI validates that section (jaws.settings.MonitoringSection) and this root reads
+# it as written, with the same defaults for the keys it may leave out.
 
 locals {
   # Where the hub's image keeps the configuration, as the CLI looks (jaws.settings.IMAGE_CONFIG_PATH).

@@ -135,7 +135,7 @@ run "the_stack_reads_its_config" {
 
   assert {
     condition     = local.cost.aws == { delivery_prefix = "raw/provider=aws/source=data-exports/jaws-focus-daily" }
-    error_message = "the AWS source is where billing-export/'s jaws-focus-daily export delivers, under the bucket's aws_export_prefix"
+    error_message = "the AWS source is where the owner's jaws-focus-daily export delivers, under the bucket's aws_export_prefix"
   }
 
   assert {
