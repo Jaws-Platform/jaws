@@ -459,9 +459,10 @@ confirmed either.
 It needs **admin credentials** on the administrator's machine. The apply role
 cannot be used: it trusts only GitHub's `environment:prod`. It also needs a
 checkout of `jaws` at the platform's pinned tag, run from the platform's hub,
-not of the consumer, which holds no Terraform; `JAWS_CONFIG` (and the stack's
-`TF_VAR_config_path`) is the hub's `config/`, and the CLI and the stack stop
-without it. The stack is in that checkout, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
+not of the consumer, which holds no Terraform; `JAWS_CONFIG` is the hub's
+`config/`, which the render script below reads (the CLI stops without it; the
+bot stack itself declares no configuration variable, only the rendered
+tfvars). The stack is in that checkout, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
 only in a temporary directory that the CLI deletes unless the run failed and
 `JAWS_KEEP_WORKDIR=1` or debug logging is on. So render them with the CLI's code,
 from that checkout's root, and with the Terraform version in

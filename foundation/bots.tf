@@ -3,10 +3,10 @@
 # and a Lichess bot, or a task runner and datasets). Each gets three CI roles,
 # and a fourth with a task runner (its instance_types in config/projects.yaml):
 #
-#   jaws-<key>-ci-plan     trusted for pull_request on THIS repo     tfstate/read, container/read, task/read
+#   jaws-<key>-ci-plan     trusted for pull_request on the hub        tfstate/read, container/read, task/read
 #                                                                                 (+ dataset/read with datasets)
 #                                                                                 (compute/read for container/read on research)
-#   jaws-<key>-ci-apply    trusted for environment:prod on THIS repo tfstate/write, container/read, container/manage, task/read,
+#   jaws-<key>-ci-apply    trusted for environment:prod on the hub tfstate/write, container/read, container/manage, task/read,
 #                                                                                 task/manage, container/schedule
 #                                                                                 (+ dataset/read, dataset/manage with datasets)
 #                                                                                 (compute/* for container/* on research; no container/schedule)

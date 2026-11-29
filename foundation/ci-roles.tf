@@ -1,4 +1,4 @@
-# This repository's own CI roles, assumed by GitHub Actions through OIDC.
+# The platform's own CI roles, assumed through OIDC by GitHub Actions in the platform's hub.
 #
 #   jaws-infra-ci-plan   trusted for pull_request      tfstate/read, foundation/read, databricks/read
 #   jaws-infra-ci-apply  trusted for environment:prod  tfstate/write, foundation/read, foundation/manage, ecr/push,
