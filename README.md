@@ -88,8 +88,10 @@ docker build --build-arg "TERRAFORM_VERSION=$(yq -r .terraform.version src/jaws/
 
 ### Reusable workflows for site repositories
 
-Site repositories do not run the image themselves. They call a hub's copy of the
-reusable workflows this repository publishes, at `@live`. Every workflow here runs
+Site repositories do not run the image themselves. A project calls the hub's copy
+of the reusable workflows this repository publishes, at `@live`; the hub's copy
+calls the workflows here, pinned to an exact tag that Dependabot bumps. Every
+workflow here runs
 the platform's image, which the hub's caller names, and no other: none runs an
 image of this repository's own. The workflows from the takeover's cleanup on
 require the platform's identity (`platform-image`, `account-id` and `name-root`),
@@ -289,8 +291,9 @@ and its `primary` account is that one, with its owner's admin role
 (`admin_role_arn`). The rest of the tool configuration describes what jaws
 builds there: the `jaws` name root (`context.name_root`), the state
 bucket, the image repository and the `jwall.engineering` zone. A run never
-chooses an account, and every workflow builds its role ARNs from
-`jaws config env`.
+chooses an account, and every workflow builds its role ARNs from the
+platform's identity (`platform-role`), which `jaws platform check` holds to this
+configuration.
 
 Each account in the registry has a free-form name, a type (`management`,
 `development`, `staging` or `production`; at most one is `management`) and its
@@ -694,7 +697,7 @@ Every `terraform init` goes through `.github/actions/terraform-init`, which retr
 
 **Releases and the public image** (`.github/workflows/release-please.yml`, on push to `main`):
 
-Merges to `main` accumulate in a Release Please PR. Merging that PR creates a tag and publishes the public image: the public image job builds the `generic` target and pushes it to ECR Public in the `publish` environment ([Jaws's public image](#jawss-public-image)); it skips with a notice until the owner has set its variables. `jaws` applies nothing to a platform: a hub's release does ([docs/platform-workflows.md](docs/platform-workflows.md)). The release bumps the package version in `src/jaws/__init__.py` and the image tag the composite action runs (`.github/actions/jaws/action.yml`); the reusable workflows carry no version, since they use the action from their own commit. `workflow_dispatch` with a `tag` re-publishes the public image of an existing release ([Jaws's public image](#jawss-public-image) says what a re-publish fills in).
+Merges to `main` accumulate in a Release Please PR. Merging that PR creates a tag and publishes the public image: the public image job builds the `generic` target and pushes it to ECR Public in the `publish` environment ([Jaws's public image](#jawss-public-image)); it skips with a notice until the owner has set its variables. `jaws` applies nothing to a platform: a hub's release does ([docs/platform-workflows.md](docs/platform-workflows.md)). The release bumps the package version in `src/jaws/__init__.py`; the reusable workflows and the composite action carry no version, since the workflows use the action from their own commit. `workflow_dispatch` with a `tag` re-publishes the public image of an existing release ([Jaws's public image](#jawss-public-image) says what a re-publish fills in).
 
 No role ARN is a secret. This repository needs one as a variable, `JAWS_PUBLISH_ROLE_ARN`, the publishing role in `release-infra/`, so that no account ID appears outside that folder (spec 6.8). It is the one role `jaws`'s own workflows assume, and their only access to AWS.
 
