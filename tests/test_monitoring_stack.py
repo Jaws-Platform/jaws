@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from jaws import run_records
+from jaws.platform import platform_backend, platform_stack
 from jaws.settings import load_settings, monitoring_secrets_prefix
 from tests.conftest import CONFIG_DIR, REPO_ROOT, onboarded, repo_config
 
@@ -31,11 +32,12 @@ def test_no_project_is_registered_under_the_monitoring_key() -> None:
 
 
 def test_the_state_key_follows_the_key_template() -> None:
+    """`jaws platform` writes the stack's backend from `state`; the stack ships none."""
     settings = load_settings(CONFIG_DIR, environ={})
-    backend = (STACK / "backend" / "prod.hcl").read_text()
+    backend = platform_backend(settings, platform_stack(RESERVED))
     key = settings.state.key_template.format(project=RESERVED, environment="prod")
     assert f'key          = "{key}"' in backend
-    assert sorted(p.name for p in (STACK / "backend").iterdir()) == ["prod.hcl"]
+    assert not (STACK / "backend").exists()
 
 
 def test_the_stack_reads_the_secrets_where_the_cli_writes_them() -> None:

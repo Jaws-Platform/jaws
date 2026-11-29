@@ -1,9 +1,0 @@
-# Where every stack's state lives.
-
-state:
-  # In the primary account (config/aws.yaml). Suffixed with the account ID: the
-  # plain jaws-terraform-state was refused at the account's bootstrap
-  # (BucketAlreadyExists) although it looked free.
-  bucket: jaws-terraform-state-570327089884
-  region: us-east-1
-  key_template: project={project}/env={environment}/{project}-{environment}.tfstate
