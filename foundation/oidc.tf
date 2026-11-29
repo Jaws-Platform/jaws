@@ -23,12 +23,17 @@ data "aws_iam_openid_connect_provider" "github" {
 
   lifecycle {
     precondition {
+      condition     = local.hub != null || local.cli_image != null
+      error_message = "The platform has no image repository: set platform.hub (config/platform.yaml), whose image every run uses."
+    }
+
+    precondition {
       condition     = local.hub == null ? true : length(local.hub_trust) == 1
       error_message = "platform.hub.repository (config/platform.yaml) is not one of platform.repositories: the hub's pull requests are trusted under its entry's IDs, so list it there."
     }
 
     precondition {
-      condition     = local.hub == null ? true : startswith(local.hub.image, "${local.context.name_root}-") && local.hub.image != local.account.ecr.repository && !contains([for k in keys(local.registry) : "${local.context.name_root}-${k}"], local.hub.image)
+      condition     = local.hub == null ? true : startswith(local.hub.image, "${local.context.name_root}-") && (local.cli_image == null || local.hub.image != local.cli_image) && !contains([for k in keys(local.registry) : "${local.context.name_root}-${k}"], local.hub.image)
       error_message = "platform.hub.image (config/platform.yaml) must be named ${local.context.name_root}-*, the only repositories the foundation's apply role may create, and must be neither ecr.repository's (the CLI image keeps its own) nor a project's ${local.context.name_root}-<project> (its bot stack creates that, and its release role pushes to it)."
     }
   }

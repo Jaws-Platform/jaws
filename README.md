@@ -392,7 +392,7 @@ files](#the-tool-configuration-config)).
 | `oidc.tf` | GitHub OIDC provider (data source; created outside this stack, by hand at bootstrap in a new account and in this account by prog-strength-infra: see the TODO(owner) there; destroying that stack removes the provider every CI role trusts) |
 | `dns.tf` | The hosted zone, its CAA record and the zone owner's TXT records (`hosted-zone` module) |
 | `ci-roles.tf` | This repo's own plan and apply roles (`ci-plan-role` and `ci-apply-role` modules) |
-| `ecr.tf` | The ECR repositories for the infra CLI image (`ecr` in `config/tool.yaml`) and, with a hub, for the hub image (`platform.hub.image`), the hub image's builds (`sha-<commit>`, the newest ten kept) and `current`, and who pulls and pushes them |
+| `ecr.tf` | The ECR repository for the old infra CLI image (`ecr.repository` in `config/tool.yaml`, optional: a platform without it has none) and, with a hub, for the hub image (`platform.hub.image`), the hub image's builds (`sha-<commit>`, the newest ten kept) and `current`, and who pulls and pushes them |
 | `config/` (root) | Tool configuration for the infra CLI and the foundation stack: the account registry, every onboarded project with its central guardrails, state bucket, DNS zone, ECR lifecycle, the bot and task runtimes and Databricks ([its files](#the-tool-configuration-config)) |
 | `src/jaws/`, `tests/`, `pyproject.toml` | The infra CLI, its tests and its `uv` project |
 | `stacks/site/` | The site stack the CLI renders for each site, pinned to the static-site module family like any consumer |
@@ -435,7 +435,7 @@ holds none).
 | `aws.yaml` | `aws`: the account registry, and `primary`, the account jaws builds in ([Accounts](#accounts)) |
 | `projects.yaml` | `projects`: every onboarded project, by GitHub owner, with its type, repository and central guardrails ([Projects registry](#projects-registry)) |
 | `terraform.yaml` | `state` (the state bucket, its region and key template) |
-| `tool.yaml` | `context` (name_root, organization, owner, managed_by), `ecr` (the CLI image repository and its lifecycle) |
+| `tool.yaml` | `context` (name_root, organization, owner, managed_by), `ecr` (the old CLI image's optional repository, and the lifecycle of the bot images' repositories) |
 | `sites.yaml` | `dns` (the Route 53 zone, and its own TXT records) |
 | `platform.yaml` | `platform` (the repositories whose own workflows plan and apply the platform, which its roles trust, and the hub) |
 | `bots.yaml` | `bot` (the bot runtime: AMIs, availability zones, records prefix, `asset_wait`), `tasks` (remote tasks: Rust toolchain, images, `limits`, `max_run_cost_usd`) |

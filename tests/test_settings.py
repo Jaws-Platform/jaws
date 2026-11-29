@@ -41,6 +41,14 @@ def test_repository_config_loads() -> None:
     assert settings.dns.zone == "example.com"
 
 
+def test_the_cli_image_repository_is_optional(tmp_path: Path) -> None:
+    raw = fixture_config()
+    raw["ecr"].pop("repository")
+    settings = _load_raw(tmp_path, raw)
+    assert settings.ecr.repository is None
+    assert settings.ecr.keep_release_images == 20
+
+
 def test_one_file_reads_like_the_directory(tmp_path: Path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(repo_config()))

@@ -970,3 +970,43 @@ run "stops_without_the_datasets_registry" {
 
   expect_failures = [data.aws_caller_identity.current]
 }
+
+run "a_platform_without_the_cli_image_has_no_cli_image_repository" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/no-cli-image.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = length(module.sites_image) == 0 && local.image_repository_arns == tolist([local.hub_image_repository_arn])
+    error_message = "without ecr.repository nothing creates the cli image's repository, and the roles' ECR policies name only the hub's"
+  }
+
+  assert {
+    condition     = alltrue([for key, role in module.site_ci_plan : toset(keys(role.policy_arns)) == toset(["tfstate/read", "static-site/read", "ecr/pull"])])
+    error_message = "without the cli image a site's plan role pulls only the hub's image"
+  }
+
+  assert {
+    condition     = contains(keys(module.infra_ci_apply.policy_arns), "ecr/push") && contains(keys(module.infra_ci_apply.policy_arns), "ecr/pull") && !contains(keys(module.infra_ci_apply.policy_arns), "ecr/push-2") && !contains(keys(module.infra_ci_apply.policy_arns), "ecr/pull-2")
+    error_message = "without the cli image the infra apply role pushes and pulls the hub's one repository"
+  }
+}
+
+run "refuses_a_platform_with_no_image" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/no-image.yaml"
+  }
+
+  expect_failures = [data.aws_iam_openid_connect_provider.github]
+}

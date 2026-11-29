@@ -154,6 +154,19 @@ def _hub_image_is_a_project_repository(config: dict[str, Any]) -> dict[str, Any]
     return config
 
 
+def _no_cli_image(config: dict[str, Any]) -> dict[str, Any]:
+    """A hub, and no repository for the old jaws-cli image."""
+    config = _hub(config)
+    config["ecr"].pop("repository")
+    return config
+
+
+def _no_image(config: dict[str, Any]) -> dict[str, Any]:
+    """No repository for the old image and no hub: the plan must stop."""
+    config["ecr"].pop("repository")
+    return config
+
+
 FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "relabelled.yaml": _relabelled,
     "platform-tags.yaml": _platform_tags,
@@ -169,6 +182,8 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "hub-image-outside-the-name-root.yaml": _hub_image_outside_the_name_root,
     "hub-image-is-the-cli-image.yaml": _hub_image_is_the_cli_image,
     "hub-image-is-a-project-repository.yaml": _hub_image_is_a_project_repository,
+    "no-cli-image.yaml": _no_cli_image,
+    "no-image.yaml": _no_image,
 }
 
 

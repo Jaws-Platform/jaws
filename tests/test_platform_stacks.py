@@ -52,3 +52,12 @@ def test_the_hub_image_keeps_ten_builds_and_lets_only_current_move() -> None:
     assert 'mutable_tags         = ["current"]' in block
     assert 'release_tag_prefixes = ["sha-"]' in block
     assert "keep_release_images  = 10" in block
+
+
+def test_the_cli_image_repository_keeps_its_state_address() -> None:
+    """With a count, module.sites_image moves to [0]: a platform that keeps it sees a move."""
+    text = (REPO_ROOT / "foundation" / "ecr.tf").read_text()
+    assert re.search(
+        r"moved\s*\{\s*from\s*=\s*module\.sites_image\s+to\s*=\s*module\.sites_image\[0\]\s*\}",
+        text,
+    )

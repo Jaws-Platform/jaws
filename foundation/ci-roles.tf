@@ -96,7 +96,7 @@ module "infra_ci_apply" {
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
 
-  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull"], local.hub_image_pull)
+  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "databricks/read", "ecr-public/pull"], local.infra_image_push, local.hub_image_pull)
 
   policy_inputs = {
     tfstate    = local.infra_ci.tfstate

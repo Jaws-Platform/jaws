@@ -95,7 +95,7 @@ module "site_ci_plan" {
   # The hub plans every site too, once platform.hub names it.
   additional_repositories = local.hub_trust
 
-  policies = ["tfstate/read", "static-site/read", "ecr/pull"]
+  policies = concat(["tfstate/read", "static-site/read"], local.site_image_pull)
 
   policy_inputs = {
     tfstate     = local.project_ci[each.key].tfstate
@@ -116,7 +116,7 @@ module "site_ci_preview" {
   repository_id     = each.value.repository_id
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  policies = ["static-site/previews", "ecr/pull"]
+  policies = concat(["static-site/previews"], local.site_image_pull)
 
   policy_inputs = {
     static_site = local.project_ci[each.key].static_site
@@ -137,7 +137,7 @@ module "site_ci_apply" {
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
   environment       = "prod"
 
-  policies = ["tfstate/write", "static-site/read", "static-site/deploy", "ecr/pull"]
+  policies = concat(["tfstate/write", "static-site/read", "static-site/deploy"], local.site_image_pull)
 
   policy_inputs = {
     tfstate     = local.project_ci[each.key].tfstate

@@ -389,7 +389,9 @@ class DnsSection(_Section):
 
 
 class EcrSection(_Section):
-    repository: str = Field(pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
+    #: The old `jaws-cli` image's repository. A platform whose image is its hub's leaves
+    #: it out, and the foundation creates no such repository.
+    repository: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
     keep_release_images: int = Field(ge=1)
     expire_untagged_after_days: int = Field(ge=1)
 
@@ -1201,7 +1203,7 @@ class Settings(_Section):
                     f"platform.hub.image {hub.image} is project {key!r}'s repository "
                     f"({root}-<project>): its release role could push the hub image"
                 )
-        if hub.image == self.ecr.repository:
+        if self.ecr.repository is not None and hub.image == self.ecr.repository:
             raise ValueError(
                 f"platform.hub.image {hub.image} is ecr.repository's; "
                 "the hub image needs its own repository"
