@@ -68,14 +68,14 @@ def owner_value_problems(path: str, text: str) -> list[str]:
 
 def _readable(path: str) -> bool:
     try:
-        (REPO_ROOT / path).read_text()
+        (REPO_ROOT / path).read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return False
     return True
 
 
-def _files() -> list[str]:
-    """The tracked files a person writes: not `EXEMPT`, a lock file or a file that isn't UTF-8."""
+def _tracked() -> list[str]:
+    """The tracked files a person writes: not `EXEMPT` and not a lock file."""
     listed = subprocess.run(
         ["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
     ).stdout.splitlines()
@@ -85,8 +85,17 @@ def _files() -> list[str]:
         if not path.startswith(EXEMPT)
         and not path.endswith(".terraform.lock.hcl")
         and (REPO_ROOT / path).is_file()
-        and _readable(path)
     ]
+
+
+def _files() -> list[str]:
+    """The tracked files the guard reads: those that are UTF-8."""
+    return [path for path in _tracked() if _readable(path)]
+
+
+def _skipped() -> list[str]:
+    """The tracked files the guard can't read, because they aren't UTF-8."""
+    return [path for path in _tracked() if not _readable(path)]
 
 
 def test_each_rule_finds_its_kind_and_spares_the_examples() -> None:
@@ -109,5 +118,11 @@ def test_each_rule_finds_its_kind_and_spares_the_examples() -> None:
 
 @pytest.mark.parametrize("path", _files())
 def test_no_product_file_holds_an_owner_value(path: str) -> None:
-    if problems := owner_value_problems(path, (REPO_ROOT / path).read_text()):
+    if problems := owner_value_problems(path, (REPO_ROOT / path).read_text(encoding="utf-8")):
         pytest.fail(f"{path} holds {', '.join(problems)}", pytrace=False)
+
+
+def test_the_guard_skips_no_file_today() -> None:
+    """A file that isn't UTF-8 goes unread, so one that becomes so by accident shows here."""
+    if skipped := _skipped():
+        pytest.fail(f"{len(skipped)} files aren't UTF-8: {', '.join(skipped)}", pytrace=False)
