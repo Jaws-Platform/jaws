@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.1](https://github.com/Jaws-Platform/jaws/compare/v0.84.0...v0.84.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **deps:** take the jaws-ci modules at 0.7.1, whose ecr public login works ([#346](https://github.com/Jaws-Platform/jaws/issues/346)) ([a57cdd0](https://github.com/Jaws-Platform/jaws/commit/a57cdd09777c0f9f81faceec29e89fc62d308f63))
+
 ## [0.84.0](https://github.com/Jaws-Platform/jaws/compare/v0.83.0...v0.84.0) (2026-11-28)
 
 
