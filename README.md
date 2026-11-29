@@ -91,9 +91,8 @@ docker build --build-arg "TERRAFORM_VERSION=$(yq -r .terraform.version src/jaws/
 Site repositories do not run the image themselves. A project calls the hub's copy
 of the reusable workflows this repository publishes, at `@live`; the hub's copy
 calls the workflows here, pinned to an exact tag that Dependabot bumps. Every
-workflow here runs
-the platform's image, which the hub's caller names, and no other: none runs an
-image of this repository's own. The workflows from the takeover's cleanup on
+workflow here runs the platform's image, which the hub's caller names, and no
+other: none runs an image of this repository's own. The workflows from the takeover's cleanup on
 require the platform's identity (`platform-image`, `account-id` and `name-root`),
 so a project still pinned to an earlier release keeps that release's behavior and
 takes no newer one until it switches to its hub.
@@ -121,8 +120,9 @@ workflow runs without it. See
 [docs/platform-workflows.md](docs/platform-workflows.md).
 
 Every job uploads `.jaws/` (the debug log, plan text and
-comment files) as an artifact. A hub's preview workflow, with placeholder
-values, is a build job plus one call:
+comment files) as an artifact. A site's preview workflow is a build job plus
+one call to its hub's copy, for example `JWall-Engineering/platform`'s, at
+`@live`; the hub's copy spells the identity and the comments App's ID itself:
 
 ```yaml
 on:
@@ -141,15 +141,11 @@ jobs:
   preview:
     needs: build
     if: always() && !cancelled()
-    uses: Jaws-Platform/jaws/.github/workflows/site-preview.yml@vX.Y.Z
+    uses: JWall-Engineering/platform/.github/workflows/site-preview.yml@live
     with:
       artifact: site
-      platform-image: jaws-platform
-      account-id: "<account-id>"
-      name-root: jaws
-      app-client-id: ${{ vars.JAWS_APP_CLIENT_ID }} # optional: comments come from the app
     secrets:
-      app-private-key: ${{ secrets.JAWS_APP_PRIVATE_KEY }}
+      app-private-key: ${{ secrets.COMMENTS_APP_PRIVATE_KEY }}
     permissions: { contents: read, id-token: write, pull-requests: write }
 ```
 
