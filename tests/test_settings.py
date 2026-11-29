@@ -740,7 +740,7 @@ def test_member_emails_must_look_like_emails(tmp_path: Path) -> None:
 
 REAL_ACCOUNT = "11111111-1111-1111-1111-111111111111"
 REAL_CLIENT = "22222222-2222-2222-2222-222222222222"
-REAL_ADMIN = "owner@jwall-engineering.test"
+REAL_ADMIN = "owner@platform.test"
 
 
 def _enabled(**overrides: Any) -> dict[str, Any]:

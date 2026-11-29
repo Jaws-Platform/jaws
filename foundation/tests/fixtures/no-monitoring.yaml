@@ -5,8 +5,7 @@ aws:
     management:
       type: management
       account_id: '111111111111'
-      description: AWS Organizations, IAM Identity Center, and owner-access and its
-        state
+      description: AWS Organizations and IAM Identity Center
     production:
       type: production
       account_id: '222222222222'

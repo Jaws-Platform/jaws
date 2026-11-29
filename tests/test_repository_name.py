@@ -8,6 +8,7 @@ consumer's run, never in this repository's own CI.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -50,9 +51,17 @@ def test_every_literal_checkout_is_of_this_repository_under_its_name() -> None:
         assert step["with"]["ref"] == "${{ job.workflow_sha }}", name
 
 
-def test_no_step_uses_the_old_checkout_directory() -> None:
+def test_every_step_reaches_the_tool_at_the_tool_directory() -> None:
+    """The tool's action, its git checks and its `uv` runs all name `TOOL_DIR`, never another."""
+    reached = 0
     for name, step in _steps():
-        assert ".jwall-engineering-infra" not in yaml.safe_dump(step), f"{name}: {step.get('name')}"
+        uses = str(step.get("uses", ""))
+        directories = re.findall(r"\./([^/\s]+)/\.github/action$", uses)
+        directories += re.findall(r"(?:git -C|--project) (\S+)", str(step.get("run", "")))
+        for directory in directories:
+            assert directory == TOOL_DIR, f"{name}: {step.get('name')}"
+            reached += 1
+    assert reached >= 5, "the reusable workflows run the tool from its checkout"
 
 
 def test_the_tool_directory_is_not_the_artifacts_directory() -> None:

@@ -882,7 +882,7 @@ DATABRICKS_SENTINEL = "S3CR3T-SENTINEL"
 #: What the account stack hands the workspace stack (its outputs, by name).
 ACCOUNT_OUTPUTS: dict[str, Any] = {
     "workspace_id": "1234567890123456",
-    "workspace_url": "https://jwall-databricks-poc.cloud.databricks.com",
+    "workspace_url": "https://example-databricks-poc.cloud.databricks.com",
     "admin_group_name": "databricks-poc-workspace-admins",
     "users_group_name": "databricks-poc-workspace-users",
     "metastore_id": "abcdef01-2345-6789-abcd-ef0123456789",
