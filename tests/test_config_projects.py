@@ -1,36 +1,80 @@
-"""`jaws config projects`: the project list the hub's workflows read, in place of
-scripts/projects.sh's yq."""
+"""`jaws config projects`: the project list a hub's workflows read."""
 
 from __future__ import annotations
 
 import json
-import subprocess
 
 import pytest
 from typer.testing import CliRunner
 
 from jaws import cli
-from tests.conftest import CONFIG_DIR, REPO_ROOT
-from tests.test_databricks_workflows import needs_yq
+from tests.conftest import CONFIG_DIR
 
 runner = CliRunner()
 
+#: The fixture's projects of each type, in the fixture's order.
+BOT_AND_RESEARCH = [
+    {"project": "braveheart", "repository": "Braveheart-Chess/braveheart", "type": "research"},
+    {
+        "project": "braveheart-bot",
+        "repository": "Braveheart-Chess/braveheart-lichess-bot",
+        "type": "bot",
+    },
+    {
+        "project": "braveheart-selfplay",
+        "repository": "Braveheart-Chess/braveheart-selfplay",
+        "type": "research",
+    },
+    {
+        "project": "braveheart-trainer",
+        "repository": "Braveheart-Chess/braveheart-trainer",
+        "type": "research",
+    },
+    {
+        "project": "pi-benchmarks",
+        "repository": "Pi-Mathematical-Reasoning/pi-benchmarks",
+        "type": "research",
+    },
+    {"project": "pi-prover", "repository": "Pi-Mathematical-Reasoning/pi", "type": "research"},
+    {
+        "project": "prog-strength-archive",
+        "repository": "Prog-Strength/prog-strength-archive",
+        "type": "research",
+    },
+]
+DATABRICKS = [
+    {
+        "project": "braveheart-databricks",
+        "repository": "Braveheart-Chess/braveheart-databricks",
+        "type": "databricks",
+    },
+]
+SITES = [
+    {"project": "main-site", "repository": "example-owner/site", "type": "site"},
+    {
+        "project": "cs-survival-guide",
+        "repository": "example-owner/cs-survival-guide",
+        "type": "site",
+    },
+    {
+        "project": "guitar-knowledge-base",
+        "repository": "example-owner/guitar-knowledge-base",
+        "type": "site",
+    },
+]
 
-@needs_yq
-@pytest.mark.parametrize("types", [["bot", "research"], ["databricks"], ["site"]])
-def test_config_projects_lists_what_scripts_projects_sh_lists(types: list[str]) -> None:
+
+@pytest.mark.parametrize(
+    ("types", "expected"),
+    [(["bot", "research"], BOT_AND_RESEARCH), (["databricks"], DATABRICKS), (["site"], SITES)],
+)
+def test_config_projects_lists_the_fixture_s_projects_of_the_given_types(
+    types: list[str], expected: list[dict[str, str]]
+) -> None:
     result = runner.invoke(cli.app, ["--config", str(CONFIG_DIR), "config", "projects", *types])
     assert result.exit_code == 0, result.output
-    script = subprocess.run(
-        ["scripts/projects.sh", "--config", str(CONFIG_DIR), *types],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
     listed = json.loads(result.stdout)
-    assert listed, "the fixture has projects of this type"
-    assert listed == json.loads(script.stdout)
+    assert listed == expected
     assert result.stdout.strip() == json.dumps(listed, separators=(",", ":"))
 
 

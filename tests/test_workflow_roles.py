@@ -24,11 +24,7 @@ from tests.conftest import REPO_ROOT
 
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 ROLE_WORKFLOWS = (
-    "bot-apply.yml",
-    "ci.yml",
     "container-release.yml",
-    "data-access.yml",
-    "databricks-apply.yml",
     "remote-task.yml",
 )
 
@@ -55,11 +51,6 @@ def test_no_workflow_reads_the_account_or_the_name_root_itself(name: str) -> Non
     for job, step in _run_steps(name):
         for key in (".aws.account_id", ".context.name_root", ".context.organization"):
             assert key not in step["run"], f"{name} job {job}: reads {key} with yq"
-
-
-def test_the_credential_script_does_not_read_the_name_root_itself() -> None:
-    script = (WORKFLOWS_DIR.parent.parent / "scripts" / "databricks-credentials.sh").read_text()
-    assert ".context.name_root" not in script
 
 
 @pytest.mark.parametrize("name", ROLE_WORKFLOWS)
@@ -134,20 +125,16 @@ def test_the_check_for_cancelling_reads_the_top_and_every_job() -> None:
     }
 
 
-#: The groups that hold a pull request's runs, and the sweeps, to one at a time.
+#: The group that holds a pull request's runs to one at a time.
 KEPT_GROUPS = {
     "ci.yml": "ci-${{ github.event.pull_request.number }}",
-    "data-access.yml": (
-        "${{ github.event_name == 'pull_request' && format('data-access-pr-{0}', "
-        "github.event.pull_request.number) || 'data-access-sweep' }}"
-    ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(KEPT_GROUPS))
 def test_a_pull_request_s_next_run_waits_for_the_one_that_plans(name: str) -> None:
-    """Each keeps its group, so a pull request's runs still go one at a time, and a sweep never
-    shares a group with a pull request's plan; only the cancelling goes."""
+    """It keeps its group, so a pull request's runs still go one at a time; only the
+    cancelling goes."""
     assert _workflow(name)["concurrency"] == {
         "group": KEPT_GROUPS[name],
         "cancel-in-progress": False,

@@ -19,10 +19,15 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 ACTIONS = REPO_ROOT / ".github" / "actions"
 
 
+def workflow_document(name: str) -> dict[Any, Any]:
+    """The workflow file `name` as data. PyYAML reads the bare `on:` key as True."""
+    parsed: dict[Any, Any] = yaml.safe_load((WORKFLOWS / name).read_text())
+    return parsed
+
+
 def job(workflow: str, name: str) -> dict[str, Any]:
     """The job `name` of the workflow file `workflow`."""
-    parsed: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())
-    found: dict[str, Any] = parsed["jobs"][name]
+    found: dict[str, Any] = workflow_document(workflow)["jobs"][name]
     return found
 
 
@@ -132,8 +137,7 @@ def workflows_that_only_check(root: str) -> list[str]:
     """
     names = sorted(w.name for w in WORKFLOWS.glob("*.yml") if root in w.read_text())
     for name in names:
-        parsed = yaml.safe_load((WORKFLOWS / name).read_text())
-        for job_name, found in parsed["jobs"].items():
+        for job_name, found in workflow_document(name)["jobs"].items():
             if root not in yaml.safe_dump(found):
                 continue
             assert "id-token" not in found.get("permissions", {}), f"{name}: {job_name}"

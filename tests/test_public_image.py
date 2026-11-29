@@ -209,9 +209,13 @@ def test_the_public_job_runs_only_when_the_check_says_so() -> None:
     check = job(RELEASE, CHECK)
     assert "environment" not in check
     assert check["permissions"] == {"contents": "read"}
-    assert " ".join(check["if"].split()) == " ".join(job(RELEASE, "account")["if"].split())
+    assert " ".join(check["if"].split()) == (
+        "!cancelled() && ( (github.event_name == 'push' && "
+        "needs.release-please.outputs.release_created == 'true') || "
+        "(github.event_name == 'workflow_dispatch' && inputs.tag != '') )"
+    )
     assert check["env"] == {
-        "TAG": job(RELEASE, "image")["env"]["TAG"],
+        "TAG": "${{ needs.release-please.outputs.tag_name || inputs.tag }}",
         "ROLE_ARN": "${{ vars.JAWS_PUBLISH_ROLE_ARN }}",
         "IMAGE": "${{ vars.JAWS_PUBLIC_IMAGE }}",
         "KEEP": "${{ vars.JAWS_PUBLIC_IMAGE_KEEP }}",

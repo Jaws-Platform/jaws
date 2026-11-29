@@ -1,8 +1,8 @@
 name: Release
 
-# Merges to main accumulate changes in a Release Please PR. Merging that PR is
-# the deliberate, human-reviewed act that releases a tag and applies the
-# Terraform against it: the foundation, then the monitoring stack.
+# Merges to main accumulate changes in a Release Please PR. Merging that PR
+# releases a tag and publishes the public image for it (README.md, "Jaws's
+# public image"). jaws applies nothing to a platform: a hub's release does.
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Re-publish the images of an existing release tag (for example v0.76.0)
+        description: Re-publish the public image of an existing release tag (for example v0.76.0)
         required: true
         type: string
 
@@ -50,205 +50,6 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  # The account the foundation is applied in and the image is published to,
-  # read from the tool configuration (config/) at this workflow's own commit (the release's on a push).
-  account:
-    name: Account
-    runs-on: ubuntu-latest
-    needs: release-please
-    # After a release, or on demand for an existing tag (release-please is then skipped).
-    if: >-
-      !cancelled() &&
-      (
-        (github.event_name == 'push' &&
-         needs.release-please.outputs.release_created == 'true') ||
-        (github.event_name == 'workflow_dispatch' && inputs.tag != '')
-      )
-    permissions:
-      contents: read
-    outputs:
-      account_id: ${{ steps.env.outputs.account_id }}
-      name_root: ${{ steps.env.outputs.name_root }}
-      ecr_repository: ${{ steps.env.outputs.ecr_repository }}
-      # configured or absent: config/monitoring.yaml's monitoring section (the
-      # monitoring stack's apply gate: without it the foundation creates no roles for it).
-      monitoring: ${{ steps.env.outputs.monitoring }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-      - run: uv sync --locked
-      - name: Read the primary account from the tool configuration
-        id: env
-        run: |
-          env=$(uv run jaws config env --monitoring)
-          echo "$env" >> "$GITHUB_OUTPUT"
-
-  apply:
-    name: Terraform apply (${{ needs.release-please.outputs.tag_name }})
-    runs-on: ubuntu-latest
-    needs: [release-please, account]
-    if: github.event_name == 'push' && needs.release-please.outputs.release_created == 'true'
-    environment:
-      name: prod
-      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.tag_name }}
-    permissions:
-      contents: read
-      id-token: write # assume the apply role through GitHub OIDC
-    defaults:
-      run:
-        working-directory: foundation
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "~1.14"
-          terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ needs.account.outputs.account_id }}:role/${{ needs.account.outputs.name_root }}-infra-ci-apply
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: gha-apply-${{ needs.release-please.outputs.tag_name }}
-      - name: terraform init
-        uses: ./.github/actions/terraform-init
-        with:
-          args: -backend-config=backend/prod.hcl
-      # The metastore and audit log delivery (foundation/databricks.tf) need the
-      # Databricks credential: each terraform step sources it into its own shell
-      # (never GITHUB_ENV); it does nothing while databricks.enabled is false.
-      - name: terraform plan
-        env:
-          NAME_ROOT: ${{ needs.account.outputs.name_root }}
-        run: |
-          source ../scripts/databricks-credentials.sh ../config "$NAME_ROOT"
-          terraform plan -no-color -lock-timeout=120s -out=tfplan
-      - name: terraform apply
-        env:
-          NAME_ROOT: ${{ needs.account.outputs.name_root }}
-        run: |
-          source ../scripts/databricks-credentials.sh ../config "$NAME_ROOT"
-          terraform apply -no-color -lock-timeout=120s tfplan
-
-  # The monitoring stack (monitoring/), after the foundation: its apply has just
-  # created the stack's roles and state prefix, the billing bucket and the
-  # Databricks billing job, so one release creates both, in order. A failed
-  # foundation apply skips this job; a failed monitoring apply holds back
-  # nothing else (the image needs only the foundation's apply). Without
-  # config/monitoring.yaml's monitoring section there is no stack (and no role).
-  monitoring-apply:
-    name: Monitoring apply (${{ needs.release-please.outputs.tag_name }})
-    runs-on: ubuntu-latest
-    needs: [release-please, account, apply]
-    if: >-
-      github.event_name == 'push' &&
-      needs.release-please.outputs.release_created == 'true' &&
-      needs.account.outputs.monitoring == 'configured'
-    environment:
-      name: prod
-      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.tag_name }}
-    permissions:
-      id-token: write # assume the stack's apply role through GitHub OIDC
-      contents: read
-    defaults:
-      run:
-        working-directory: monitoring
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "~1.14"
-          terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ needs.account.outputs.account_id }}:role/${{ needs.account.outputs.name_root }}-monitoring-ci-apply
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: gha-monitoring-apply-${{ needs.release-please.outputs.tag_name }}
-      - name: terraform init
-        uses: ./.github/actions/terraform-init
-        with:
-          args: -backend-config=backend/prod.hcl
-          working-directory: monitoring
-      - name: terraform plan
-        run: terraform plan -no-color -lock-timeout=120s -out=tfplan
-      - name: terraform apply
-        run: terraform apply -no-color -lock-timeout=120s tfplan
-
-  image:
-    name: Publish jaws-cli (${{ needs.release-please.outputs.tag_name || inputs.tag }})
-    runs-on: ubuntu-latest
-    needs: [release-please, account, apply]
-    # After a release's apply, or on demand for an existing tag. The apply
-    # role's trust policy accepts only the `prod` environment's OIDC subject.
-    if: >-
-      !cancelled() &&
-      (
-        (github.event_name == 'push' &&
-         needs.apply.result == 'success' &&
-         needs.release-please.outputs.release_created == 'true') ||
-        (github.event_name == 'workflow_dispatch' && inputs.tag != '')
-      )
-    environment:
-      name: prod
-    permissions:
-      contents: read
-      id-token: write # assume the apply role, which holds ecr/push
-    env:
-      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: refs/tags/${{ needs.release-please.outputs.tag_name || inputs.tag }}
-      - name: Choose the target (jaws-cli, or the only image of a tag cut before it)
-        id: target
-        # Only a tag with no generic stage falls back to the default target. With one, the
-        # default target is the generic image: pushed as the immutable jaws-cli:<tag>, with no
-        # configuration, it would break every site that runs that tag.
-        run: |
-          if grep -qx 'FROM generic AS jaws-cli' Dockerfile; then
-            echo "target=jaws-cli" >> "$GITHUB_OUTPUT"
-          elif grep -Eq '^FROM [^ ]+ AS generic$' Dockerfile; then
-            echo "::error::$TAG's Dockerfile has the generic stage but no 'FROM generic AS jaws-cli' line: refusing to push the generic image, which has no configuration, as jaws-cli:$TAG"
-            exit 1
-          else
-            echo "::notice::$TAG predates the generic image: building its only image, config/ baked in, as before"
-            echo "target=" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Read the Terraform version from the release (src/jaws/product.yaml, or config/terraform.yaml before it)
-        id: config
-        run: |
-          # Releases cut before src/jaws/product.yaml existed pinned it in config/terraform.yaml.
-          file=src/jaws/product.yaml
-          [ -f "$file" ] || file=config/terraform.yaml
-          version=$(yq -r .terraform.version "$file")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$file at $TAG pins no exact terraform.version"; exit 1; }
-          echo "terraform_version=$version" >> "$GITHUB_OUTPUT"
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ needs.account.outputs.account_id }}:role/${{ needs.account.outputs.name_root }}-infra-ci-apply
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: gha-image-${{ needs.release-please.outputs.tag_name || inputs.tag }}
-      - uses: aws-actions/amazon-ecr-login@v2
-        id: ecr
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          platforms: linux/amd64
-          provenance: false
-          target: ${{ steps.target.outputs.target }}
-          tags: ${{ steps.ecr.outputs.registry }}/${{ needs.account.outputs.ecr_repository }}:${{ env.TAG }}
-          build-args: TERRAFORM_VERSION=${{ steps.config.outputs.terraform_version }}
-      - name: Summary
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ needs.account.outputs.ecr_repository }}:${{ env.TAG }}
-        run: printf '## Image\n\n- `%s`\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
 
   # Whether to publish the generic image: only once the owner has set the repository
   # variables, only for a tag on main's history that has the stage, never over a tag

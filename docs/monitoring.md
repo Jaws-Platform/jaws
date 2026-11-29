@@ -107,7 +107,7 @@ Every key but `ami` is optional, and a part left out is off: without
 without `domain` the node is private. The stack refuses to plan without `cost`,
 because the root module always runs the normalizer. Without the whole section
 Jaws builds none of the platform: the foundation creates no bucket or roles,
-and the CI plan and the release apply skip the stack.
+and a hub's plan and its release's apply skip the stack.
 
 The CLI validates the section (`MonitoringSection` in `src/jaws/settings.py`)
 whenever it loads `config/`, so a bad value fails the pull request's checks
@@ -133,17 +133,18 @@ with the key named:
 ## How it is applied
 
 - **Merging a pull request changes nothing in AWS.** On every pull request,
-  `ci.yml` runs **Monitoring stack validate, tflint, test** (against mock
-  providers, with no credentials) and **Monitoring plan**, which plans with
-  `jaws-monitoring-ci-plan` and posts the sticky `jaws/monitoring` plan
-  comment. Until the release that creates that role, the plan is skipped with
-  a notice.
-- **Merging the release PR applies it.** The Release workflow's apply job, in
-  the `prod` environment, applies `foundation/`; its monitoring-apply job, also
-  in `prod` and needing it, then applies `monitoring/` with
-  `jaws-monitoring-ci-apply`. A failed foundation apply skips the stack, so the
-  first release creates the roles, the bucket and the Databricks job, then the
-  stack; a failed monitoring apply does not hold back the CLI image.
+  `jaws`'s `ci.yml` runs **Monitoring stack validate, tflint, test** (against
+  mock providers, with no credentials). A hub's pull requests plan the stack:
+  its **Monitoring plan** plans with `jaws-monitoring-ci-plan` and posts a
+  sticky plan comment. Until the hub's release that creates that role, the plan
+  is skipped with a notice.
+- **Merging the hub's release PR applies it.** The hub's release applies
+  `foundation/` with its `apply` job, in its `prod` environment; its
+  `monitoring-apply` job, also in `prod`, then applies `monitoring/` with
+  `jaws-monitoring-ci-apply` ([platform-workflows.md](platform-workflows.md)).
+  A failed foundation apply skips the stack, so the first release creates the
+  roles, the bucket and the Databricks job, then the stack; a failed monitoring
+  apply holds back nothing else.
 - **Never from a shell, never by an agent.** Nobody runs `terraform apply` in
   `monitoring/` ([AGENTS.md](../AGENTS.md)). Locally, with no credentials:
   `cd monitoring && terraform init -backend=false && terraform validate && terraform test`.
@@ -180,7 +181,7 @@ starts at step 4.
    nothing new.
 3. **Activate the `Campaign` and `Workspace` cost allocation tags** in the
    management account ([docs/billing-export.md](billing-export.md#follow-ups)).
-4. **Merge the release PR.** The foundation creates the billing bucket, the
+4. **Merge the hub's release PR.** The foundation creates the billing bucket, the
    Databricks job and the stack's roles; then the stack comes up, and Grafana
    answers at its domain within minutes.
 5. **Apply `billing-export/`** ([docs/billing-export.md](billing-export.md)).
@@ -427,10 +428,10 @@ daily.
      --query 'sort_by(Images, &CreationDate)[-1].Name' --output text
    ```
 
-2. Set it as `monitoring.ami` in a pull request. The monitoring plan comment
+2. Set it as `monitoring.ami` in a pull request to the hub. Its monitoring plan comment
    shows the instance replaced and its volume attachment with it, and the data
    volume kept.
-3. Merge it and release **between 08:00 and midnight**. The new instance
+3. Merge it and release the hub **between 08:00 and midnight**. The new instance
    reattaches the data volume, pulls the pinned images and reconciles in full;
    Grafana, the cost database, Prometheus's history and the certificate carry
    over. A new instance always starts running, so one created at night runs
@@ -501,9 +502,11 @@ The module family holds the mapper; Jaws turns it on.
    `src/jaws/settings.py` with its tests and to `config/monitoring.yaml`, and
    pass it in `local.cost` in `monitoring/main.tf`, with a run in
    `monitoring/tests/`.
-4. **Release**, then check that the first delivery lands under its prefix.
+4. **Release, and let the hub upgrade to it.** The hub's upgrade pull request
+   plans the change and its release applies it ([platform-workflows.md](platform-workflows.md)).
    With `protect_raw` on, a misplaced object can't be deleted, so check the
-   writer's prefix in the plan before the release.
+   writer's prefix in that plan before the hub's release, then check that the
+   first delivery lands under its prefix.
 
 ## Adding a Slack channel
 

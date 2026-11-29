@@ -13,13 +13,13 @@ The foundation stack for every [jwall.engineering](https://jwall.engineering) si
 - the `jwall.engineering` Route 53 hosted zone (zone-level records only)
 - for each site onboarded in `config/projects.yaml`, an S3 bucket and three CI roles
 - its own plan and apply CI roles
-- the `jaws` CLI that every site repository's CI runs to plan, preview, apply and publish, its image in a private ECR repository, and the reusable workflows that run it
+- the `jaws` CLI that every site repository's CI runs to plan, preview, apply and publish, its public image (the `jaws-cli` images that releases pushed before the takeover stay in a private ECR repository until cleanup), and the reusable workflows that run it
 - the owner's admin access: an IAM Identity Center user with the AdministratorAccess permission set, in its own stack that only the owner applies ([guide](docs/owner-access.md))
 - bot and research projects: for each one onboarded in `config/projects.yaml`, CI roles (a research project has no release role), and the bot stack (`stacks/bot`) that runs a repository's GitHub releases as a permanent Lichess bot ([guide](docs/lichess-bot.md))
-- the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana at `grafana.jwall.engineering` with cost and host dashboards and Slack alerts, applied by the release after the foundation ([guide](docs/monitoring.md))
+- the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana at `grafana.jwall.engineering` with cost and host dashboards and Slack alerts, applied by a hub's release after the foundation ([guide](docs/monitoring.md))
 - the organization's AWS billing export, in its own root (`billing-export/`) in the management account, applied only by the owner ([guide](docs/billing-export.md))
 
-Everything is in `us-east-1`, managed with Terraform `>= 1.11` and the AWS provider `~> 6.0`. The shared building blocks are consumed from the public Terraform Registry, see [Shared modules](#shared-modules-from-the-terraform-registry). Releases are cut and applied by [Release Please](#releases-and-applies). Contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md); the rules for coding agents are in [AGENTS.md](AGENTS.md).
+Everything is in `us-east-1`, managed with Terraform `>= 1.11` and the AWS provider `~> 6.0`. The shared building blocks are consumed from the public Terraform Registry, see [Shared modules](#shared-modules-from-the-terraform-registry). Releases are cut by [Release Please](#cicd), and a hub's release applies the platform ([docs/platform-workflows.md](docs/platform-workflows.md)). Contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md); the rules for coding agents are in [AGENTS.md](AGENTS.md).
 
 ## Jaws: the `jaws` CLI
 
@@ -36,12 +36,16 @@ bundled site stack in `stacks/site/` from that file and the tool
 configuration (`config/`), runs
 `terraform` against the shared state bucket, syncs built content and
 invalidates CloudFront. Site repositories keep no Terraform. It ships as
-two images, both built from the `Dockerfile` and pushed by each release: the
-generic image, with no configuration, public at
-`public.ecr.aws/<alias>/jaws` (see [Jaws's public image](#jawss-public-image)), and `jaws-cli`, the
-same image with this repository's `config/` and `datasets/`, in the account's
-private ECR repository. Site repositories run `jaws-cli` through the reusable
-workflows this repository publishes. The design is in
+the generic image, built from the `Dockerfile` with no configuration and
+published by each release at `public.ecr.aws/<alias>/jaws` (see [Jaws's public image](#jawss-public-image)).
+Its `jaws-cli` target is the same image with this repository's `config/` and
+`datasets/`, which site repositories run from the account's private ECR
+repository through the reusable workflows this repository publishes. From the
+takeover no release pushes `jaws-cli`. The images already there stay, since the
+repository's lifecycle keeps the newest `ecr.keep_release_images` release images
+and nothing new arrives, so every image a project pins at the takeover stays
+until cleanup; a project takes no newer Jaws release until it switches to its
+hub. The design is in
 [#26](https://github.com/Jaws-Platform/jaws/pull/26).
 
 | Command | Role it expects | What it does |
@@ -54,7 +58,7 @@ workflows this repository publishes. The design is in
 | `release --dist DIR` | `ci-apply` | `apply` then `publish` |
 | `outputs`, `config show` | `ci-plan` / none | Stack outputs as JSON; the effective tool configuration |
 | `config env` | none | The account this run addresses, as `key=value` lines for a workflow's `GITHUB_OUTPUT` |
-| `report plan-comment --exit-code N --plan FILE --subject S` | none | Render the branded plan comment from a saved plan log (this repo's own CI uses it) |
+| `report plan-comment --exit-code N --plan FILE --subject S` | none | Render the branded plan comment from a saved plan log |
 | `access render --out DIR [--base-registry DIR]` | none (`GH_TOKEN`) | Render `data-access/`'s variables and summary from `datasets/` and every project's file; refuses dropping a dataset that a handshake still names ([guide](docs/databricks.md#datasets-and-access)) |
 | `destroy --yes` | `ci-apply` | Bot and research projects: destroy the stack (the records, dataset and task results buckets and the secret are kept; refuses while tasks run). A site: only the old stack of a site that is `moving`, with `--account management` (its distributions, certificates and old-zone records; the bucket stays) |
 | `bot build --version vX.Y.Z` | none | Bot projects: download and verify the release asset, build and smoke-test the image (Docker) |
@@ -94,7 +98,9 @@ Site repositories do not run the image themselves. They call the reusable
 workflows this repository publishes, pinned to an exact tag that Dependabot
 bumps. The workflow at tag `vX.Y.Z` runs image `vX.Y.Z` (the composite action
 `.github/actions/jaws` pins the tag, and Release Please
-bumps it with the package version), so one pin covers both.
+bumps it with the package version), so one pin covers both. That holds for the
+releases before the takeover: from it, no release pushes its `jaws-cli` image, so
+a site repository that runs `jaws-cli` keeps its pin until it switches to its hub.
 
 That holds because each reusable workflow checks this repository out at its
 own commit, `job.workflow_sha`, and the next step stops the job unless the
@@ -174,9 +180,7 @@ maintenance contracts.
 A published tag is never replaced, and a re-publish (`workflow_dispatch` with a `tag`)
 fills in a missing one, a pruned one included. A refilled tag is a new build with a new
 digest, so a pin by the pruned version's digest stays broken until it moves to the new
-one. The same dispatch's `jaws-cli` job fails on that tag if the account's private
-repository still holds it, since its tags are immutable; the public image is published
-all the same. Tags cut before the generic image are never published.
+one. Tags cut before the generic image are never published.
 
 ### Bot projects
 
@@ -188,8 +192,9 @@ public subnets and no NAT, the records bucket and the bot instance, all from
 the library at the same pin. The `bot` commands build, push and roll out
 images.
 
-The bot's stack is planned on every pull request here (the `Bot plan` job)
-and applied by hand (the `Bot apply` workflow). An apply can replace the
+A hub plans the bot's stack on each of its pull requests (its `Bot plan` job)
+and applies it by hand (its `Bot apply` workflow,
+[docs/platform-workflows.md](docs/platform-workflows.md)). An apply can replace the
 instance and end the game in progress, so it is never automatic. The bot
 repository's own release workflow calls `container-release.yml`, which runs
 `bot reconcile` with the bot's release role. The full guide, with every
@@ -233,8 +238,9 @@ workspace project. Two stacks (`stacks/databricks-account`, then
 instance, a workspace on the owner's Databricks-on-AWS account, its own Unity
 Catalog catalog and bucket, and central compute policies. Preflight checks run
 before, between and after the stacks, and every run appends event records to
-S3. The pull request plans both stacks (the `Databricks plan` job) and the
-**Databricks apply** workflow applies or destroys them by hand. One-time
+S3. A hub's pull request plans both stacks (its `Databricks plan` job), and its
+**Databricks apply** workflow applies or destroys them by hand
+([docs/platform-workflows.md](docs/platform-workflows.md)). One-time
 setup, the checks and the runbook, costs and known gaps:
 [docs/databricks.md](docs/databricks.md).
 
@@ -257,16 +263,18 @@ on what the plan found:
 
 The resource table lists at most 40 resources (the rest are in the full
 output) and the whole comment is kept under 60000 bytes (the release's
-`PLAN_COMMENT_MAX_BYTES`), truncating the plan text from the head. This repository's own
-`Terraform plan` job renders its comment with `report plan-comment`, so the
+`PLAN_COMMENT_MAX_BYTES`), truncating the plan text from the head. A hub's
+`Terraform plan` job renders its comment with the same code (`jaws platform plan`), so the
 foundation plan and the site plans look the same.
 
 **Who posts the comment.** By default the sticky comment is authored by
 `github-actions[bot]`. Pass `app-client-id` (and the `app-private-key`
-secret) to `site-plan.yml` and `site-preview.yml`, or set `JAWS_APP_CLIENT_ID`
-and `JAWS_APP_PRIVATE_KEY` in this repository, and the workflows mint a
+secret) to `site-plan.yml` and `site-preview.yml`, and the workflows mint a
 short-lived installation token for the **Jaws** GitHub
-App and post as it, with the app's name and avatar. The app needs only
+App and post as it, with the app's name and avatar. The caller sets both,
+usually from its own `JAWS_APP_CLIENT_ID` variable and `JAWS_APP_PRIVATE_KEY`
+secret, and passes the key by name: a reusable workflow reads only the secrets
+its caller passes. The app needs only
 *Pull requests: read and write* and has to be installed on every repository
 that posts. If the token cannot be minted the step warns and the comment
 falls back to `github-actions[bot]`. A comment that already exists on a pull
@@ -370,7 +378,7 @@ module "site_bucket" {
 
 Versions are pinned exactly, not with `~>`, because Terraform records provider versions in `.terraform.lock.hcl` but not module versions; an exact pin is the only way two applies of the same commit resolve the same code. Every pin of a family (in `foundation/`, the stacks under `stacks/`, `owner-access/`, `data-access/`, `monitoring/`, `billing-export/` and `release-infra/`) is always bumped together, and so is that family's entry in `src/jaws/product.yaml`.
 
-**Upgrading.** When a family publishes a release, Dependabot's Terraform ecosystem opens a `chore(deps)` PR bumping its pins. The CI plan comment on that PR shows exactly what the new version changes in AWS. Read the family's changelog entry (`CHANGELOG.md` in `Jaws-Platform/terraform-aws-jaws-<family>`), check the plan, merge, and the change applies with the next release of this repo. While a family is on `0.x`, a breaking change bumps the minor version and is marked `!` in its changelog.
+**Upgrading.** When a family publishes a release, Dependabot's Terraform ecosystem opens a `chore(deps)` PR bumping its pins. Read the family's changelog entry (`CHANGELOG.md` in `Jaws-Platform/terraform-aws-jaws-<family>`) and merge. The change reaches a platform when its hub upgrades to the next release of this repo: the hub's plans show what the new version changes in AWS, and its release applies it ([docs/platform-workflows.md](docs/platform-workflows.md)). While a family is on `0.x`, a breaking change bumps the minor version and is marked `!` in its changelog.
 
 ## Layout
 
@@ -410,11 +418,10 @@ files](#the-tool-configuration-config)).
 | `outputs.tf` | Values the project repos and this repo's CI consume |
 | `registry/` | Derives the onboarded datasets from `datasets/` (each platform name, bucket and URL), tested against the CLI's derivation |
 | `scripts/apply-repo-settings.sh` | GitHub repository settings and the `main` ruleset |
-| `scripts/projects.sh` | The projects of the given types in `config/projects.yaml`, as JSON: the CI plan matrices and the apply workflows' check of a project's name |
 | `owner-access/` (root) | The owner's admin access through IAM Identity Center: a separate stack, applied only by the owner, never by CI ([docs/owner-access.md](docs/owner-access.md)) |
 | `datasets/` (root) | Onboarded datasets, one `<owner>/<name>.yaml` each ([datasets/README.md](datasets/README.md)) |
-| `data-access/` (root) | The reconcile: binds and grants each agreed dataset handshake, applied by the **Data access** workflow ([guide](docs/databricks.md#datasets-and-access)) |
-| `monitoring/` (root) | The monitoring stack: the billing normalizer, the monitoring node and its watchdog, in a VPC of its own; planned on pull requests and applied by the release after the foundation ([docs/monitoring.md](docs/monitoring.md)) |
+| `data-access/` (root) | The reconcile: binds and grants each agreed dataset handshake, planned on a hub's pull requests and applied by its sweep ([docs/platform-workflows.md](docs/platform-workflows.md); [guide](docs/databricks.md#datasets-and-access)) |
+| `monitoring/` (root) | The monitoring stack: the billing normalizer, the monitoring node and its watchdog, in a VPC of its own; planned on a hub's pull requests and applied by its release after the foundation ([docs/platform-workflows.md](docs/platform-workflows.md); [docs/monitoring.md](docs/monitoring.md)) |
 | `billing-export/` (root) | The organization's FOCUS billing export, in the management account: applied only by the owner, never by CI ([docs/billing-export.md](docs/billing-export.md)) |
 | `release-infra/` (root) | Jaws's release infrastructure: the ECR Public repository `jaws` and the role that publishes the image to it, applied only by the owner, never by CI ([release-infra/README.md](release-infra/README.md)) |
 
@@ -529,10 +536,10 @@ define the roles and buckets; none of them lists a project.
 1. Add its entry under its GitHub owner, with its description, type,
    repository, `repository_id` and guardrails. A new owner gets its group and
    `owner_id` as well.
-2. Open a pull request. No workflow changes: the `Bot plan` and
-   `Databricks plan` jobs take their projects from the file
-   (`scripts/projects.sh`), and **Bot apply** and **Databricks apply** take
-   the project's name as text and check it against the file.
+2. Open a pull request. No workflow changes: a hub's `Bot plan` and
+   `Databricks plan` jobs take their projects from the file, and its
+   **Bot apply** and **Databricks apply** take the project's name as text and
+   check it against the file ([docs/platform-workflows.md](docs/platform-workflows.md)).
 3. Release. The foundation apply creates the project's roles, and a site's
    bucket.
 
@@ -603,12 +610,16 @@ bucket, readable by the plan role and writable by the apply role:
 | `jaws-<key>-ci-release` | the bot repository's `v*` tags | `container/release` (which also lets `bot start` start the instance) |
 | `jaws-<key>-ci-task` | the bot repository's `pull_request` and `main` (never forks) | `task/launch`: launch from the project's task template, run commands on and terminate its `Purpose=ci-task` instances; with `monitoring.cost`, `task/records`: put the task-run records under `raw/provider=jaws/source=task-runs/project=<key>/` in the billing bucket, nothing else there |
 
-The bot's infrastructure is planned and applied here; the bot repository
+The bot's infrastructure is planned and applied in a hub ([docs/platform-workflows.md](docs/platform-workflows.md)); the bot repository
 holds only the project file and a release workflow, and its release role can
 ship images and roll them out, nothing else. It cannot read the Lichess
 token. `terraform output bots` lists the role ARNs.
 
 ## CI roles for this repository
+
+`jaws` no longer assumes these roles: a hub's workflows do
+([docs/platform-workflows.md](docs/platform-workflows.md)). Their trust on
+`Jaws-Platform/jaws` goes at cleanup.
 
 | Role | Trusted for | Permissions |
 | --- | --- | --- |
@@ -627,7 +638,7 @@ The policies come from the library's `ci-policies` catalog, whose README holds t
 - Route 53 access is limited to the `jwall.engineering` zone. It cannot create or delete zones.
 - Neither role carries `ReadOnlyAccess`, which would grant `s3:GetObject` on every bucket, every project's state included. `foundation/read` grants the reads refresh and drift detection need for this stack.
 
-Every role this repository's workflows assume trusts the repositories in `platform.repositories` (`config/platform.yaml`), today `Jaws-Platform/jaws` alone, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
+The platform's roles trust the repositories in `platform.repositories` (`config/platform.yaml`), today the hub's and, until cleanup, `Jaws-Platform/jaws`, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
 
 ## Bootstrap (one time, run locally by the owner with admin credentials)
 
@@ -677,28 +688,21 @@ state in a local file and then migrates it into the bucket.
 - `Commit messages`: commitlint over every commit in `base..head`
 - `PR title`: Conventional Commit check on the title
 - `Terraform fmt, validate, tflint` (`foundation/`) and `Site stack validate, tflint` (`stacks/site/`)
-- `Terraform plan`: assumes the plan role through OIDC and posts the foundation plan as the branded sticky PR comment (rendered by `jaws report plan-comment`), updated on every push
 - `Python lint, types, tests`: ruff, mypy and pytest for the infra CLI
 - `Image build and smoke test`: builds both images, checks that the generic one holds no configuration and says where it looks for one, validates a fixture site offline inside it with the neutral fixture configuration mounted at `JAWS_CONFIG`, checks that `jaws-cli` holds the configuration and the datasets, checks the Terraform version, initializes and validates every stack inside it offline, checks the mirror holds one version of each provider and that no backend or stack test ships, and enforces the compressed-size budget (300 MiB)
 - `Bot stack validate, tflint` (`stacks/bot/`), `Databricks account stack validate, tflint` (`stacks/databricks-account/`) and `Databricks workspace stack validate, tflint` (`stacks/databricks-workspace/`)
 - `Stack plans against mock providers`: `scripts/test-stack-plans.sh` plans `stacks/bot` and both Databricks stacks with tfvars the CLI renders for the cases in `tests/stack_plans/<stack>/`; no AWS or Databricks
-- `Bot plan (<project>)`: for each bot and research project in `config/projects.yaml` (the `Bot projects` job lists them with `scripts/projects.sh bot research`), assumes the project's plan role and posts its plan as a sticky comment. Until the release that creates the project's roles, it skips with a notice instead of failing.
-- `Databricks plan (<project>)`: for each Databricks project in `config/projects.yaml` (`scripts/projects.sh databricks`), while `databricks.enabled` in `config/databricks.yaml` is true, plans both stacks with the project's plan role and posts one sticky comment (the workspace plan is deferred until the workspace exists, and marked stale if the account plan replaces it).
-- `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers) and `Monitoring plan`: with `config/monitoring.yaml`'s `monitoring` section, plans the monitoring stack with `jaws-monitoring-ci-plan` and posts its sticky comment; until the release that creates that role, it skips with a notice ([guide](docs/monitoring.md#how-it-is-applied)).
+- `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers)
 
 Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release.
 
-**Releases, applies and the image** (`.github/workflows/release-please.yml`, on push to `main`):
+**Releases and the public image** (`.github/workflows/release-please.yml`, on push to `main`):
 
-Merges to `main` accumulate in a Release Please PR. Merging that PR creates a tag; the `apply` job checks out the tag, assumes the apply role in the `prod` GitHub environment and runs `terraform apply`, then, with the `monitoring` section, applies `monitoring/` with `jaws-monitoring-ci-apply`; then the `image` job, also in `prod`, builds the `jaws-cli` target (for a tag cut before it, the tag's only image) and pushes it to the account's repository as `<repository>:<tag>` (`ecr.repository` in `config/tool.yaml`, `jaws-cli`). The public image job, which needs only Release Please (not the apply), builds the `generic` target and pushes it to ECR Public in the `publish` environment ([Jaws's public image](#jawss-public-image)); it skips with a notice until the owner has set its variables. Nothing is applied to AWS without that human merge. The release bumps the package version in `src/jaws/__init__.py` and the image tag the composite action runs (`.github/actions/jaws/action.yml`); the reusable workflows carry no version, since they use the action from their own commit. `workflow_dispatch` with a `tag` re-publishes both images of an existing release, `jaws-cli` and the public one ([Jaws's public image](#jawss-public-image) says what a re-publish fills in).
+Merges to `main` accumulate in a Release Please PR. Merging that PR creates a tag and publishes the public image: the public image job builds the `generic` target and pushes it to ECR Public in the `publish` environment ([Jaws's public image](#jawss-public-image)); it skips with a notice until the owner has set its variables. `jaws` applies nothing to a platform: a hub's release does ([docs/platform-workflows.md](docs/platform-workflows.md)). The release bumps the package version in `src/jaws/__init__.py` and the image tag the composite action runs (`.github/actions/jaws/action.yml`); the reusable workflows carry no version, since they use the action from their own commit. `workflow_dispatch` with a `tag` re-publishes the public image of an existing release ([Jaws's public image](#jawss-public-image) says what a re-publish fills in).
 
-No role ARN is a secret. This repository needs one as a variable, `JAWS_PUBLISH_ROLE_ARN`, the publishing role in `release-infra/`, so that no account ID appears outside that folder (spec 6.8). The foundation's plan and apply jobs build their role (`<name_root>-infra-ci-plan` / `-ci-apply`) from the account and name root `jaws config env` reads from the tool configuration (the primary account in `config/aws.yaml`, `context.name_root` in `config/tool.yaml`), and keep their state through `backend/prod.hcl`. Bot role ARNs need no variable either: the workflows build them the same way, with the bot's name.
+No role ARN is a secret. This repository needs one as a variable, `JAWS_PUBLISH_ROLE_ARN`, the publishing role in `release-infra/`, so that no account ID appears outside that folder (spec 6.8). It is the one role `jaws`'s own workflows assume, and their only access to AWS.
 
-**Bot projects** (`.github/workflows/bot-apply.yml`, by hand): `workflow_dispatch` with the project's name, which must be a bot or research project in `config/projects.yaml`, applies or destroys its stack in the `prod` environment with its apply role. `.github/workflows/container-release.yml` is the reusable workflow a bot repository calls on each release ([guide](docs/lichess-bot.md#the-caller-workflow)).
-
-**Databricks projects** (`.github/workflows/databricks-apply.yml`, by hand): `workflow_dispatch` with the project name, which must be a Databricks project in `config/projects.yaml`, applies both stacks in the `prod` environment with the project's apply role (`action: apply`, the default); `action: destroy` empties the catalog bucket and destroys them; `action: doctor` runs the read-only checks and changes nothing. Re-running after a partial apply is safe ([guide](docs/databricks.md#what-apply-does)).
-
-**Dataset access** (`.github/workflows/data-access.yml`): plans on every pull request, against the base branch's `datasets/` so that dropping a dataset a handshake still names fails, and sweeps every 15 minutes in the `prod` environment with `jaws-data-access-ci-apply`: each sweep plans and applies exactly what its plan found, so a failed apply is retried and drift undone by the next one; `workflow_dispatch` runs a sweep now. Its role ARNs are built from the tool configuration like the bots' ([guide](docs/databricks.md#datasets-and-access)).
+**A hub's workflows** plan its platform on its pull requests and apply it: its release applies the foundation and monitoring, its **Bot apply** and **Databricks apply** apply its projects by hand, and its sweep applies dataset access, all through the `platform-*.yml` workflows ([docs/platform-workflows.md](docs/platform-workflows.md)). `.github/workflows/container-release.yml` is the reusable workflow a bot repository calls on each release ([guide](docs/lichess-bot.md#the-caller-workflow)).
 
 ## Local development
 

@@ -42,15 +42,6 @@ def repo_config() -> dict[str, Any]:
     return load_document(CONFIG_DIR)
 
 
-def fixture_root(tmp_path: Path) -> Path:
-    """A throwaway repository root: scripts/ and the neutral fixture as config/, for a
-    workflow step that calls scripts/projects.sh without --config."""
-    root = tmp_path / "repo"
-    shutil.copytree(REPO_ROOT / "scripts", root / "scripts")
-    shutil.copytree(CONFIG_DIR, root / "config")
-    return root
-
-
 def project_entry(config: dict[str, Any], key: str) -> dict[str, Any]:
     """A raw config's entry for project `key`, whichever owner it is under."""
     for group in config["projects"].values():

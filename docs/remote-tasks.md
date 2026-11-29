@@ -53,7 +53,7 @@ components:
 Every field has the default shown. Burstable `t*` types are refused, because
 they throttle under sustained load, which is noise in a benchmark. Types with
 more than one thread per core are refused at launch (exit 2): a timed game
-needs a whole core. Then, in this repository:
+needs a whole core. Then, in the hub:
 
 - add the project's `instance_types` and `task_profiles` to its entry in
   `config/projects.yaml`, onboarding it there first if it is new (its
@@ -61,9 +61,10 @@ needs a whole core. Then, in this repository:
   [research projects](research-projects.md#onboarding-a-research-project));
   the project file is cross-checked against the entry at load, and a test
   checks the foundation's lists come from it;
-- release, which applies the foundation and creates the
+- release: the hub's release applies the foundation and creates the
   `<org>-<project>-ci-task` launch role;
-- run **Bot apply** for the project. It creates the launch template, its
+- run the hub's **Bot apply** for the project
+  ([platform-workflows.md](platform-workflows.md)). It creates the launch template, its
   instance role, the security group, the log group and the results bucket,
   plus a public subnet in each zone of `bot.availability_zones`.
 
@@ -262,21 +263,21 @@ jobs:
 
 **Turning a profile on.**
 
-1. In this repository, add its types to `instance_types` and its name to
+1. In the hub, add its types to `instance_types` and its name to
    `task_profiles` in the project's entry in `config/projects.yaml`, then
-   release. The foundation apply lets the launch role use the new profile.
+   release. The hub's foundation apply lets the launch role use the new profile.
    (`foundation/bots.tf` reads both lists from `config/projects.yaml`; the
    project file is checked against them at load.)
 2. In the consumer, merge the profile into the project file on its default
    branch. Leave the workflows as they are for now.
-3. Run **Bot apply** for the project. It reads the project file from the
+3. Run the hub's **Bot apply** for the project. It reads the project file from the
    default branch, so it creates nothing for a profile that isn't merged yet.
 4. In the consumer, name the profile in the workflows (`profile: <name>`).
 
 Those two lists are not derived from the project file, on purpose. The launch
 role is assumed by the consumer's pull requests, so the lists bound what that
 repository's code can start and which instance roles it can use. They stay a
-reviewed change here, and the consumer's own file cannot widen them.
+reviewed change in the hub, and the consumer's own file cannot widen them.
 
 ### Workflow profiles
 
@@ -429,7 +430,7 @@ worst-case cost: $11.17 (g6e.xlarge on-demand $1.861/h x 6 h); ceiling $50.00
 - **The allow-list is the hard limit on hourly cost.** The ceiling is a CLI
   check, and the launch role can be used to call AWS directly, so review a new
   instance type's price when adding it. Raising a ceiling or adding a type is
-  a config change here, a release, then a pin bump in the consumer.
+  a config change in the hub, its release, then a pin bump in the consumer.
 
 At $50 and six hours the threshold is $8.33 an hour. See
 [research projects](research-projects.md#cost-controls) for the `g6e` prices.
@@ -732,7 +733,7 @@ the launch metadata.
   end of `/var/log/task-runner-setup.log`. A rustup or dnf download failed;
   re-run.
 - **Rotating the toolchain.** Set `tasks.rust_toolchain` in `config/bots.yaml` to
-  the new version, release, then run **Bot apply**. The launch template's new
+  the new version, release the hub, then run its **Bot apply**. The launch template's new
   default version installs it on the next task.
 - **Destroying the project.** `destroy` refuses while task instances run. It
   keeps the task results bucket and any dataset buckets out of Terraform's
