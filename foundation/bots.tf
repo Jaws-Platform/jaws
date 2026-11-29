@@ -14,7 +14,7 @@
 #   jaws-<key>-ci-task     trusted for the bot repo's pull_request   task/launch, for every task profile
 #                                       and main only (never forks)      (+ task/records with the billing bucket)
 #
-# The bot's infrastructure is planned and applied from this repository (the
+# The bot's infrastructure is planned and applied from the platform's hub (the
 # consumer keeps no Terraform and no infra workflow): a bot stack apply can
 # replace the instance, so it is a deliberate act here, not a consumer push.
 # The consumer's own release workflow only ships images and rolls them out,
@@ -48,7 +48,7 @@ locals {
   # file. The launch role is assumed by the consumer's pull requests, so
   # these lists bound what that repository's code can start and which roles
   # it can use, and the consumer's own file must not be able to widen them.
-  # A change to them is a reviewed change to config/projects.yaml in this repository.
+  # A change to them is a reviewed change to config/projects.yaml in the platform's hub.
   #
   # Bots with a task-runner component, and the instance types their task
   # launch role may start.
@@ -62,7 +62,7 @@ locals {
   # bot_ci_task makes launch roles for. Spot tasks need the account's EC2 Spot
   # service-linked role, which the foundation owns, and which EC2 would create
   # only for a caller allowed to, and a task launch role is not. A project file
-  # picks spot or on demand per profile, out of this repository's sight, so any
+  # picks spot or on demand per profile, out of the hub's sight, so any
   # task runner counts.
   hosts_task_runners = length(local.bot_task_types) > 0
 

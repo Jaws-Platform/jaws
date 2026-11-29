@@ -31,7 +31,7 @@ terraform fmt -recursive
 (cd stacks/databricks-workspace && terraform init -backend=false && terraform validate)
 (cd monitoring && terraform init -backend=false && terraform validate && terraform test)
 (cd release-infra && terraform init -backend=false && terraform validate && terraform test)
-tflint --init && tflint --recursive
+tflint --init && TF_VAR_config_path="$PWD/tests/fixtures/platform" TF_VAR_datasets_path="$PWD/tests/fixtures/datasets" tflint --recursive   # the foundation needs a configuration; CI uses the same fixture
 npm ci && npm test && npm run test:commitlint
 uv sync && uv run ruff format --check && uv run ruff check && uv run mypy && uv run pytest
 scripts/test-stack-plans.sh   # plans stacks/bot and the databricks stacks against mock providers; touches no AWS

@@ -110,6 +110,9 @@ jobs:
       - name: tflint
         env:
           GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
+          # The foundation refuses to run without a configuration (config_path), so lint it against the neutral fixture.
+          TF_VAR_config_path: ${{ github.workspace }}/tests/fixtures/platform
+          TF_VAR_datasets_path: ${{ github.workspace }}/tests/fixtures/datasets
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --recursive
@@ -227,6 +230,7 @@ jobs:
       - name: tflint
         env:
           GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
+          TF_VAR_config_path: ${{ github.workspace }}/tests/fixtures/platform # the stack refuses to run without a configuration
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"

@@ -949,7 +949,7 @@ class MonitoringSection(_Section):
 class ProjectGuardrails(_Section):
     """What one project's task launch role and buckets are approved for.
 
-    Reviewed in this repository; the project's own file cannot widen any of it.
+    Reviewed in the platform's hub; the project's own file cannot widen any of it.
     """
 
     instance_types: tuple[str, ...] = ()
