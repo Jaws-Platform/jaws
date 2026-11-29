@@ -1,7 +1,7 @@
 # Monitoring and costs
 
 The monitoring and cost platform is one node, serving Grafana at
-[grafana.example.com](https://grafana.example.com), that shows
+its `domain` (such as `https://grafana.<your-domain>`), that shows
 every provider's spend next to its own health and posts to Slack; the billing
 bucket every bill lands in; and the pipeline that fills it. It costs about
 $24 to $27 a month on its schedule ([Cost](#cost)). The design is
@@ -96,7 +96,7 @@ roles are scoped to.
 | `cost.protect_raw` | `false` | Deny every delete under `raw/`. Becomes `true` once the first deliveries are checked ([first-time setup](#first-time-setup)) |
 | `cost.aws` | `true` | The organization's AWS bill, which the owner's billing export delivers |
 | `cost.databricks` | `true` | Databricks billing, from the foundation's job on the shared workspace (once Databricks is enabled and its shared host recorded) |
-| `cost.budgets.total` | `100` | The monthly budget, in USD. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; Jaws sets none |
+| `cost.budgets.total` | `100` | The monthly budget, in USD. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; the example sets none |
 | `cost.anomaly_floor_usd` | `2` | A day must also be this many USD above its 14-day median to count as an anomaly |
 | `slack.channels` | `platform: /jaws/monitoring/slack/platform`, `costs: /jaws/monitoring/slack/costs` | Each channel, and the SSM parameter holding its webhook URL ([secrets](#secrets)) |
 | `slack.routes` | `{ host: platform, pipeline: platform, cost: costs }` | The channel each area's alerts go to. `host` is required, and takes every area without a route |
@@ -235,7 +235,7 @@ names every missing secret while any is missing.
 
 ## Reaching Grafana
 
-- **At <https://grafana.example.com>**, from 08:00 to midnight Mountain
+- **At its `domain`** (such as `https://grafana.<your-domain>`), from 08:00 to midnight Mountain
   time. Sign in as the admin user (`grafana-admin-user`). Anonymous access
   and sign-up are off, and brute-force protection is on. Other users are added
   in Grafana's administration pages; they live in the data volume's Postgres,
