@@ -48,7 +48,7 @@ with bot projects.
 
 ## Central guardrails
 
-What a project may ask for is decided in this repository, in the tool
+What a project may ask for is decided in the platform's hub, in the tool
 configuration (`config/`), never in the project's own file: the limits for
 every project in `config/bots.yaml`, and each project's allow-lists in its
 entry in `config/projects.yaml`:
@@ -144,8 +144,8 @@ Then, in the hub, one pull request:
 
 Then, in the consumer and by the owner:
 
-5. Run **Bot apply** for the project. It creates the buckets, launch
-   templates, roles, network and log group.
+5. The hub runs its **Bot apply** for the project. It creates the buckets,
+   launch templates, roles, network and log group.
 6. Add the consumer's workflows, pinned to the release from step 4 or later.
    `remote-task.yml` reads `config/` from the pinned version, so an older pin
    has no entry for the project and refuses its file.

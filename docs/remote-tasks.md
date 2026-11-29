@@ -159,8 +159,8 @@ secrets. The workflow builds the role ARN from the platform's identity and
   [Scratch on the instance store](#scratch-on-the-instance-store).
 - **Toolchain.** `HOME=/root`, and `PATH` includes `/root/.cargo/bin`, so
   `cargo` and `rustc` are the pinned toolchain (`tasks.rust_toolchain` in
-  this repository's `config/bots.yaml`), unless the profile sets `rust: false`:
-  then neither is installed. `git`, `gcc`, `gcc-c++`, `make`, `tar`,
+  the platform's `config/bots.yaml`, in its hub), unless the profile sets
+  `rust: false`: then neither is installed. `git`, `gcc`, `gcc-c++`, `make`, `tar`,
   `curl` and the AWS CLI are installed. The script installs anything else
   itself.
 - **Task variables.** `TASK_RUN_ID` (the run and attempt), `TASK_ID` and

@@ -360,8 +360,8 @@ read-only, by any number of Databricks workspace projects. Three parties each
 own one piece, and nothing in the tool configuration (`config/`) names a
 consumer:
 
-1. **Onboarding, by the platform.** One file in this repository,
-   `datasets/<owner>/<name>.yaml` ([datasets/README.md](../datasets/README.md)),
+1. **Onboarding, by the platform.** One file in the platform's hub,
+   `datasets/<owner>/<name>.yaml` (see the platform's runbook, in its hub),
    registers the dataset once. The foundation creates its read-only IAM role,
    storage credential and external location, all named
    `<name_root>-ds-<owner>-<name>`, through the shared host, and binds them
@@ -884,7 +884,7 @@ metastore auto-assignment for the account and re-run `apply`, or have the owner
 import the existing assignment into the account stack's state:
 
 1. In the owner's shell, with admin AWS credentials (the `jwall-admin`
-   profile, [owner access](owner-access.md)), export
+   profile, see the platform's runbook, in its hub), export
    `DATABRICKS_ACCOUNT_ID` and `DATABRICKS_CLIENT_ID` (from
    `config/databricks.yaml`) and
    `DATABRICKS_CLIENT_SECRET` (from `/jaws/databricks/client-secret`).

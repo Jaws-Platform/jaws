@@ -98,8 +98,8 @@ department or a cost pool.
 - **Where they are set:** `context.tags` in `config/tool.yaml`. There are none
   by default.
 - **What carries them:** every stack the CLI renders, every task instance, and
-  the foundation's and monitoring's resources. The owner's `owner-access/` and
-  `billing-export/` do not.
+  the foundation's and monitoring's resources. A hub's owner roots, such as its
+  owner's access and billing export, do not.
 - **Who may state them:** only the platform. A project file that states one is
   refused, with a message naming the key. The bot and research stop commands
   still load such a file, so an instance stays stoppable, and the platform's
