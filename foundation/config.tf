@@ -1,20 +1,25 @@
 # The tool configuration, the account it builds in, and every onboarded project.
 #
-# config/ at the repository root holds the tool configuration as several YAML
-# files, read as one document: each file holds some of its top-level sections
-# (config/README.md). This root builds in the account registry's primary account
+# A platform's image holds the tool configuration at /etc/jaws/config as several
+# YAML files, read as one document: each file holds some of its top-level sections.
+# This root builds in the account registry's primary account
 # (config/aws.yaml), read here as `local.account`; the registry's other accounts
 # are owner-access's, never this root's. Every project it gives roles, buckets
 # and state prefixes to is an entry of config/projects.yaml (`local.registry`).
 
 variable "config_path" {
-  description = "The tool configuration: a directory of .yaml files, or one .yaml file holding every section. Null reads /etc/jaws/config when the hub's image has it, else config/ at the repository root; a caller passes JAWS_CONFIG (TF_VAR_config_path), the tests a fixture file."
+  description = "The tool configuration: a directory of .yaml files, or one .yaml file holding every section. Null reads /etc/jaws/config when a platform's image has it, and otherwise stops the plan; a caller passes JAWS_CONFIG (TF_VAR_config_path), the tests a fixture."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.config_path != null || local.in_image
+    error_message = "No configuration: run in a platform's image, which holds /etc/jaws/config, or pass config_path (a caller's JAWS_CONFIG, as TF_VAR_config_path)."
+  }
 }
 
 variable "datasets_path" {
-  description = "The onboarded datasets: the directory holding <owner>/<name>.yaml. Null reads the datasets/ beside the configuration (/etc/jaws/datasets in the hub's image, datasets/ at the repository root); a caller passes $JAWS_INFRA_ROOT/datasets (TF_VAR_datasets_path)."
+  description = "The onboarded datasets: the directory holding <owner>/<name>.yaml. Null reads the datasets/ beside the configuration (/etc/jaws/datasets in a platform's image); a caller passes $JAWS_INFRA_ROOT/datasets (TF_VAR_datasets_path)."
   type        = string
   default     = null
 }
@@ -23,8 +28,9 @@ locals {
   # Where the hub's image keeps the configuration, as the CLI looks (jaws.settings.IMAGE_CONFIG_PATH).
   image_config_path = "/etc/jaws/config"
   in_image          = length(fileset(local.image_config_path, "*.yaml")) > 0
-  config_path       = var.config_path != null ? var.config_path : local.in_image ? local.image_config_path : "${path.module}/../config"
-  config_files = endswith(local.config_path, ".yaml") ? [local.config_path] : [
+  config_path       = var.config_path != null ? var.config_path : local.image_config_path
+  # An empty document unless a configuration is given or the image holds one (the validation stops the plan).
+  config_files = !(var.config_path != null || local.in_image) ? [] : endswith(local.config_path, ".yaml") ? [local.config_path] : [
     for name in sort(fileset(local.config_path, "*.yaml")) : "${local.config_path}/${name}"
   ]
   config_documents = [for config_file in local.config_files : yamldecode(file(config_file))]

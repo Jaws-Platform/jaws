@@ -31,8 +31,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: The platform configuration the suite's baseline starts from: a neutral copy of
 #: config/'s shape, so no test depends on the owner's own values.
 CONFIG_DIR = REPO_ROOT / "tests" / "fixtures" / "platform"
-#: The owner's own configuration. Only tests/platform/ reads it.
-PLATFORM_CONFIG_DIR = REPO_ROOT / "config"
 #: The GitHub owner the suite onboards its sample projects under.
 TEST_OWNER = "Test-Fixtures"
 

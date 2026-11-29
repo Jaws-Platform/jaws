@@ -1,6 +1,6 @@
 # The monitoring stack plans the product's neutral platform configuration
 # (../tests/fixtures/platform) as written, against mock providers: nothing is called.
-# One run, the default path, plans the repository's own config/ (see it below). A run block cannot address resources inside
+# One run, with no configuration, stops the plan (see it below). A run block cannot address resources inside
 # a child module, so these assert what the stack hands the monitoring module
 # (local.*), the module's outputs, and the tags; the module's own tests
 # (terraform-aws-jaws-monitoring) cover what it builds from them.
@@ -253,23 +253,14 @@ run "refuses_another_accounts_credentials" {
   expect_failures = [data.aws_caller_identity.current]
 }
 
-run "reads_its_configuration_from_the_repository_outside_the_image" {
+run "stops_without_a_configuration" {
   command = plan
 
   variables {
     config_path = null
   }
 
-  # The second run that depends on the owner's configuration (the foundation's default-path run
-  # is the first): the default path is the repository's own config/, so the plan fails on the
-  # mocked neutral credentials (the asserts below are still evaluated). Plan 07 replaces it
-  # when config/ leaves the repository.
-  expect_failures = [data.aws_caller_identity.current]
-
-  assert {
-    condition     = !local.in_image && local.config_path == "./../config"
-    error_message = "without /etc/jaws/config the stack reads config/ at the repository root, as the CLI reads ./config"
-  }
+  expect_failures = [var.config_path]
 }
 
 run "stamps_the_platform_s_own_tags" {

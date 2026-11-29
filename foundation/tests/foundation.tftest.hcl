@@ -80,10 +80,10 @@ override_module {
 }
 
 # The fixtures are single files under tests/fixtures/, which has no datasets/:
-# every run reads the repository's registry unless it says otherwise.
+# every run reads the product's datasets fixture unless it says otherwise.
 variables {
   config_path   = "../tests/fixtures/platform"
-  datasets_path = "../datasets"
+  datasets_path = "../tests/fixtures/datasets"
 }
 
 run "stamps_the_platform_s_own_tags" {
@@ -920,25 +920,14 @@ run "no_task_records_without_the_billing_bucket" {
   }
 }
 
-run "reads_its_configuration_and_datasets_from_the_repository_outside_the_image" {
+run "stops_without_a_configuration" {
   command = plan
 
   variables {
-    config_path   = null
-    datasets_path = null
+    config_path = null
   }
 
-  # The one run that depends on the owner's configuration: the default path is the repository's
-  # own config/, so the plan fails on the mocked neutral credentials and the owner's recorded
-  # host (the asserts below are still evaluated). Plan 07 replaces it when config/ leaves the
-  # repository.
-  expect_failures = [data.aws_caller_identity.current, check.shared_host_url]
-
-  # path.module is "." under terraform test, and dirname() cleans "./.." to "..".
-  assert {
-    condition     = !local.in_image && local.config_path == "./../config" && local.datasets_path == "../datasets"
-    error_message = "without /etc/jaws/config the stack reads config/ and the datasets/ beside it, at the repository root, as the CLI reads ./config"
-  }
+  expect_failures = [var.config_path]
 }
 
 run "the_datasets_are_beside_a_configuration_given_elsewhere" {
