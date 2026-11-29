@@ -1,14 +1,11 @@
 # jaws (Jaws): the CLI, a pinned Terraform, and every stack (site, bot,
 # databricks-account, databricks-workspace and the platform's foundation,
 # monitoring and data-access) with their modules and providers vendored. Only
-# the S3 backend touches the network at run time. Two targets:
-#   generic  - Jaws's image, with no configuration inside (the default target).
-#   jaws-cli - generic plus this repository's config/ and datasets/.
+# the S3 backend touches the network at run time. One image, `generic`, with no
+# configuration inside: a platform's image is built FROM it and adds its own.
 #
-# Build the generic image:
+# Build it:
 #   docker build --build-arg TERRAFORM_VERSION=<terraform.version from src/jaws/product.yaml> .
-# Build the jaws-cli image:
-#   docker build --target jaws-cli --build-arg TERRAFORM_VERSION=<same> .
 # The CLI refuses to run if the Terraform inside differs from src/jaws/product.yaml.
 
 ARG PYTHON_VERSION=3.13
@@ -108,14 +105,6 @@ ENV PATH="/opt/jaws/venv/bin:${PATH}" \
 WORKDIR /work
 ENTRYPOINT ["jaws"]
 CMD ["--help"]
-
-# --- stage 4: the jaws-cli image: generic plus this repository's configuration ------
-# What today's callers run (the composite action pulls jaws-cli:<tag>). It has the
-# shape of every platform's image: generic plus the platform's configuration. It goes
-# with config/ at cleanup (spec 6.10, step 7).
-FROM generic AS jaws-cli
-COPY config /etc/jaws/config
-COPY datasets /etc/jaws/datasets
 
 # The last stage is the default target: a plain `docker build .` builds the generic image.
 FROM generic

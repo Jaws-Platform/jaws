@@ -1,13 +1,12 @@
-"""One Dockerfile builds two images.
+"""One Dockerfile builds one image.
 
-`generic` is Jaws's image, with no configuration inside (spec 6.3). `jaws-cli` adds
-`config/` and `datasets/` where the CLI and the platform stacks look. CI builds both; the
-release publishes only `generic`, as the public image (tests/test_public_image.py).
+`generic` is Jaws's image, with no configuration inside (spec 6.3). A platform's image adds
+its own. CI builds it; the release publishes it as the public image
+(tests/test_public_image.py).
 """
 
 from __future__ import annotations
 
-from jaws.settings import IMAGE_CONFIG_PATH
 from jaws.stack import IMAGE_PLUGIN_DIR, IMAGE_STACKS_ROOT
 from tests.conftest import REPO_ROOT
 
@@ -54,14 +53,11 @@ def test_the_generic_image_holds_no_configuration() -> None:
     ]
 
 
-def test_jaws_cli_adds_the_configuration_and_the_datasets_beside_it() -> None:
-    """Where the CLI looks (IMAGE_CONFIG_PATH, and jaws.access.infra_root's datasets/)
-    and where the foundation looks (local.datasets_path, beside its config_path)."""
-    assert "FROM generic AS jaws-cli" in [line for line, _ in _stages()]
-    assert _stage("jaws-cli") == [
-        f"COPY config {IMAGE_CONFIG_PATH}",
-        f"COPY datasets {IMAGE_CONFIG_PATH.parent / 'datasets'}",
-    ]
+def test_the_image_carries_no_configuration() -> None:
+    text = DOCKERFILE.read_text()
+    assert "AS generic" in text
+    for gone in ("AS jaws-cli", "COPY config", "COPY datasets"):
+        assert gone not in text, gone
 
 
 #: The platform's own stacks, at the repository root; the project stacks are stacks/*.

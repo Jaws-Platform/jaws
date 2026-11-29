@@ -469,16 +469,6 @@ jobs:
           build-args: TERRAFORM_VERSION=${{ steps.config.outputs.terraform_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Build the jaws-cli image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: jaws-cli
-          push: false
-          load: true
-          tags: jaws:ci-cli
-          build-args: TERRAFORM_VERSION=${{ steps.config.outputs.terraform_version }}
-          cache-from: type=gha
       - name: Smoke test (the generic image holds no configuration)
         run: docker run --rm --network none --entrypoint sh jaws:ci -c 'test ! -e /etc/jaws'
       - name: Smoke test (without a configuration, the CLI says where it looks)
@@ -492,10 +482,6 @@ jobs:
             echo "::error::expected exit 2 naming JAWS_CONFIG and /etc/jaws/config, got exit $status"
             exit 1
           }
-      - name: Smoke test (the jaws-cli image holds the configuration and the datasets where the CLI and the stacks look)
-        run: |
-          docker run --rm --network none --entrypoint sh jaws:ci-cli -c \
-            'test -f /etc/jaws/datasets/README.md && ls /etc/jaws/config/*.yaml'
       - name: Smoke test (validate a fixture site offline, inside the image)
         run: |
           # A writable copy: the tool writes its artifacts and debug log into the workspace.
@@ -560,7 +546,7 @@ jobs:
         run: |
           printf '## Image size\n\n' >> "$GITHUB_STEP_SUMMARY"
           failed=0
-          for image in jaws:ci jaws:ci-cli; do
+          for image in jaws:ci; do
             uncompressed=$(docker image inspect "$image" --format '{{.Size}}')
             compressed=$(docker save "$image" | gzip -1 | wc -c)
             u_mb=$((uncompressed / 1024 / 1024)); c_mb=$((compressed / 1024 / 1024))

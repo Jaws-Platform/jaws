@@ -38,14 +38,9 @@ configuration (`config/`), runs
 invalidates CloudFront. Site repositories keep no Terraform. It ships as
 the generic image, built from the `Dockerfile` with no configuration and
 published by each release at `public.ecr.aws/<alias>/jaws` (see [Jaws's public image](#jawss-public-image)).
-Its `jaws-cli` target is the same image with this repository's `config/` and
-`datasets/`, which site repositories run from the account's private ECR
-repository through the reusable workflows this repository publishes. From the
-takeover no release pushes `jaws-cli`. The images already there stay, since the
-repository's lifecycle keeps the newest `ecr.keep_release_images` release images
-and nothing new arrives, so every image a project pins at the takeover stays
-until cleanup; a project takes no newer Jaws release until it switches to its
-hub. The design is in
+The reusable workflows this repository publishes run a platform's image, which is
+built `FROM` that one and adds the platform's configuration; no image of this
+repository's own carries any. The design is in
 [#26](https://github.com/Jaws-Platform/jaws/pull/26).
 
 | Command | Role it expects | What it does |
@@ -89,7 +84,6 @@ uv sync                                  # the CLI and its dev tools
 uv run jaws --help
 uv run ruff check && uv run mypy && uv run pytest
 docker build --build-arg "TERRAFORM_VERSION=$(yq -r .terraform.version src/jaws/product.yaml)" -t jaws:local .   # the generic image
-docker build --target jaws-cli --build-arg "TERRAFORM_VERSION=$(yq -r .terraform.version src/jaws/product.yaml)" -t jaws-cli:local .
 ```
 
 ### Reusable workflows for site repositories
@@ -412,7 +406,7 @@ files](#the-tool-configuration-config)).
 | `docs/monitoring.md`, `docs/billing-export.md` | The monitoring stack: configuration, applies, the owner's setup, Grafana, the schedule, alerts, recovery, new providers and channels, costs; the organization's billing export |
 | `monitoring.tf` | The billing bucket, the Databricks billing job and the monitoring stack's CI roles, with `config/monitoring.yaml`'s `monitoring` section |
 | `stacks/databricks-account/`, `stacks/databricks-workspace/`, `foundation/databricks.tf` | The two stacks of a Databricks project; the metastore, audit log delivery and each Databricks project's roles (type `databricks` in `config/projects.yaml`) |
-| `Dockerfile` | The CLI images: `generic`, the default target (the CLI, a pinned Terraform, every stack with modules and providers vendored: `stacks/*` and the platform's own, without backends; no configuration), and `jaws-cli`: `generic` plus `config/` at `/etc/jaws/config` and `datasets/` at `/etc/jaws/datasets` |
+| `Dockerfile` | The CLI image: `generic`, the one target (the CLI, a pinned Terraform, every stack with modules and providers vendored: `stacks/*` and the platform's own, without backends; no configuration) |
 | `.github/actions/terraform-init` | `terraform init` with a retry for the registry's lag after a library release |
 | `.github/workflows/platform-*.yml` | A hub's workflows: its pull requests, its release, rollback, by-hand applies, the data access sweep and the upgrade PR ([docs/platform-workflows.md](docs/platform-workflows.md)) |
 | `.github/actions/platform-*` | Shared steps of a hub's runs: the role, one build per run, the base and the build, the project file, and the moves of `current` and `live` |
@@ -434,8 +428,8 @@ top-level sections, and a section lives in one file only (the CLI and the
 foundation both refuse a section defined twice). One file holding every section
 is also accepted, as the tests' fixtures do. The CLI reads `./config` by
 default; `--config` and `JAWS_CONFIG` take the directory or one file, and
-a platform's image holds it at `/etc/jaws/config` (`jaws-cli` holds this
-repository's; the generic image holds none).
+a platform's image holds it at `/etc/jaws/config` (the generic image
+holds none).
 
 | File | Sections |
 | --- | --- |
@@ -691,7 +685,7 @@ state in a local file and then migrates it into the bucket.
 - `PR title`: Conventional Commit check on the title
 - `Terraform fmt, validate, tflint` (`foundation/`) and `Site stack validate, tflint` (`stacks/site/`)
 - `Python lint, types, tests`: ruff, mypy and pytest for the infra CLI
-- `Image build and smoke test`: builds both images, checks that the generic one holds no configuration and says where it looks for one, validates a fixture site offline inside it with the neutral fixture configuration mounted at `JAWS_CONFIG`, checks that `jaws-cli` holds the configuration and the datasets, checks the Terraform version, initializes and validates every stack inside it offline, checks the mirror holds one version of each provider and that no backend or stack test ships, and enforces the compressed-size budget (300 MiB)
+- `Image build and smoke test`: builds the generic image, checks that it holds no configuration and says where it looks for one, validates a fixture site offline inside it with the neutral fixture configuration mounted at `JAWS_CONFIG`, checks the Terraform version, initializes and validates every stack inside it offline, checks the mirror holds one version of each provider and that no backend or stack test ships, and enforces the compressed-size budget (300 MiB)
 - `Bot stack validate, tflint` (`stacks/bot/`), `Databricks account stack validate, tflint` (`stacks/databricks-account/`) and `Databricks workspace stack validate, tflint` (`stacks/databricks-workspace/`)
 - `Stack plans against mock providers`: `scripts/test-stack-plans.sh` plans `stacks/bot` and both Databricks stacks with tfvars the CLI renders for the cases in `tests/stack_plans/<stack>/`; no AWS or Databricks
 - `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers)
