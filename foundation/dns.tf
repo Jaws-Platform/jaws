@@ -32,7 +32,7 @@ locals {
 
 module "zone" {
   source  = "Jaws-Platform/jaws-static-site/aws//modules/hosted-zone"
-  version = "0.1.2"
+  version = "0.2.0"
 
   name        = local.zone_name
   comment     = local.zone_comment

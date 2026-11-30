@@ -48,7 +48,7 @@ module "mirror_bucket" {
 module "mirror_ci_plan" {
   for_each = local.mirrors
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.8.0"
+  version  = "0.9.0"
 
   project           = each.key
   name_root         = local.context.name_root
@@ -68,7 +68,7 @@ module "mirror_ci_plan" {
 module "mirror_ci_sync" {
   for_each = local.mirrors
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-sync-role"
-  version  = "0.8.0"
+  version  = "0.9.0"
 
   project           = each.key
   name_root         = local.context.name_root

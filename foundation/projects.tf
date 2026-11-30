@@ -36,7 +36,7 @@ locals {
 module "site_bucket" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-static-site/aws//modules/site-bucket"
-  version  = "0.1.2"
+  version  = "0.2.0"
 
   project   = each.key
   name_root = local.context.name_root
@@ -84,7 +84,7 @@ locals {
 module "site_ci_plan" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.8.0"
+  version  = "0.9.0"
 
   project           = each.key
   name_root         = local.context.name_root
@@ -108,7 +108,7 @@ module "site_ci_plan" {
 module "site_ci_preview" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-preview-role"
-  version  = "0.8.0"
+  version  = "0.9.0"
 
   project           = each.key
   name_root         = local.context.name_root
@@ -128,7 +128,7 @@ module "site_ci_preview" {
 module "site_ci_apply" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version  = "0.8.0"
+  version  = "0.9.0"
 
   project           = each.key
   name_root         = local.context.name_root
