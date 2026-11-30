@@ -42,7 +42,7 @@ def test_refuses_ci_environment(settings: Settings) -> None:
 
 def test_refuses_another_account(settings: Settings) -> None:
     with pytest.raises(PreflightError, match="management account"):
-        check_owner_shell(_sts(ADMIN, account="999999999999"), settings, {})
+        check_owner_shell(_sts(ADMIN, account="123456789012"), settings, {})
 
 
 def test_refuses_the_read_only_role(settings: Settings) -> None:
