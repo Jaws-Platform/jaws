@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.0](https://github.com/Jaws-Platform/jaws/compare/v0.86.0...v0.87.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** add mirror projects ([#365](https://github.com/Jaws-Platform/jaws/issues/365)) ([15c5bb5](https://github.com/Jaws-Platform/jaws/commit/15c5bb5a6d26cc044d9b1fb2dd07fec9496bd95e))
+
 ## [0.86.0](https://github.com/Jaws-Platform/jaws/compare/v0.85.1...v0.86.0) (2026-11-30)
 
 
