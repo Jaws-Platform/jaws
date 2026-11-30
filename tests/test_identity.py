@@ -248,17 +248,17 @@ def test_discover_warns_on_extra_policies(settings: Settings) -> None:
 def test_discover_warns_on_unlisted_assignments(settings: Settings) -> None:
     found, _, _ = _adopting(
         settings,
-        held=[(a, ADMIN_ARN) for a in ACCOUNTS] + [("444444444444", READ_ARN)],
+        held=[(a, ADMIN_ARN) for a in ACCOUNTS] + [("123456789012", READ_ARN)],
         scan={
             "111111111111": [MINE],
             "222222222222": [MINE, {"PrincipalId": "g-1", "PrincipalType": "GROUP"}],
         },
     )
     assert len(found.warnings) == 2
-    assert any("444444444444" in w and "owner-one" in w for w in found.warnings)
+    assert any("123456789012" in w and "owner-one" in w for w in found.warnings)
     assert any("group" in w and "222222222222" in w for w in found.warnings)
     assert len(found.assignments) == 3
-    assert all(a.account_id != "444444444444" for a in found.assignments)
+    assert all(a.account_id != "123456789012" for a in found.assignments)
 
 
 def test_render_tfvars(settings: Settings) -> None:
