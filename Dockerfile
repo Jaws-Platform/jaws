@@ -1,8 +1,9 @@
 # jaws (Jaws): the CLI, a pinned Terraform, and every stack (site, bot,
 # databricks-account, databricks-workspace and the platform's foundation,
-# monitoring and data-access) with their modules and providers vendored. Only
-# the S3 backend touches the network at run time. One image, `generic`, with no
-# configuration inside: a platform's image is built FROM it and adds its own.
+# monitoring, data-access and identity) with their modules and providers
+# vendored. Only the S3 backend touches the network at run time. One image,
+# `generic`, with no configuration inside: a platform's image is built FROM it
+# and adds its own.
 #
 # Build it:
 #   docker build --build-arg TERRAFORM_VERSION=<terraform.version from src/jaws/product.yaml> .
@@ -68,6 +69,7 @@ COPY stacks /opt/jaws/stacks
 COPY foundation /opt/jaws/stacks/foundation
 COPY monitoring /opt/jaws/stacks/monitoring
 COPY data-access /opt/jaws/stacks/data-access
+COPY identity /opt/jaws/stacks/identity
 RUN for stack in /opt/jaws/stacks/*/; do \
       cd "$stack" \
       && terraform init -backend=false -input=false \

@@ -236,6 +236,44 @@ jobs:
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
 
+  identity-stack:
+    # The identity stack (identity/): Identity Center users, permission sets and
+    # grants, and its own owners-only state bucket, in the management account.
+    # Validated, linted and tested against a mocked provider here; never
+    # planned or applied by CI, by design: only `jaws identity`, from the
+    # owner's shell, plans and applies it.
+    name: Identity stack validate, tflint, test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: identity
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.14"
+      - name: terraform init (no backend)
+        uses: ./.github/actions/terraform-init
+        with:
+          args: -backend=false
+          working-directory: identity
+      - name: terraform validate
+        run: terraform validate -no-color
+      - name: terraform test (mock provider, no AWS credentials)
+        run: terraform test -no-color
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: latest
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
+        # No TF_VAR_*: the stack reads no configuration, its variables are all rendered by `jaws identity`.
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
   release-infra-stack:
     # Jaws's release infrastructure (release-infra/), the owner's root in the
     # production account: the ECR Public repository and the role that publishes
