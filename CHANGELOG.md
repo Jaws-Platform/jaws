@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.85.1](https://github.com/Jaws-Platform/jaws/compare/v0.85.0...v0.85.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **workflows:** retry the hub's build on ecr public's 429, and correct the docs plan 07 left ([#360](https://github.com/Jaws-Platform/jaws/issues/360)) ([3288c47](https://github.com/Jaws-Platform/jaws/commit/3288c476cd6c1291efec5deea52b14160eb3202f))
+
+
+### Documentation
+
+* **workflows:** describe the comments app inputs the way a hub passes them ([#358](https://github.com/Jaws-Platform/jaws/issues/358)) ([e24e01b](https://github.com/Jaws-Platform/jaws/commit/e24e01bcadd2860df33b16f81a1ce20f8f5cc00c))
+
 ## [0.85.0](https://github.com/Jaws-Platform/jaws/compare/v0.84.1...v0.85.0) (2026-11-30)
 
 
