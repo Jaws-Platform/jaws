@@ -81,12 +81,20 @@ locals {
   )
 }
 
+locals {
+  owner_sessions = length(local.account.aws.owners) > 0 ? { (local.account.aws.admin_role_arn) = local.account.aws.owners } : {}
+}
+
 module "state_bucket" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/tfstate-bucket"
-  version = "0.2.0"
+  version = "0.3.0"
 
   name = local.state_bucket_name
 
   admin_principal_arns = local.bucket_admin_principal_arns
   prefix_access        = local.state_prefix_access
+
+  # The person check (spec: identity center access): of the admin role's sessions, only the owners'
+  # may use the bucket; with no owner configured the policy is the one without the check.
+  admin_sessions = local.owner_sessions
 }

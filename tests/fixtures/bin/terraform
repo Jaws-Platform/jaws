@@ -9,6 +9,7 @@
 #   OUTPUTS=<file> STATE_LIST=<..>  `output -json` and `state list`
 # FAKE_TF_NO_STATE=1 makes `state list` behave as before a stack's first apply
 # (exit 1, "No state file was found!"); FAKE_TF_STATE_BROKEN=1 as on any other error.
+# FAKE_TF_SHOW=<file> is what `show -json` prints (by default a plan without changes).
 # FAKE_TF_STACK_LOG records "<stack> <args>" per call; FAKE_TF_ECHO_SECRET=1 prints
 # the Databricks secret from the environment, as a careless provider log might.
 set -euo pipefail
@@ -88,5 +89,7 @@ case "$1" in
     esac ;;
   output)
     if [ -n "$(setting OUTPUTS)" ]; then cat "$(setting OUTPUTS)"; else cat "${FAKE_TF_OUTPUTS:?}"; fi ;;
+  show)
+    if [ -n "${FAKE_TF_SHOW:-}" ]; then cat "$FAKE_TF_SHOW"; else echo '{"resource_changes": []}'; fi ;;
   *) echo "fake terraform: unknown command $1" >&2; exit 64 ;;
 esac

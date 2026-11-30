@@ -7,6 +7,8 @@ its own. CI builds it; the release publishes it as the public image
 
 from __future__ import annotations
 
+import re
+
 from jaws.stack import IMAGE_PLUGIN_DIR, IMAGE_STACKS_ROOT
 from tests.conftest import REPO_ROOT
 
@@ -61,7 +63,7 @@ def test_the_image_carries_no_configuration() -> None:
 
 
 #: The platform's own stacks, at the repository root; the project stacks are stacks/*.
-PLATFORM_STACKS = ("foundation", "monitoring", "data-access")
+PLATFORM_STACKS = ("foundation", "monitoring", "data-access", "identity")
 
 
 def test_the_image_ships_every_stack_where_the_cli_looks() -> None:
@@ -90,3 +92,37 @@ def test_the_build_context_keeps_backends_lock_files_and_stack_tests_out() -> No
         "**/.terraform.lock.hcl",
     } <= ignored
     assert not ignored & {"stacks", *PLATFORM_STACKS, "config", "datasets", "src"}
+
+
+#: Services whose model the image leaves out on purpose: the check that reads it
+#: skips when the model is missing (DBX-LIVE-008, jaws.checks.databricks_live).
+UNSHIPPED_MODELS = {"service-quotas"}
+
+
+def _kept_models() -> set[str]:
+    """The botocore service models the build keeps: the `! -name` list of its prune."""
+    prune = next(i for i in _stage("build") if i.startswith("RUN ") and "/botocore/data" in i)
+    return set(re.findall(r"! -name (\S+)", prune))
+
+
+def _client_services() -> set[str]:
+    """Every service a boto3 client of the CLI is made for: `<session>.client("<svc>")`."""
+    sources = (REPO_ROOT / "src" / "jaws").rglob("*.py")
+    calls = re.compile(r"\.client\(\s*([^\s)][^,)]*)")
+    found: set[str] = set()
+    for path in sources:
+        for argument in calls.findall(path.read_text()):
+            literal = re.fullmatch(r"\"([a-z0-9-]+)\"", argument.strip())
+            assert literal, f"{path}: a client of {argument} names no service literally"
+            found.add(literal[1])
+    return found
+
+
+def test_the_image_keeps_the_model_of_every_service_the_cli_calls() -> None:
+    """The build prunes botocore's models; a client of a pruned service raises
+    UnknownServiceError in the image, and in every hub image built FROM it."""
+    services = _client_services()
+    assert {"sso-admin", "identitystore", "ce", "s3", "sts"} <= services
+    missing = services - UNSHIPPED_MODELS - _kept_models()
+    assert not missing, f"the Dockerfile prunes the models of {sorted(missing)}"
+    assert not UNSHIPPED_MODELS & _kept_models()

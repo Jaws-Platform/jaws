@@ -1,8 +1,9 @@
 # jaws (Jaws): the CLI, a pinned Terraform, and every stack (site, bot,
 # databricks-account, databricks-workspace and the platform's foundation,
-# monitoring and data-access) with their modules and providers vendored. Only
-# the S3 backend touches the network at run time. One image, `generic`, with no
-# configuration inside: a platform's image is built FROM it and adds its own.
+# monitoring, data-access and identity) with their modules and providers
+# vendored. Only the S3 backend touches the network at run time. One image,
+# `generic`, with no configuration inside: a platform's image is built FROM it
+# and adds its own.
 #
 # Build it:
 #   docker build --build-arg TERRAFORM_VERSION=<terraform.version from src/jaws/product.yaml> .
@@ -48,10 +49,12 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 # --no-editable: an editable install points at /src, which the runtime stage does not have.
 RUN uv sync --locked --no-dev --no-editable
-# botocore ships API definitions for every AWS service; the tool uses eight.
-# Keep those plus botocore's shared files (endpoints, partitions, retries).
+# botocore ships API definitions for every AWS service; keep only those the
+# tool's clients use (tests/test_cli_image.py checks) plus botocore's shared
+# files (endpoints, partitions, retries). service-quotas is left out on
+# purpose: the one check that reads it skips when its model is missing.
 RUN cd /opt/jaws/venv/lib/python3.13/site-packages/botocore/data \
-    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing -exec rm -rf {} + \
+    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing ! -name ce ! -name sso-admin ! -name identitystore -exec rm -rf {} + \
     && find /opt/jaws/venv -type d -name __pycache__ -prune -exec rm -rf {} +
 
 COPY --from=terraform /tmp/terraform/terraform /usr/local/bin/terraform
@@ -68,6 +71,7 @@ COPY stacks /opt/jaws/stacks
 COPY foundation /opt/jaws/stacks/foundation
 COPY monitoring /opt/jaws/stacks/monitoring
 COPY data-access /opt/jaws/stacks/data-access
+COPY identity /opt/jaws/stacks/identity
 RUN for stack in /opt/jaws/stacks/*/; do \
       cd "$stack" \
       && terraform init -backend=false -input=false \

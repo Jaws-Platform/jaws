@@ -26,6 +26,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    StrictBool,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -128,12 +129,144 @@ class Account(_Section):
         return self
 
 
+#: The kinds of access a user can be granted in an account; each is a permission set.
+ROLE_KINDS: tuple[str, ...] = ("administrator", "read_only")
+_ROLE_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
+_USER_NAME = re.compile(r"[A-Za-z0-9+=,.@_-]{1,128}")
+_SSO_ROLE_PATH = "role/aws-reserved/sso.amazonaws.com/"
+
+
+class AccessRole(_Section):
+    """A permission set (`aws.access.roles.<kind>`): its name and session length."""
+
+    name: str
+    session_duration: str
+
+    @field_validator("name")
+    @classmethod
+    def _name_characters(cls, value: str) -> str:
+        if not _ROLE_NAME.fullmatch(value):
+            raise ValueError(
+                f"{value!r} is not a permission set name: 1 to 32 characters from A-Z a-z 0-9 _ -"
+            )
+        return value
+
+    @field_validator("session_duration")
+    @classmethod
+    def _whole_hours(cls, value: str) -> str:
+        if not re.fullmatch(r"\d+h", value) or not 1 <= parse_duration(value) // 3600 <= 12:
+            raise ValueError(
+                f"{value!r} is not a session duration: whole hours from 1h to 12h, like 8h"
+            )
+        return value
+
+    @property
+    def hours(self) -> int:
+        return parse_duration(self.session_duration) // 3600
+
+    @property
+    def iso_duration(self) -> str:
+        return f"PT{self.hours}H"
+
+
+class AdministratorRole(AccessRole):
+    name: str = "AdministratorAccess"
+    session_duration: str = "1h"
+
+
+class ReadOnlyRole(AccessRole):
+    name: str = "ReadOnlyAccess"
+    session_duration: str = "8h"
+
+
+class AccessRoles(_Section):
+    administrator: AdministratorRole = AdministratorRole()
+    read_only: ReadOnlyRole = ReadOnlyRole()
+
+    def by_kind(self, kind: str) -> AccessRole:
+        if kind not in ROLE_KINDS:
+            raise KeyError(kind)
+        role: AccessRole = getattr(self, kind)
+        return role
+
+
+class AccessUser(_Section):
+    """One person with Identity Center access (`aws.access.users.<name>`)."""
+
+    given_name: str = Field(min_length=1)
+    family_name: str = Field(min_length=1)
+    email: str
+    display_name: str | None = None
+    #: Strict, as the stack reads it: `yes`, `1` or `"true"` is refused, not taken as true.
+    owner: StrictBool = False
+    #: Account name to the kinds of access held there.
+    grants: dict[str, tuple[Literal["administrator", "read_only"], ...]] = {}
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _check_emails((value,))[0]
+
+    @field_validator("grants")
+    @classmethod
+    def _each_kind_once(
+        cls, value: dict[str, tuple[Literal["administrator", "read_only"], ...]]
+    ) -> dict[str, tuple[Literal["administrator", "read_only"], ...]]:
+        for account, kinds in value.items():
+            for kind in ROLE_KINDS:
+                if kinds.count(kind) > 1:
+                    raise ValueError(f"lists {kind} twice for {account}")
+        return value
+
+
+class AccessSection(_Section):
+    """The people and permission sets of IAM Identity Center (`aws.access`)."""
+
+    region: str | None = Field(default=None, pattern=r"^[a-z]{2}-[a-z]+-\d$")
+    roles: AccessRoles = AccessRoles()
+    users: dict[str, AccessUser] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> AccessSection:
+        admin, read_only = self.roles.administrator, self.roles.read_only
+        if admin.name == read_only.name:
+            raise ValueError(
+                f"roles administrator and read_only are both named {admin.name}; "
+                "each permission set needs its own name"
+            )
+        if admin.hours > read_only.hours:
+            raise ValueError(
+                f"roles administrator.session_duration {admin.session_duration} is longer "
+                f"than read_only.session_duration {read_only.session_duration}"
+            )
+        folded: dict[str, str] = {}
+        emails: dict[str, str] = {}
+        for name, user in self.users.items():
+            if not _USER_NAME.fullmatch(name):
+                raise ValueError(
+                    f"user name {name!r} must be 1 to 128 characters from A-Z a-z 0-9 + = , . @ _ -"
+                )
+            if name.lower() in folded:
+                raise ValueError(f"users {folded[name.lower()]} and {name} differ only in case")
+            folded[name.lower()] = name
+            email = user.email.lower()
+            if email in emails:
+                raise ValueError(f"users {emails[email]} and {name} share an email")
+            emails[email] = name
+        return self
+
+    @property
+    def owners(self) -> tuple[str, ...]:
+        return tuple(name for name, user in self.users.items() if user.owner)
+
+
 class AwsSection(_Section):
     """The account registry (config/aws.yaml): every account jaws knows about,
     and `primary`, the one it builds in."""
 
     primary: str
     accounts: dict[str, Account] = Field(min_length=1)
+    access: AccessSection | None = None
 
     @field_validator("accounts")
     @classmethod
@@ -168,6 +301,52 @@ class AwsSection(_Section):
                 "development, staging or production account"
             )
         return self
+
+    @model_validator(mode="after")
+    def _access_fits_the_registry(self) -> AwsSection:
+        access = self.access
+        if access is None:
+            return self
+        management = self.management
+        if management is None:
+            raise ValueError(
+                "aws.access needs an account of type management: Identity Center lives there"
+            )
+        for user_name, user in access.users.items():
+            unknown = [a for a in user.grants if a not in self.accounts]
+            if unknown:
+                raise ValueError(
+                    f"user {user_name} grants an account not in aws.accounts: {', '.join(unknown)}"
+                )
+            if "administrator" in user.grants.get(management[0], ()) and not user.owner:
+                raise ValueError(
+                    f"{user_name} holds administrator in the management account "
+                    f"({management[0]}) but is not owner: true"
+                )
+        if not any(
+            "administrator" in access.users[o].grants.get(management[0], ()) for o in access.owners
+        ):
+            raise ValueError(
+                "no user with owner: true holds administrator in the management account "
+                f"({management[0]})"
+            )
+        prefix = f"AWSReservedSSO_{access.roles.administrator.name}_"
+        for name, account in self.accounts.items():
+            arn = account.admin_role_arn
+            if arn and not arn.split(_SSO_ROLE_PATH, 1)[-1].startswith(prefix):
+                raise ValueError(
+                    f"admin_role_arn of {name} is not a role of the administrator "
+                    f"permission set {access.roles.administrator.name}"
+                )
+        return self
+
+    @property
+    def management(self) -> tuple[str, Account] | None:
+        """The management account's name and entry, if the registry has one."""
+        for name, account in self.accounts.items():
+            if account.type == "management":
+                return name, account
+        return None
 
     @property
     def primary_account(self) -> Account:

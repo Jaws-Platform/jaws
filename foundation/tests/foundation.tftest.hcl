@@ -650,6 +650,347 @@ run "an_account_without_task_runners_has_no_spot_role" {
   }
 }
 
+# The person check (spec: identity center access): the state bucket's policy exempts only the owners'
+# sessions of the admin role.
+run "state_bucket_exempts_only_owner_sessions" {
+  command = plan
+
+  # The policy names every CI role, whose ARNs a mocked plan leaves unknown.
+  override_module {
+    target  = module.infra_ci_plan
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-0" }
+  }
+
+  override_module {
+    target  = module.infra_ci_apply
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-1" }
+  }
+
+  override_module {
+    target  = module.data_access_ci_plan
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-2" }
+  }
+
+  override_module {
+    target  = module.data_access_ci_apply
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-3" }
+  }
+
+  override_module {
+    target  = module.monitoring_ci_plan[0]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-4" }
+  }
+
+  override_module {
+    target  = module.monitoring_ci_apply[0]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-5" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["main-site"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-6" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["main-site"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-7" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["cs-survival-guide"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-8" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["cs-survival-guide"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-9" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["guitar-knowledge-base"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-10" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["guitar-knowledge-base"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-11" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-12" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-13" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-bot"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-14" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-bot"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-15" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-selfplay"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-16" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-selfplay"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-17" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-trainer"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-18" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-trainer"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-19" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["pi-benchmarks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-20" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["pi-benchmarks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-21" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["pi-prover"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-22" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["pi-prover"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-23" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["prog-strength-archive"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-24" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["prog-strength-archive"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-25" }
+  }
+
+  override_module {
+    target  = module.databricks_ci_plan["braveheart-databricks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-26" }
+  }
+
+  override_module {
+    target  = module.databricks_ci_apply["braveheart-databricks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-27" }
+  }
+
+  override_resource {
+    target          = module.state_bucket.aws_s3_bucket.this
+    override_during = plan
+    values = {
+      id  = "jaws-terraform-state-222222222222"
+      arn = "arn:aws:s3:::jaws-terraform-state-222222222222"
+    }
+  }
+
+  assert {
+    condition = (
+      jsonencode(local.owner_sessions) == jsonencode({ (local.account.aws.admin_role_arn) = ["owner-one"] })
+      && local.account.aws.admin_role_arn == "arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+    )
+    error_message = "the admin role's sessions are limited to the configured owners"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(module.state_bucket.policy).Statement : s.Sid == "DenyOtherSessionsOf0"
+      && s.Condition.ArnEquals["aws:PrincipalArn"] == local.account.aws.admin_role_arn
+      && s.Condition.StringNotLike["aws:userid"] == ["*:owner-one"]
+    ])
+    error_message = "the state bucket denies every session of the admin role except the owner's"
+  }
+}
+
+run "no_access_no_person_check" {
+  command = plan
+
+  # The policy names every CI role, whose ARNs a mocked plan leaves unknown.
+  override_module {
+    target  = module.infra_ci_plan
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-0" }
+  }
+
+  override_module {
+    target  = module.infra_ci_apply
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-1" }
+  }
+
+  override_module {
+    target  = module.data_access_ci_plan
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-2" }
+  }
+
+  override_module {
+    target  = module.data_access_ci_apply
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-3" }
+  }
+
+  override_module {
+    target  = module.monitoring_ci_plan[0]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-4" }
+  }
+
+  override_module {
+    target  = module.monitoring_ci_apply[0]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-5" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["main-site"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-6" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["main-site"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-7" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["cs-survival-guide"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-8" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["cs-survival-guide"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-9" }
+  }
+
+  override_module {
+    target  = module.site_ci_plan["guitar-knowledge-base"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-10" }
+  }
+
+  override_module {
+    target  = module.site_ci_apply["guitar-knowledge-base"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-11" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-12" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-13" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-bot"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-14" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-bot"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-15" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-selfplay"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-16" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-selfplay"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-17" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["braveheart-trainer"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-18" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["braveheart-trainer"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-19" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["pi-benchmarks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-20" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["pi-benchmarks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-21" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["pi-prover"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-22" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["pi-prover"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-23" }
+  }
+
+  override_module {
+    target  = module.bot_ci_plan["prog-strength-archive"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-24" }
+  }
+
+  override_module {
+    target  = module.bot_ci_apply["prog-strength-archive"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-25" }
+  }
+
+  override_module {
+    target  = module.databricks_ci_plan["braveheart-databricks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-26" }
+  }
+
+  override_module {
+    target  = module.databricks_ci_apply["braveheart-databricks"]
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-ci-27" }
+  }
+
+  override_resource {
+    target          = module.state_bucket.aws_s3_bucket.this
+    override_during = plan
+    values = {
+      id  = "jaws-terraform-state-222222222222"
+      arn = "arn:aws:s3:::jaws-terraform-state-222222222222"
+    }
+  }
+
+  variables {
+    config_path = "tests/fixtures/no-access.yaml"
+  }
+
+  assert {
+    condition     = length(local.owner_sessions) == 0
+    error_message = "without aws.access there are no owner sessions"
+  }
+
+  assert {
+    condition     = !anytrue([for s in jsondecode(module.state_bucket.policy).Statement : startswith(s.Sid, "DenyOtherSessionsOf")])
+    error_message = "without aws.access the state bucket has no person check"
+  }
+}
+
 # The host is created by the first apply, and the tool configuration (config/) names its URL only
 # afterwards: until then the check says so on every plan, and no dataset is
 # onboarded, because their provider is configured from that URL.

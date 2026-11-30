@@ -47,6 +47,8 @@ locals {
     aws = {
       account_id     = local.primary_account.account_id
       admin_role_arn = local.primary_account.admin_role_arn
+      # The Identity Center users that own the platform (aws.access.users.<name>.owner), by name.
+      owners = [for name, user in try(local.tool_config.aws.access.users, {}) : name if try(user.owner, false)]
     }
     context = local.tool_config.context
     state   = local.tool_config.state

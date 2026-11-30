@@ -79,6 +79,9 @@ repository's own carries any. The design is in
 | `cost report [--project NAME [--by workflow\|profile]] [--months N]` | the owner's shell | Monthly spend from Cost Explorer: one project by component (task spend split by workflow or profile), or every project plus the untagged spend by service ([docs/costs.md](docs/costs.md)) |
 | `databricks doctor [--stage config\|live\|between\|after]` | `ci-plan` or `ci-apply` | Databricks projects: run the read-only checks against the live project and print the table ([docs/databricks.md](docs/databricks.md#doctor)) |
 | `databricks credentials set\|check` | the owner's shell | Write (no echo) or check the Databricks service principal's client secret in SSM |
+| `identity plan` | the owner's shell | Show what `aws.access` would change in IAM Identity Center (exit 2 if anything); refuses CI and any session but an owner's administrator in the management account ([docs/identity.md](docs/identity.md)) |
+| `identity apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/identity.md](docs/identity.md#running-it)) |
+| `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
 | Databricks projects: `validate`, `plan`, `apply`, `destroy --yes`, `outputs` | none, `ci-plan`, `ci-apply`, `ci-apply`, `ci-plan` | Run across the account and workspace stacks: config and live checks, a deferred or stale workspace plan, apply with a readiness wait and after checks, destroy that empties the catalog bucket first, both stacks' outputs merged |
 
@@ -339,6 +342,10 @@ Credentials must belong to the primary account, even where the role check
 is skipped (`JAWS_SKIP_ROLE_CHECK`), so a secret or a stack is never written
 into another account by an admin profile left active. The foundation's plan
 stops the same way (`foundation/config.tf`).
+
+### Access to the accounts: `aws.access`
+
+The same section can also say who may sign in to these accounts, through IAM Identity Center, and as which role: `aws.access.users` maps an Identity Center user name to a person's names and email, whether they are an `owner`, and their `grants` (an account name to `administrator` and `read_only`); `aws.access.roles` optionally sets each role's `name` and `session_duration` (`AdministratorAccess` for 1 hour and `ReadOnlyAccess` for 8 hours by default), and `aws.access.region` the instance's region. It is optional. The owner applies it from their shell with `jaws identity plan` and `jaws identity apply`; no CI role or workflow can. Every key, rule and refusal, onboarding and the migration off a hand-written `owner/owner-access/` root are in [docs/identity.md](docs/identity.md).
 
 ## Shared modules from the Terraform Registry
 
@@ -645,6 +652,7 @@ The platform's roles trust the repositories in `platform.repositories` (`config/
 - `Bot stack validate, tflint` (`stacks/bot/`), `Databricks account stack validate, tflint` (`stacks/databricks-account/`) and `Databricks workspace stack validate, tflint` (`stacks/databricks-workspace/`)
 - `Stack plans against mock providers`: `scripts/test-stack-plans.sh` plans `stacks/bot` and both Databricks stacks with tfvars the CLI renders for the cases in `tests/stack_plans/<stack>/`; no AWS or Databricks
 - `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers)
+- `Identity stack validate, tflint, test` (`identity/`, against a mock provider)
 
 Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release.
 
@@ -688,6 +696,13 @@ product's own: its repository and its release. A platform's setup is its hub's.
 4. Run `scripts/apply-repo-settings.sh` again, so that `Release infrastructure validate, tflint, test` is a required check.
 5. Watch the next release: it publishes the image, its summary prints the address with the digest, and its prune keeps the newest ten. Check the image anonymously with `docker pull`. To publish sooner, run the Release workflow with the current tag.
 6. At v1, once Jaws has consumers with maintenance contracts, set `JAWS_PUBLIC_IMAGE_KEEP` to `all`.
+
+**For [identity center access](docs/identity.md),** after the pull request that added it merges:
+
+1. Run `scripts/apply-repo-settings.sh` again, so that `Identity stack validate, tflint, test` is a required check.
+2. Merge the release PR.
+
+The platform's own steps (adding `aws.access` to its hub, the first `jaws identity apply`, retiring its old access root) are its hub's ([docs/identity.md](docs/identity.md#migrating-off-owner-owner-access)).
 
 ## License
 
