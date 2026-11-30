@@ -108,6 +108,28 @@ databricks:
         aws_attributes.availability:
           type: fixed
           value: SPOT_WITH_FALLBACK
+email:
+  provider: zoho
+  domain: example.com
+  mailboxes:
+    owner:
+      display_name: Example Owner
+    agent:
+      display_name: Example Agent
+    bot:
+      display_name: Example Bot
+  aliases:
+    admin: owner
+    support: owner
+  dmarc:
+    policy: none
+    reports: admin
+  zoho:
+    datacenter: us
+    organization_id: '10000001'
+    verification: zoho-verification=zb00000000.zmverify.zoho.com
+    dkim:
+      mail1: v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 platform:
   repositories:
   - repository: Jaws-Platform/jaws
@@ -254,6 +276,8 @@ dns:
   zone: example.com
   zone_id: Z0000000000EXAMPLE
   txt_records:
+    '@':
+    - example-site-verification=example-apex-token
     _example-challenge-1:
     - example-token-1-1
 state:

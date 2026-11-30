@@ -34,6 +34,8 @@ TOOL_ROLES = {
     "data_access_ci_apply",
     "monitoring_ci_plan",
     "monitoring_ci_apply",
+    "email_ci_plan",
+    "email_ci_apply",
     "bot_ci_plan",
     "bot_ci_apply",
     "databricks_ci_plan",

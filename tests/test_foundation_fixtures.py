@@ -4,8 +4,9 @@
 (tests/fixtures/platform/) as written, and a few states it isn't in: a ManagedBy no code
 spells, a tag of the platform's own, no task runner, the Databricks host before its URL
 is recorded, an admin role of another account, no monitoring section, a private
-monitoring node, another name root (acme) with the Databricks names left out so that they
-derive, and a second repository or a hub. Each fixture under
+monitoring node, no email section, email with another sender and no DMARC reports,
+another name root (acme) with the Databricks names left out so that they derive, and a
+second repository or a hub. Each fixture under
 `foundation/tests/fixtures/` is tests/fixtures/platform/ as one file
 (`jaws.settings.load_document`) with a few values set; this test keeps them from drifting.
 
@@ -82,6 +83,19 @@ def _no_monitoring(config: dict[str, Any]) -> dict[str, Any]:
 def _private_node(config: dict[str, Any]) -> dict[str, Any]:
     """A private monitoring node: no domain, so no record and no off-hours page."""
     config["monitoring"].pop("domain")
+    return config
+
+
+def _no_email(config: dict[str, Any]) -> dict[str, Any]:
+    """No email section: no mail records in the zone and no email roles."""
+    config.pop("email")
+    return config
+
+
+def _email_senders(config: dict[str, Any]) -> dict[str, Any]:
+    """Another sender in SPF, and a DMARC policy with no reports address."""
+    config["email"]["spf"] = {"include": ["mail.example.net"]}
+    config["email"]["dmarc"] = {"policy": "quarantine"}
     return config
 
 
@@ -182,6 +196,8 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "no-access.yaml": _no_access,
     "no-monitoring.yaml": _no_monitoring,
     "private-node.yaml": _private_node,
+    "no-email.yaml": _no_email,
+    "email-senders.yaml": _email_senders,
     "databricks-defaults.yaml": _databricks_defaults,
     "two-repositories.yaml": _two_repositories,
     "hub.yaml": _hub,

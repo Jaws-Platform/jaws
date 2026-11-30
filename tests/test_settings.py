@@ -1260,6 +1260,7 @@ def test_the_zone_s_own_txt_records_are_checked(tmp_path: Path, kind: str) -> No
 
 def test_the_zone_apex_takes_a_txt_record(tmp_path: Path) -> None:
     raw = fixture_config()
+    raw.pop("email")  # without email, an SPF value at the apex is the zone owner's
     raw["dns"]["txt_records"] = {"@": ["v=spf1 -all"]}
     assert _load_raw(tmp_path, raw).dns.txt_records == {"@": ("v=spf1 -all",)}
 

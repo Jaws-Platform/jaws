@@ -39,6 +39,7 @@ def _email(**over: Any) -> dict[str, Any]:
 
 def _load(tmp_path: Path, email: dict[str, Any] | None, **raw_over: Any) -> Settings:
     raw = fixture_config()
+    raw.pop("email", None)  # the fixture's own section; None leaves the section out
     if email is not None:
         raw["email"] = copy.deepcopy(email)
     raw.update(raw_over)
