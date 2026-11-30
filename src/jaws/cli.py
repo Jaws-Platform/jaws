@@ -62,6 +62,7 @@ from .components import CPU_PROFILE, TaskRunner
 from .errors import ConfigError, PreflightError, RunError, SitesError
 from .events import EventLog, base_fields
 from .log import annotate_error, artifacts_dir, phase, setup_logging
+from .mirror import Mirror
 from .product import PLAN_COMMENT_MAX_BYTES
 from .project import Project, Role
 from .settings import (
@@ -167,6 +168,7 @@ class Run:
     check_guardrails: bool = True
     _site: Site | None = None
     _project: Project | None = None
+    _mirror: Mirror | None = None
 
     @property
     def project(self) -> Project:
@@ -182,6 +184,24 @@ class Run:
                 self._project.state_key,
             )
         return self._project
+
+    @property
+    def kind(self) -> str:
+        """The file's kind, before anything is derived from it: a mirror project has
+        no stack, so the kind-aware commands ask this before they ask for `project`."""
+        return load_site_config(self.site_file).kind
+
+    @property
+    def mirror(self) -> Mirror:
+        if self._mirror is None:
+            self._mirror = Mirror.from_config(load_site_config(self.site_file), self.settings)
+            self.logger.debug(
+                "mirror %s: bucket %s, paths %s",
+                self._mirror.project,
+                self._mirror.bucket,
+                ", ".join(self._mirror.paths),
+            )
+        return self._mirror
 
     @property
     def site(self) -> Site:
@@ -376,6 +396,15 @@ def validate(ctx: typer.Context) -> None:
     """Validate the tool configuration and the project file, then `terraform validate` offline."""
 
     def body(run: Run) -> None:
+        if run.kind == "mirror":
+            # No stack to render: the file against the hub's entry is the whole check.
+            mirror = run.mirror
+            with phase("validate"):
+                run.logger.info("project file ok: project %s, kind mirror", mirror.project)
+                run.logger.info(
+                    "derived: bucket %s, paths %s", mirror.bucket, ", ".join(mirror.paths)
+                )
+            return
         project = run.project
         if project.kind == "databricks":
             run.logger.info("project file ok: project %s, kind databricks", project.project)

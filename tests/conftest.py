@@ -380,6 +380,21 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 
 @pytest.fixture
+def mirror_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A working directory holding the handbook mirror file, two documents and the tool config."""
+    root = tmp_path / "mirror-workspace"
+    (root / "documents" / "legal").mkdir(parents=True)
+    shutil.copy(FIXTURES / "mirrors" / "handbook.yaml", root / "jaws.yaml")
+    (root / "documents" / "legal" / "articles.pdf").write_bytes(b"%PDF-1.7 articles")
+    (root / "documents" / "calendar.ics").write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
+    (root / "README.md").write_text("# handbook\n")
+    write_config(root, fixture_config(), sort_keys=False)
+    monkeypatch.chdir(root)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    yield root
+
+
+@pytest.fixture
 def databricks_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A working directory with the databricks-poc file and a tool config enabling the account."""
     root = tmp_path / "databricks-workspace"

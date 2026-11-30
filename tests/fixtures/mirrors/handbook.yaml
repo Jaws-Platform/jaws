@@ -1,0 +1,12 @@
+version: 1
+project: handbook
+repository: example-owner/handbook
+
+tags:
+  Project: handbook
+  Environment: prod
+  Repository: example-owner/handbook
+  Owner: example-owner
+
+mirror:
+  paths: [documents/]
