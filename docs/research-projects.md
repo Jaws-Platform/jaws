@@ -89,8 +89,8 @@ runs:
 
 | Check | Takes effect |
 |---|---|
-| IAM allow-lists (instance types, profiles, dataset policies) | at the foundation apply, after the release |
-| `task run` checks (cost ceiling, limits, cross-checks) | when the consumer bumps its pinned tool version, because `remote-task.yml` reads `config/` from that version |
+| IAM allow-lists (instance types, profiles, dataset policies) | at the foundation apply, in the hub's release |
+| `task run` checks (cost ceiling, limits, cross-checks) | at the hub's release (`current` moves), from the next task run: `remote-task.yml` runs the build the hub image's `current` tag names, with its configuration ([platform-workflows.md](platform-workflows.md)) |
 | **Bot apply** (retention and allow-list checks) | at the hub's release: its **Bot apply** runs the build the hub image's `current` tag names ([platform-workflows.md](platform-workflows.md)) |
 
 ### Changing a guardrail
@@ -98,12 +98,16 @@ runs:
 1. A pull request in the hub that changes the project's entry in
    `config/projects.yaml` (or `tasks` in `config/bots.yaml`). A reviewer reads
    it as a decision.
-2. The hub's release. Its foundation apply updates the IAM allow-lists.
-3. A pin bump in the consumer, so its `task run` uses the new checks.
+2. The hub's release. Its foundation apply updates the IAM allow-lists, and it
+   moves `current`, so the consumer's next `task run` uses the new checks. The
+   consumer calls the hub's workflows at `@live` and pins no version, so
+   nothing changes in its repository.
 
-A consumer that stays on an older pin skips the newer CLI checks. IAM still
-bounds it, because the allow-lists are enforced by the launch role, not by the
-CLI.
+A project could skip the newer CLI checks only by pinning an older hub release
+tag in place of `@live`, which the
+[projects-stay-back design](superpowers/specs/2026-11-27-projects-stay-back-design.md)
+describes and Jaws doesn't support yet. IAM would still bound it, because the
+allow-lists are enforced by the launch role, not by the CLI.
 
 `task list`, `task terminate` and `task sweep` skip these checks, so an
 instance can always be stopped after a guardrail change. Every other load error
@@ -146,9 +150,11 @@ Then, in the consumer and by the owner:
 
 5. The hub runs its **Bot apply** for the project. It creates the buckets,
    launch templates, roles, network and log group.
-6. Add the consumer's workflows, pinned to the release from step 4 or later.
-   `remote-task.yml` reads `config/` from the pinned version, so an older pin
-   has no entry for the project and refuses its file.
+6. Add the consumer's workflows, calling the hub's at `@live`
+   ([remote-tasks.md](remote-tasks.md)). `remote-task.yml` reads the
+   configuration of the build `current` names, which holds the project's entry
+   from step 4's release on. A run before that release has no entry for the
+   project and refuses its file.
 7. If a dataset is versioned, wait 15 minutes before the first task writes (see
    **Versioning order** below).
 8. Raise the GPU quota if needed. On 2026-11-02 the account had 5 on-demand
@@ -413,9 +419,9 @@ Encryption stays SSE-S3.
   `--max-hours` lowers the estimate. Root volume and public IPv4 (cents an
   hour) are excluded.
 - **A Pricing API failure refuses the launch.** After three attempts the
-  command exits 3 with `outcome = no-price`. This also reaches braveheart at
-  its next pin bump: before, its spot path launched without a cap when the
-  Pricing API failed.
+  command exits 3 with `outcome = no-price`. It reaches a project at its hub's
+  first release on a Jaws version that has it: before, a spot launch went
+  ahead without a cap when the Pricing API failed.
 - **The instance-type allow-list is the hard limit on hourly cost.** The
   ceiling and `max_vcpus` are enforced by the CLI. The launch role is assumed
   by non-fork pull requests and `main`, so code there can call AWS directly

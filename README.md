@@ -99,7 +99,8 @@ docker build --build-arg "TERRAFORM_VERSION=$(yq -r .terraform.version src/jaws/
 
 Site repositories do not run the image themselves. A project calls the hub's copy
 of the reusable workflows this repository publishes, at `@live`; the hub's copy
-calls the workflows here, pinned to an exact tag that Dependabot bumps. Every
+calls the workflows here, pinned to an exact tag that the hub's upgrade workflow
+(`platform-upgrade.yml`) bumps. Every
 workflow here runs the platform's image, which the hub's caller names, and no
 other: none runs an image of this repository's own. The workflows from the takeover's cleanup on
 require the platform's identity (`platform-image`, `account-id` and `name-root`),
@@ -329,7 +330,8 @@ project is built in the primary account.
 Two tags are the tool's, never the project file's: every stack the tool
 renders and every task instance it launches gets `Organization` (the GitHub
 organization or user the project is registered under in `config/projects.yaml`;
-`Jaws-Platform` for jaws's own stacks) and `ManagedBy` (`context.managed_by`,
+for the platform's own stacks, the platform's organization, its hub's
+`context.organization`) and `ManagedBy` (`context.managed_by`,
 `JAWS` by default). A project file may not state either, nor any of the
 platform's own tags ([docs/tagging.md](docs/tagging.md)).
 
@@ -449,7 +451,7 @@ Every AWS resource this tool manages carries the same six tags, plus the platfor
 
 | Tag | Value | Links the resource to |
 | --- | --- | --- |
-| `Organization` | the GitHub organization or user that owns the project's repository, as registered in `config/projects.yaml`, e.g. `Braveheart-Chess`; `Jaws-Platform` for jaws's own stacks | whose project it is |
+| `Organization` | the GitHub organization or user that owns the project's repository, as registered in `config/projects.yaml`, e.g. `Braveheart-Chess`; for the platform's own stacks, the platform's organization (its hub's `context.organization`, e.g. `Example-Platform`) | whose project it is |
 | `Project` | the project's kebab-case name, e.g. `braveheart`; the name root (`jaws`) for the foundation stack | the project that owns it (the CI roles' IAM policies also key on it) |
 | `Environment` | `prod` | the deployment environment |
 | `Repository` | the project's `owner/repo` | the repository whose code it serves |
@@ -605,11 +607,12 @@ holds only the project file and a release workflow, and its release role can
 ship images and roll them out, nothing else. It cannot read the Lichess
 token. `terraform output bots` lists the role ARNs.
 
-## CI roles for this repository
+## The platform's own CI roles
 
-`jaws` no longer assumes these roles: a hub's workflows do
-([docs/platform-workflows.md](docs/platform-workflows.md)). Their trust on
-`Jaws-Platform/jaws` goes at cleanup.
+A hub's workflows assume these roles
+([docs/platform-workflows.md](docs/platform-workflows.md)). They trust the
+repositories in `platform.repositories`, normally the hub alone, and `jaws`
+assumes none of them.
 
 | Role | Trusted for | Permissions |
 | --- | --- | --- |
@@ -628,7 +631,7 @@ The policies come from the library's `ci-policies` catalog, whose README holds t
 - Route 53 access is limited to the platform's zone, for example `example.com`. It cannot create or delete zones.
 - Neither role carries `ReadOnlyAccess`, which would grant `s3:GetObject` on every bucket, every project's state included. `foundation/read` grants the reads refresh and drift detection need for this stack.
 
-The platform's roles trust the repositories in `platform.repositories` (`config/platform.yaml`), today the hub's and, until cleanup, `Jaws-Platform/jaws`, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
+The platform's roles trust the repositories in `platform.repositories` (`config/platform.yaml`), normally the hub alone, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
 
 ## CI/CD
 

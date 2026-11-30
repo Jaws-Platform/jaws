@@ -10,7 +10,7 @@ place: nothing is renamed or replaced, and no access is granted or revoked.
 
 | Tag | Value | Source | Set by |
 | --- | --- | --- | --- |
-| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `example-owner`. For jaws's own stacks it is `Jaws-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For jaws's own stacks, `context.organization` in `config/tool.yaml`. | the tool |
+| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `example-owner`. For the platform's own stacks it is the platform's organization, e.g. `Example-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For the platform's own stacks, its hub's `context.organization` in `config/tool.yaml`. | the tool |
 | `ManagedBy` | `JAWS` by default | `context.managed_by` in `config/tool.yaml` | the tool |
 | `Project` | The project's key, e.g. `braveheart-bot`. The name root (`jaws`) for the foundation. | the project file, cross-checked against `project` | the project file |
 | `Environment` | `prod` | the project file, cross-checked | the project file |
@@ -77,14 +77,17 @@ the keys Databricks reserves for itself.
   (`Workflow`, `RunId`, `TaskId` and so on).
 - **The foundation:**
   - Its tags come from the library's `context` module: `Organization`
-    `Jaws-Platform`, `Project` (the name root, `jaws`), `Repository` `Jaws-Platform/jaws`,
+    (the platform's organization, its hub's `context.organization`), `Project`
+    (the name root, `jaws`), `Repository` (the first of `platform.repositories`,
+    normally the hub),
     `ManagedBy` `JAWS` by default, and the platform's `context.tags`.
   - The resources it creates for projects (their CI roles, dataset buckets
     and Databricks objects) are the foundation's and carry its tags.
   - The shared Databricks workspace's `CostCenter` is the name root, `jaws`.
 - **Owner access:**
-  - `Organization` is `Jaws-Platform` and `ManagedBy` is `JAWS`, like every
-    jaws stack.
+  - `Organization` is the platform's organization (its hub's
+    `context.organization`) and `ManagedBy` is `JAWS`, like every stack of the
+    platform's own.
   - `Project` is `jaws`, which is the foundation's only under the default name
     root `jaws`, and `Repository` is `Jaws-Platform/jaws`, the repository that manages it. Its names keep the
     values it was first applied with.

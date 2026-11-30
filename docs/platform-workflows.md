@@ -476,13 +476,14 @@ diverged, a 404 from the compare, for a commit GitHub doesn't know or
 histories with no common ancestor, or an error from GitHub. To go back to an
 older release, run [the rollback](#rolling-back), which moves both on purpose.
 
-The check compares with `live`, not `current`, so a re-run can still move
-`current` back. While `live` lags behind two failed releases, as when the newer
-one failed after moving `current` and before moving `live`, a re-run of the
-older one passes the check, and its `current` job moves `current` back to the
-older build. So re-run failed releases newest first: once the newer one has
-moved `live`, a re-run of the older one stops at the check. Or skip the
-re-runs, and roll back to the release you want.
+The check compares with `live`, not `current`. So while `live` lags behind
+two failed releases, as when the newer one failed before its `live` job moved
+`live`, a re-run of any of the older one's three jobs passes the check: its
+`apply` and `monitoring-apply` apply the older configuration over the newer
+one's, and its `current` job moves `current` back to the older build. So
+re-run failed releases newest first: once the newer one has moved `live`, each
+of the older one's jobs stops at the check. Or skip the re-runs, and roll back
+to the release you want.
 
 The jobs that change something each hold the concurrency group
 `platform-release`, as the rollback's job does, and never cancel one in
