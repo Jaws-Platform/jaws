@@ -40,14 +40,21 @@ def test_refuses_ci_environment(settings: Settings) -> None:
         check_owner_shell(_sts(ADMIN), settings, {"CI": "1"}, require_owner=False)
 
 
+#: The profile the refusals name: it may not exist before `jaws identity profiles`.
+PROFILE = re.escape(
+    "use the management account's administrator profile (management-admin once "
+    "`jaws identity profiles` has set it up)"
+)
+
+
 def test_refuses_another_account(settings: Settings) -> None:
-    with pytest.raises(PreflightError, match="management account"):
+    with pytest.raises(PreflightError, match=f"management account 111111111111: {PROFILE}"):
         check_owner_shell(_sts(ADMIN, account="123456789012"), settings, {})
 
 
 def test_refuses_the_read_only_role(settings: Settings) -> None:
     arn = f"{PREFIX}/AWSReservedSSO_ReadOnlyAccess_abc/owner-one"
-    with pytest.raises(PreflightError, match="use the management-admin profile"):
+    with pytest.raises(PreflightError, match=f"{PROFILE}, as an owner signed in with "):
         check_owner_shell(_sts(arn), settings, {})
 
 
@@ -59,7 +66,7 @@ def test_refuses_a_non_owner_admin(settings: Settings) -> None:
 
 def test_refuses_a_ci_role(settings: Settings) -> None:
     arn = f"{PREFIX}/jaws-infra-ci-apply/x"
-    with pytest.raises(PreflightError, match="CI role"):
+    with pytest.raises(PreflightError, match=f"CI role; .*: {PROFILE}"):
         check_owner_shell(_sts(arn), settings, {}, require_owner=False)
 
 

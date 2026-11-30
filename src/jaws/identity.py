@@ -394,20 +394,24 @@ def check_owner_shell(
     if environ.get("GITHUB_ACTIONS") or environ.get("CI"):
         raise PreflightError("jaws identity runs only from the owner's shell, never in CI")
     management_name = (settings.aws.management or ("management",))[0]
+    # The profile `jaws identity profiles` writes; before that, the owner's own.
+    profile = (
+        f"the management account's administrator profile ({management_name}-admin once "
+        "`jaws identity profiles` has set it up)"
+    )
     account, arn = aws.caller_identity(sts)
     expected = management_account_id(settings)
     if account != expected:
         raise PreflightError(
             f"the credentials ({arn}) belong to account {account}, but Identity Center lives in "
-            f"the management account {expected}: use the {management_name}-admin profile"
+            f"the management account {expected}: use {profile}"
         )
     name_root = settings.context.name_root
     match = _ASSUMED_ROLE.match(arn)
     role = match["role"] if match else ""
     if re.fullmatch(rf"{re.escape(name_root)}-[^/]*-ci-[^/]*", role):
         raise PreflightError(
-            f"{arn} is a CI role; jaws identity runs from the owner's shell: "
-            f"use the {management_name}-admin profile"
+            f"{arn} is a CI role; jaws identity runs from the owner's shell: use {profile}"
         )
     if not require_owner:
         return arn
@@ -421,7 +425,7 @@ def check_owner_shell(
     ):
         raise PreflightError(
             f"{arn} is not an owner's administrator session: "
-            f"use the {management_name}-admin profile (an owner signed in with {admin})"
+            f"use {profile}, as an owner signed in with {admin}"
         )
     return arn
 
