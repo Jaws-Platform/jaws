@@ -138,7 +138,10 @@ def test_user_name_characters(tmp_path: Path) -> None:
         _load(
             tmp_path,
             _access(
-                users={"owner-one": _user(), "jane doe": _user(email="j@example.com", owner=False)}
+                users={
+                    "owner-one": _user(),
+                    "jane doe": _user(email="j@example.com", owner=False, grants={}),
+                }
             ),
         )
 
@@ -191,3 +194,35 @@ def test_owners_in_file_order() -> None:
     assert settings.aws.access.owners == ("owner-one",)
     assert settings.aws.management is not None
     assert settings.aws.management[0] == "management"
+
+
+def test_an_email_style_user_name_is_accepted(tmp_path: Path) -> None:
+    users = {
+        "owner-one": _user(),
+        "jane@example.com": _user(email="j@example.com", owner=False, grants={}),
+    }
+    assert "jane@example.com" in _load(tmp_path, _access(users=users)).aws.access.users  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("name", ["a" * 129, "jane\n"])
+def test_user_name_length_and_newline(tmp_path: Path, name: str) -> None:
+    users = {"owner-one": _user(), name: _user(email="j@example.com", owner=False, grants={})}
+    with pytest.raises(ConfigError, match="1 to 128 characters"):
+        _load(tmp_path, _access(users=users))
+
+
+def test_role_name_and_duration_refuse_a_trailing_newline(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"A-Z a-z 0-9 _ -"):
+        _load(tmp_path, _access(roles={"read_only": {"name": "Admin\n"}}))
+    with pytest.raises(ConfigError, match="whole hours from 1h to 12h"):
+        _load(tmp_path, _access(roles={"read_only": {"session_duration": "8h\n"}}))
+
+
+def test_access_needs_a_management_account(tmp_path: Path) -> None:
+    raw = repo_config()
+    del raw["aws"]["accounts"]["management"]
+    raw["aws"]["access"] = _access(users={"bob": _user(owner=False, grants={})})
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ConfigError, match=r"aws\.access needs an account of type management"):
+        load_settings(path, environ={})

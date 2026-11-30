@@ -130,8 +130,8 @@ class Account(_Section):
 
 #: The kinds of access a user can be granted in an account; each is a permission set.
 ROLE_KINDS: tuple[str, ...] = ("administrator", "read_only")
-_ROLE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
-_USER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_ROLE_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
+_USER_NAME = re.compile(r"[A-Za-z0-9+=,.@_-]{1,128}")
 _SSO_ROLE_PATH = "role/aws-reserved/sso.amazonaws.com/"
 
 
@@ -144,7 +144,7 @@ class AccessRole(_Section):
     @field_validator("name")
     @classmethod
     def _name_characters(cls, value: str) -> str:
-        if not _ROLE_NAME.match(value):
+        if not _ROLE_NAME.fullmatch(value):
             raise ValueError(
                 f"{value!r} is not a permission set name: 1 to 32 characters from A-Z a-z 0-9 _ -"
             )
@@ -153,7 +153,7 @@ class AccessRole(_Section):
     @field_validator("session_duration")
     @classmethod
     def _whole_hours(cls, value: str) -> str:
-        if not re.match(r"^\d+h$", value) or not 1 <= parse_duration(value) // 3600 <= 12:
+        if not re.fullmatch(r"\d+h", value) or not 1 <= parse_duration(value) // 3600 <= 12:
             raise ValueError(
                 f"{value!r} is not a session duration: whole hours from 1h to 12h, like 8h"
             )
@@ -240,10 +240,9 @@ class AccessSection(_Section):
         folded: dict[str, str] = {}
         emails: dict[str, str] = {}
         for name, user in self.users.items():
-            if not _USER_NAME.match(name):
+            if not _USER_NAME.fullmatch(name):
                 raise ValueError(
-                    f"user name {name!r} must start with a letter or digit and use only "
-                    "A-Z a-z 0-9 . _ -"
+                    f"user name {name!r} must be 1 to 128 characters from A-Z a-z 0-9 + = , . @ _ -"
                 )
             if name.lower() in folded:
                 raise ValueError(f"users {folded[name.lower()]} and {name} differ only in case")
@@ -307,22 +306,22 @@ class AwsSection(_Section):
         if access is None:
             return self
         management = self.management
+        if management is None:
+            raise ValueError(
+                "aws.access needs an account of type management: Identity Center lives there"
+            )
         for user_name, user in access.users.items():
             unknown = [a for a in user.grants if a not in self.accounts]
             if unknown:
                 raise ValueError(
                     f"user {user_name} grants an account not in aws.accounts: {', '.join(unknown)}"
                 )
-            if (
-                management
-                and "administrator" in user.grants.get(management[0], ())
-                and not user.owner
-            ):
+            if "administrator" in user.grants.get(management[0], ()) and not user.owner:
                 raise ValueError(
                     f"{user_name} holds administrator in the management account "
                     f"({management[0]}) but is not owner: true"
                 )
-        if management and not any(
+        if not any(
             "administrator" in access.users[o].grants.get(management[0], ()) for o in access.owners
         ):
             raise ValueError(
