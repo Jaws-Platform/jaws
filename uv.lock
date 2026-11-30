@@ -141,6 +141,9 @@ organizations = [
 pricing = [
     { name = "mypy-boto3-pricing" },
 ]
+route53 = [
+    { name = "mypy-boto3-route53" },
+]
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
@@ -506,7 +509,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["ce", "cloudfront", "ec2", "ecr", "identitystore", "logs", "organizations", "pricing", "s3", "ssm", "sso-admin", "sts"] },
+    { name = "boto3-stubs", extra = ["ce", "cloudfront", "ec2", "ecr", "identitystore", "logs", "organizations", "pricing", "route53", "s3", "ssm", "sso-admin", "sts"] },
     { name = "moto", extra = ["s3", "ssm"] },
     { name = "mypy" },
     { name = "pytest" },
@@ -525,8 +528,8 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["ce", "cloudfront", "ec2", "ecr", "identitystore", "logs", "organizations", "pricing", "s3", "sso-admin", "ssm", "sts"], specifier = ">=1.44.9" },
-    { name = "moto", extras = ["ec2", "ecr", "logs", "s3", "ssm", "sts"], specifier = ">=5.2.5" },
+    { name = "boto3-stubs", extras = ["ce", "cloudfront", "ec2", "ecr", "identitystore", "logs", "organizations", "pricing", "route53", "s3", "sso-admin", "ssm", "sts"], specifier = ">=1.44.9" },
+    { name = "moto", extras = ["ec2", "ecr", "logs", "route53", "s3", "ssm", "sts"], specifier = ">=5.2.5" },
     { name = "mypy", specifier = ">=1.17" },
     { name = "pytest", specifier = ">=8.4" },
     { name = "ruff", specifier = ">=0.17.6" },
@@ -892,6 +895,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f9/22/d9086e7934a66bc20d72c900e6ab22b41f3194ad1108f8c1c8c4dd150ffd/mypy_boto3_pricing-1.44.0.tar.gz", hash = "sha256:02284917d1dd158a2b67db728b54287f04b0d925d1a60bb0ee9437c7839ad83d", size = 17428, upload-time = "2026-11-10T21:56:44.102Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7b/80/830544deabd4ddd6ff6951955ee3b0ab450fd4e5fddc9f610fc29c6ee309/mypy_boto3_pricing-1.44.0-py3-none-any.whl", hash = "sha256:6f1456ad2578bff326afa28672764c0cfeb5dcbcbd4e64d67696a3053fabfb9e", size = 22701, upload-time = "2026-11-10T21:56:40.389Z" },
+]
+
+[[package]]
+name = "mypy-boto3-route53"
+version = "1.44.8"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/e2/0bdbb674a98a94c9c41148ed50672e0a9277c197148583f5117c03308d68/mypy_boto3_route53-1.44.8.tar.gz", hash = "sha256:58bc011af1bb357dee592234189f3575f55a66d3562515c461d372c7b5d3a118", size = 44285, upload-time = "2026-11-20T21:39:00.979Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/93/69/fb965d4d2913308b5a48a6eba3734797ab2e43a04adc4927fbdc594adb3d/mypy_boto3_route53-1.44.8-py3-none-any.whl", hash = "sha256:85f19a61d653d2781c162491d3d281924d83dca8a4ded0d92568140f76699188", size = 51694, upload-time = "2026-11-20T21:38:59.318Z" },
 ]
 
 [[package]]

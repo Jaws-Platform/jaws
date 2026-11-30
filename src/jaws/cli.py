@@ -13,13 +13,13 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import boto3
 import typer
@@ -38,6 +38,7 @@ from . import (
     image,
     monitoring,
     platform,
+    records,
     releases,
     report,
     rollout,
@@ -2518,7 +2519,11 @@ PlatformStackName = Annotated[
 
 
 def _platform_terraform(
-    run: Run, name: str, role: Literal["plan", "apply"], secrets: list[str]
+    run: Run,
+    name: str,
+    role: Literal["plan", "apply"],
+    secrets: list[str],
+    session: boto3.session.Session | None = None,
 ) -> platform.PlatformTerraform:
     """Terraform for the platform's stack `name`, once the credentials are its `role` role.
 
@@ -2531,7 +2536,7 @@ def _platform_terraform(
     target = platform.platform_stack(name)
     # The product's region (spec 6.7): the stacks build there, and the foundation grants the
     # secret's parameter there. The state bucket's region is the backend's alone.
-    session = boto3.session.Session(region_name=databricks_names.REGION)
+    session = session or boto3.session.Session(region_name=databricks_names.REGION)
     with phase("preflight"):
         aws.check_role(
             session.client("sts"),
@@ -2598,9 +2603,28 @@ def platform_plan(
         data_access = name == "data-access"
         if data_access and _data_access_waits(run):
             return
-        terraform = _platform_terraform(run, name, "plan", secrets)
+        session = boto3.session.Session(region_name=databricks_names.REGION)
+        terraform = _platform_terraform(run, name, "plan", secrets, session)
         summary = _render_data_access(run, terraform, base_registry) if data_access else ""
-        platform.plan(terraform, run.artifacts, tool_version(), secrets, comment_suffix=summary)
+        record_check = None
+        if name == "foundation":
+            zone_id = run.settings.dns.zone_id
+
+            def record_check(plan_json: Mapping[str, Any]) -> list[str]:
+                planned = records.planned_creates(plan_json)
+                if not planned:
+                    return []
+                present = records.existing(session.client("route53"), zone_id)
+                return records.conflicts(planned, present)
+
+        platform.plan(
+            terraform,
+            run.artifacts,
+            tool_version(),
+            secrets,
+            comment_suffix=summary,
+            record_check=record_check,
+        )
 
     run: Run = ctx.obj
     with databricks.redacting(run.logger, secrets):

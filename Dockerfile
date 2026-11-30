@@ -54,7 +54,7 @@ RUN uv sync --locked --no-dev --no-editable
 # files (endpoints, partitions, retries). service-quotas is left out on
 # purpose: the one check that reads it skips when its model is missing.
 RUN cd /opt/jaws/venv/lib/python3.13/site-packages/botocore/data \
-    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing ! -name ce ! -name sso-admin ! -name identitystore -exec rm -rf {} + \
+    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing ! -name ce ! -name sso-admin ! -name identitystore ! -name route53 -exec rm -rf {} + \
     && find /opt/jaws/venv -type d -name __pycache__ -prune -exec rm -rf {} +
 
 COPY --from=terraform /tmp/terraform/terraform /usr/local/bin/terraform
