@@ -12,14 +12,20 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .settings import BrandSection
 from .stack import PLAN_CHANGES, PLAN_NO_CHANGES
 from .sync import SyncResult
 
+if TYPE_CHECKING:
+    from .mirror import MirrorPlan, MirrorResult
+
 PRODUCT = "Jaws"
 MARK_HEIGHT = 28
 MAX_RESOURCE_ROWS = 40
+#: A run summary is read in the run's page, not a pull request: it lists more.
+MAX_SUMMARY_ROWS = 500
 _MIN_BODY_BYTES = 256
 _SEP = " &nbsp;·&nbsp; "
 
@@ -429,6 +435,125 @@ def preview_removed_comment(
         "has been deleted.",
     )
     lines += _footer(provenance, brand)
+    return "\n".join(lines) + "\n"
+
+
+# -- mirror plans -------------------------------------------------------------
+
+
+def _size(count: int) -> str:
+    """A byte count as a person reads it: `512 B`, `84 KB`, `1.2 MB`."""
+    if count < 1024:
+        return f"{count} B"
+    if count < 1024**2:
+        return f"{count / 1024:.0f} KB"
+    if count < 1024**3:
+        return f"{count / 1024**2:.1f} MB"
+    return f"{count / 1024**3:.1f} GB"
+
+
+def _key_cell(key: str) -> str:
+    """An object key as one table cell. A key is any bytes a repository's path can
+    hold, so nothing in it may end the cell, the code span or the row."""
+    escaped = html.escape(key).replace("|", "&#124;").replace("`", "&#96;")
+    return f"<code>{' '.join(escaped.split())}</code>"
+
+
+def _mirror_rows(plan: MirrorPlan) -> list[str]:
+    """One row per file a sync would touch: what leaves the bucket first, since that
+    is what a reviewer must not miss, then what is added, then what changes."""
+    rows = [f"| 🗑️ | {_key_cell(key)} | kept as a prior version |" for key in plan.remove]
+    rows += [f"| {_ADD_ICON} | {_key_cell(f.key)} | {_size(f.size)} |" for f in plan.add]
+    rows += [f"| 🔄 | {_key_cell(f.key)} | {_size(f.size)} |" for f in plan.change]
+    return rows
+
+
+def _mirror_alert(plan: MirrorPlan, bucket: str) -> list[str]:
+    where = f"`s3://{bucket}/`"
+    if not plan.changes:
+        return _alert(
+            "NOTE",
+            f"**No changes.** The bucket already matches: merging will not change {where}.",
+        )
+    parts = []
+    if plan.add:
+        parts.append(f"adds {_plural(len(plan.add), 'file')}")
+    if plan.change:
+        parts.append(f"changes {_plural(len(plan.change), 'file')}")
+    if not plan.remove:
+        return _alert("WARNING", f"**Changes pending.** Merging {' and '.join(parts)} in {where}.")
+    count = len(plan.remove)
+    verb = "leaves" if count == 1 else "leave"
+    also = f" It also {' and '.join(parts)}." if parts else ""
+    return _alert(
+        "CAUTION",
+        f"**{_plural(count, 'file')} {verb} the bucket's current view.** Merging removes "
+        f"{'it' if count == 1 else 'them'} from {where}.{also}",
+        "Nothing is erased: the bucket is versioned, so each stays as a prior version.",
+    )
+
+
+def mirror_plan_comment(
+    plan: MirrorPlan | None,
+    bucket: str,
+    subject: str,
+    retention: str,
+    max_bytes: int,
+    provenance: Provenance,
+    *,
+    brand: BrandSection,
+    error: str | None = None,
+) -> str:
+    """The sticky comment of a mirror project's pull request: what merging would do
+    to the bucket. `error` (with no plan) is a plan that could not be made.
+    `max_bytes` bounds the whole comment: rows are dropped, and counted, to fit."""
+    head = _header("Mirror plan", subject, brand)
+    tail = [
+        f"**Bucket:** versioned · {retention}",
+        "",
+        *_footer(provenance, brand, "Updated on every push"),
+        "",
+    ]
+    if plan is None:
+        body = [*_alert("CAUTION", "**The mirror plan failed.**"), "```", error or "", "```", ""]
+        return "\n".join([*head, *body, *tail])
+    head += _mirror_alert(plan, bucket)
+    if not plan.changes:
+        return "\n".join([*head, *tail])
+    table = ["| | File | Size |", "| :---: | --- | ---: |"]
+    rows = _mirror_rows(plan)
+    shown = rows[:MAX_RESOURCE_ROWS]
+
+    def render(visible: list[str]) -> str:
+        hidden = len(rows) - len(visible)
+        more = [f"| … | _and {hidden} more_ | |"] if hidden else []
+        return "\n".join([*head, *table, *visible, *more, "", *tail])
+
+    comment = render(shown)
+    while shown and len(comment.encode("utf-8")) > max_bytes:
+        shown = shown[:-1]
+        comment = render(shown)
+    return comment
+
+
+def mirror_sync_summary(
+    bucket: str, plan: MirrorPlan, result: MirrorResult, commit: str | None
+) -> str:
+    """The run summary of a sync: where, at which commit, and every file it touched."""
+    lines = ["## Mirror synced", "", f"- `s3://{bucket}/`"]
+    if commit:
+        lines.append(f"- commit `{commit[:7]}`")
+    if not plan.changes:
+        lines.append(f"- the bucket already matched: {result.unchanged} unchanged")
+        return "\n".join(lines) + "\n"
+    lines.append(
+        f"- {result.added} added, {result.changed} changed, {result.removed} removed, "
+        f"{result.unchanged} unchanged ({_size(result.bytes_uploaded)} uploaded)"
+    )
+    rows = _mirror_rows(plan)
+    lines += ["", "| | File | Size |", "| :---: | --- | ---: |", *rows[:MAX_SUMMARY_ROWS]]
+    if len(rows) > MAX_SUMMARY_ROWS:
+        lines.append(f"| … | _and {len(rows) - MAX_SUMMARY_ROWS} more_ | |")
     return "\n".join(lines) + "\n"
 
 
