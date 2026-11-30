@@ -67,6 +67,12 @@ def _foreign_admin(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _no_access(config: dict[str, Any]) -> dict[str, Any]:
+    """A platform that does not manage Identity Center: no owner, so no person check."""
+    config["aws"].pop("access")
+    return config
+
+
 def _no_monitoring(config: dict[str, Any]) -> dict[str, Any]:
     """No monitoring section: no billing bucket, job, roles or state prefix."""
     config.pop("monitoring")
@@ -173,6 +179,7 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "no-task-runners.yaml": _no_task_runners,
     "awaiting-host.yaml": _awaiting_host,
     "foreign-admin.yaml": _foreign_admin,
+    "no-access.yaml": _no_access,
     "no-monitoring.yaml": _no_monitoring,
     "private-node.yaml": _private_node,
     "databricks-defaults.yaml": _databricks_defaults,
