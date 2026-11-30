@@ -125,7 +125,7 @@ The product's fixture (`tests/fixtures/platform/aws.yaml`) gains an `access` blo
 
 A new platform-level root module in jaws, `identity/`, beside `foundation/`, `monitoring/` and `data-access/`. The image ships it at `/opt/jaws/stacks/identity` (the designer's call on the folder: it is a platform stack, not one rendered per project, like the other three).
 
-- **It reads the configuration itself,** as the foundation does (`foundation/config.tf`): `aws.access`, `aws.accounts` and `context.name_root`. It holds no owner value.
+- **Its variables are rendered by the CLI** from `aws.access`, `aws.accounts` and `context`, as data access's are (`jaws access render`). The defaults and refusals then live only in the schema, and the stack holds no owner value. This replaces an earlier draft's "it reads the configuration itself", changed while planning.
 - **It runs in the management account,** in `aws.access.region`, and checks, as `owner-access` does today:
   - Identity Center has exactly one instance there;
   - the caller's account is its organization's management account, and is the registry's `management` account.
