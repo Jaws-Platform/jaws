@@ -270,6 +270,8 @@ IDENTITY_WORKFLOWS = frozenset(
         "site-deploy.yml",
         "remote-task.yml",
         "container-release.yml",
+        "mirror-plan.yml",
+        "mirror-sync.yml",
         "platform-release.yml",
         "platform-rollback.yml",
         "platform-bot-apply.yml",
@@ -278,7 +280,9 @@ IDENTITY_WORKFLOWS = frozenset(
     }
 )
 #: The workflows that also name their checks with the brand's `check_prefix`.
-CHECK_PREFIX_WORKFLOWS = frozenset({"site-plan.yml", "site-preview.yml", "site-deploy.yml"})
+CHECK_PREFIX_WORKFLOWS = frozenset(
+    {"site-plan.yml", "site-preview.yml", "site-deploy.yml", "mirror-plan.yml", "mirror-sync.yml"}
+)
 #: A hub Dockerfile's one FROM. `platform-base` holds it verbatim, so the check and the
 #: build read one FROM alike.
 FROM_PATTERN = r"^FROM ([^ @]+):(v[0-9]+\.[0-9]+\.[0-9]+)@(sha256:[0-9a-f]{64})$"
