@@ -1,6 +1,6 @@
 """Onboarded datasets and the handshakes that grant read access to them.
 
-A dataset is onboarded once, centrally, by one file in this repository,
+A dataset is onboarded once, centrally, by one file in its platform's hub,
 `datasets/<owner>/<name>.yaml`: the foundation creates its one read-only,
 platform-owned role, storage credential and external location, named
 `<name_root>-ds-<owner>-<name>`. Onboarding grants nothing. A Databricks
@@ -48,8 +48,8 @@ ONBOARDED_VOLUME = "files"
 #: A directory of `<project>.yaml` read instead of GitHub (tests, local runs).
 ENV_PROJECT_FILES_DIR = "JAWS_PROJECT_FILES_DIR"
 #: The onboarded projects whose files the platform reads: the ones that can own,
-#: read or share a dataset (config/projects.yaml), as the workflows list them
-#: (bot-apply.yml, databricks-apply.yml, scripts/projects.sh).
+#: read or share a dataset (config/projects.yaml), as a hub's workflows list them
+#: (`jaws config projects`, in platform-bot-apply.yml and platform-databricks-apply.yml).
 REGISTERED_TYPES = ("bot", "research", "databricks")
 GITHUB_API = "https://api.github.com"
 #: Seconds before a GitHub request gives up. No retries: a failed sweep runs again.

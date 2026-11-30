@@ -61,10 +61,8 @@ ruleset='{
           { "context": "Databricks account stack validate, tflint" },
           { "context": "Databricks workspace stack validate, tflint" },
           { "context": "Stack plans against mock providers" },
-          { "context": "Owner access stack validate, tflint, test" },
           { "context": "Data access stack validate, tflint, test" },
           { "context": "Monitoring stack validate, tflint, test" },
-          { "context": "Billing export validate, tflint, test" },
           { "context": "Release infrastructure validate, tflint, test" }
         ]
       }

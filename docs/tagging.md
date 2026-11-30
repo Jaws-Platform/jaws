@@ -10,12 +10,12 @@ place: nothing is renamed or replaced, and no access is granted or revoked.
 
 | Tag | Value | Source | Set by |
 | --- | --- | --- | --- |
-| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `jwallace145`. For jaws's own stacks it is `Jaws-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For jaws's own stacks, `context.organization` in `config/tool.yaml`. | the tool |
+| `Organization` | The GitHub organization or user that owns the project's repository, spelled as GitHub spells it, e.g. `Braveheart-Chess` or `example-owner`. For jaws's own stacks it is `Jaws-Platform`. | For a project, the owner it is registered under in `config/projects.yaml`. For jaws's own stacks, `context.organization` in `config/tool.yaml`. | the tool |
 | `ManagedBy` | `JAWS` by default | `context.managed_by` in `config/tool.yaml` | the tool |
 | `Project` | The project's key, e.g. `braveheart-bot`. The name root (`jaws`) for the foundation. | the project file, cross-checked against `project` | the project file |
 | `Environment` | `prod` | the project file, cross-checked | the project file |
 | `Repository` | The project's `owner/repo` | the project file, cross-checked against `repository` | the project file |
-| `Owner` | The person responsible, e.g. `jwallace145` | the project file | the project file |
+| `Owner` | The person responsible, e.g. `example-owner` | the project file | the project file |
 
 A project file (`jaws.yaml`) states `Project`, `Environment`, `Repository` and
 `Owner`. It may not state `Organization` or `ManagedBy`: the CLI refuses a file
@@ -26,7 +26,7 @@ tags:
   Project: braveheart-bot
   Environment: prod
   Repository: Braveheart-Chess/braveheart-lichess-bot
-  Owner: jwallace145
+  Owner: example-owner
 ```
 
 Modules and components add their own tags where these apply:
@@ -98,8 +98,8 @@ department or a cost pool.
 - **Where they are set:** `context.tags` in `config/tool.yaml`. There are none
   by default.
 - **What carries them:** every stack the CLI renders, every task instance, and
-  the foundation's and monitoring's resources. The owner's `owner-access/` and
-  `billing-export/` do not.
+  the foundation's and monitoring's resources. A hub's owner roots, such as its
+  owner's access and billing export, do not.
 - **Who may state them:** only the platform. A project file that states one is
   refused, with a message naming the key. The bot and research stop commands
   still load such a file, so an instance stays stoppable, and the platform's

@@ -1022,14 +1022,13 @@ def config_env(
     ] = False,
 ) -> None:
     """Print the account's values as `key=value` lines, for a workflow to append
-    to GITHUB_OUTPUT: every workflow builds its role ARNs, state bucket and image
-    repository from these, and nowhere else."""
+    to GITHUB_OUTPUT: every workflow builds its role ARNs and state bucket from these,
+    and nowhere else."""
     settings = ctx.obj.settings
     lines = [
         ("account_id", settings.aws.account_id),
         ("name_root", settings.context.name_root),
         ("state_bucket", settings.state.bucket),
-        ("ecr_repository", settings.ecr.repository),
     ]
     if databricks:
         lines.append(("databricks", _databricks_state(settings)))

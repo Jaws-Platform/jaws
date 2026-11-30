@@ -139,7 +139,7 @@ designed in
   - The foundation's own roles trust this repository: `jaws-infra-ci-*`, the
     monitoring and data-access roles, and every bot and research project's
     plan and apply roles. They use `foundation/context.tf`: `repository`,
-    `owner_id` 359185083, `repository_id` 1420037633, plus an alias
+    `owner_id` <owner-id>, `repository_id` <repository-id>, plus an alias
     mechanism meant for renames and transfers.
   - Release, task and site roles trust the project's own repository,
     through the immutable OIDC subject built from the IDs in

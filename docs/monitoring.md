@@ -1,13 +1,13 @@
 # Monitoring and costs
 
 The monitoring and cost platform is one node, serving Grafana at
-[grafana.jwall.engineering](https://grafana.jwall.engineering), that shows
+its `domain` (such as `https://grafana.<your-domain>`), that shows
 every provider's spend next to its own health and posts to Slack; the billing
 bucket every bill lands in; and the pipeline that fills it. It costs about
 $24 to $27 a month on its schedule ([Cost](#cost)). The design is
 [the spec](superpowers/specs/2026-11-21-monitoring-node-design.md); its
-settings are [`config/monitoring.yaml`](../config/monitoring.yaml), which only
-this repository can change (no project file can set any of it).
+settings are the platform's `config/monitoring.yaml`, in its hub, which only
+the hub can change (no project file can set any of it).
 
 The modules are the [`jaws-monitoring`
 family](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/v0.8.1),
@@ -28,7 +28,7 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
 
 ```text
  management account                 production account
- jaws-focus-daily export ──daily──► s3://jaws-billing-570327089884/raw/provider=aws/…
+ jaws-focus-daily export ──daily──► s3://jaws-billing-<account-id>/raw/provider=aws/…
                                     raw/provider=databricks/…   ◄── the Databricks billing job, daily
                                     raw/provider=jaws/…         ◄── task run, task sweep
                                           │
@@ -42,14 +42,14 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
 
 | Part | Name | Defined in | Applied by |
 | --- | --- | --- | --- |
-| The billing bucket | `jaws-billing-570327089884` | `foundation/monitoring.tf` | the release's foundation apply |
+| The billing bucket | `jaws-billing-<account-id>` | `foundation/monitoring.tf` | the release's foundation apply |
 | The Databricks billing job | `jaws-databricks-billing-export`, on the shared workspace, daily at 06:00 UTC | `foundation/monitoring.tf` | the release's foundation apply |
 | The stack's CI roles | `jaws-monitoring-ci-plan`, `jaws-monitoring-ci-apply` | `foundation/monitoring.tf` | the release's foundation apply |
 | The node's VPC | `jaws-monitoring`: one public subnet in `us-east-1a`, no NAT | `monitoring/` | the release's apply, after the foundation |
 | The normalizer | `jaws-monitoring-normalizer` (Lambda, hourly) | `monitoring/` | the same |
-| The node | `jaws-monitoring`, its data volume `jaws-monitoring-data`, the snapshot vault `jaws-monitoring-snapshots`, the config bucket `jaws-monitoring-config-570327089884` | `monitoring/` | the same |
+| The node | `jaws-monitoring`, its data volume `jaws-monitoring-data`, the snapshot vault `jaws-monitoring-snapshots`, the config bucket `jaws-monitoring-config-<account-id>` | `monitoring/` | the same |
 | The watchdog | `jaws-monitoring-watchdog` (Lambda) and two status-check alarms | `monitoring/` | the same |
-| The organization's AWS bill | the `jaws-focus-daily` export, in the management account | `billing-export/` | the owner ([docs/billing-export.md](billing-export.md)) |
+| The organization's AWS bill | the `jaws-focus-daily` export, in the management account | the hub's owner root | the owner (see the platform's runbook, in its hub) |
 
 The durable half, the bucket and the job, is the foundation's; the
 replaceable compute is the monitoring stack's, so the stack can be destroyed
@@ -80,23 +80,23 @@ roles are scoped to.
 
 ## Configuration
 
-`config/monitoring.yaml` holds the one `monitoring` section. Jaws's values:
+`config/monitoring.yaml` holds the one `monitoring` section. An example platform's values:
 
-| Key | Jaws | What it does |
+| Key | Example | What it does |
 | --- | --- | --- |
 | `instance_type` | `t9g.medium` | The node's type, a Graviton (arm64) type. Changing it stops, modifies and starts the instance |
 | `ami` | `al2023-ami-2023.12.20261026.1-kernel-6.18-arm64` | The pinned Amazon Linux 2023 arm64 image, by name. Bumping it replaces the instance, which is how the node is patched ([below](#replacing-the-instance-patching)) |
-| `domain` | `grafana.jwall.engineering` | Grafana over HTTPS at this name, in the `dns` zone of `config/sites.yaml`. Left out, the node is private, reached through Session Manager |
+| `domain` | `grafana.example.com` | Grafana over HTTPS at this name, in the `dns` zone of `config/sites.yaml`. Left out, the node is private, reached through Session Manager |
 | `snapshots` | `true` | Daily snapshots of the data volume (AWS Backup), kept 7 days |
 | `schedule.timezone` | `America/Denver` | The schedule's IANA time zone |
 | `schedule.days` | `[mon, tue, wed, thu, fri, sat, sun]` | The days it runs |
 | `schedule.on` | `"08:00"` | When the node starts |
 | `schedule.off` | `"24:00"` | When it stops: midnight, so it is off from 00:00 to 08:00 |
-| `cost.bucket` | `jaws-billing-570327089884` | The billing bucket, which the foundation creates. Bucket names are global, so it carries the account ID |
+| `cost.bucket` | `jaws-billing-<account-id>` | The billing bucket, which the foundation creates. Bucket names are global, so it carries the account ID |
 | `cost.protect_raw` | `false` | Deny every delete under `raw/`. Becomes `true` once the first deliveries are checked ([first-time setup](#first-time-setup)) |
-| `cost.aws` | `true` | The organization's AWS bill, which `billing-export/` delivers |
+| `cost.aws` | `true` | The organization's AWS bill, which the owner's billing export delivers |
 | `cost.databricks` | `true` | Databricks billing, from the foundation's job on the shared workspace (once Databricks is enabled and its shared host recorded) |
-| `cost.budgets.total` | `100` | The monthly budget, in USD. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; Jaws sets none |
+| `cost.budgets.total` | `100` | The monthly budget, in USD. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; the example sets none |
 | `cost.anomaly_floor_usd` | `2` | A day must also be this many USD above its 14-day median to count as an anomaly |
 | `slack.channels` | `platform: /jaws/monitoring/slack/platform`, `costs: /jaws/monitoring/slack/costs` | Each channel, and the SSM parameter holding its webhook URL ([secrets](#secrets)) |
 | `slack.routes` | `{ host: platform, pipeline: platform, cost: costs }` | The channel each area's alerts go to. `host` is required, and takes every area without a route |
@@ -180,11 +180,12 @@ starts at step 4.
    they exist, the node reports `failed:missing secret <parameter>` and starts
    nothing new.
 3. **Activate the `Campaign` and `Workspace` cost allocation tags** in the
-   management account ([docs/billing-export.md](billing-export.md#follow-ups)).
+   management account (see the platform's runbook, in its hub).
 4. **Merge the hub's release PR.** The foundation creates the billing bucket, the
    Databricks job and the stack's roles; then the stack comes up, and Grafana
    answers at its domain within minutes.
-5. **Apply `billing-export/`** ([docs/billing-export.md](billing-export.md)).
+5. **Apply the organization's billing export,** the hub's owner root (see
+   the platform's runbook, in its hub).
    The first AWS delivery lands within about 24 hours. After it, the AWS
    Support backfill is optional.
 6. **Backfill Databricks.** Run the `jaws-databricks-billing-export` job on
@@ -218,7 +219,7 @@ Set them from your shell, with admin credentials in the primary account
 (the command refuses another account's):
 
 ```sh
-aws sso login --sso-session jwall-engineering
+aws sso login --sso-session <sso-session>
 export AWS_PROFILE=jaws-prod                         # the primary account
 jaws monitoring secrets set grafana-admin-user      # prompts, no echo
 jaws monitoring secrets set grafana-admin-password
@@ -234,7 +235,7 @@ names every missing secret while any is missing.
 
 ## Reaching Grafana
 
-- **At <https://grafana.jwall.engineering>**, from 08:00 to midnight Mountain
+- **At its `domain`** (such as `https://grafana.<your-domain>`), from 08:00 to midnight Mountain
   time. Sign in as the admin user (`grafana-admin-user`). Anonymous access
   and sign-up are off, and brute-force protection is on. Other users are added
   in Grafana's administration pages; they live in the data volume's Postgres,
@@ -347,7 +348,7 @@ changes. It posts to the `host` route's channel, `platform`:
 | --- | --- | --- |
 | Monitoring node not running | critical | It should be running and isn't, on two checks in a row; never in the 15 minutes after the scheduled start |
 | Monitoring node running off-hours | warning | It runs between midnight and 08:00: a stop that failed, or a start by hand, quietly costing money; never in the 15 minutes after the scheduled stop |
-| Grafana not answering | critical | `https://grafana.jwall.engineering/api/health` failed twice in a row, 15 minutes or more after a start |
+| Grafana not answering | critical | `https://grafana.example.com/api/health` failed twice in a row, 15 minutes or more after a start |
 | EC2 system status check failed, EC2 instance status check failed | critical | While its alarm is in ALARM |
 
 Each problem posts once, again every 4 hours while it lasts, and once when it
@@ -406,7 +407,7 @@ aws ec2 reboot-instances --instance-ids "$id"
   and `journalctl -u monitoring-cost-sync` show the last runs, and
   `sudo systemctl start monitoring-reconcile.service` applies a new bundle now
   instead of within 5 minutes.
-- **A pipeline alert:** `s3://jaws-billing-570327089884/normalized/_runs/latest.json`
+- **A pipeline alert:** `s3://jaws-billing-<account-id>/normalized/_runs/latest.json`
   is the normalizer's last run, with its errors and warnings. After a fix, run
   it at once with
   `aws lambda invoke --function-name jaws-monitoring-normalizer --invocation-type Event out.json`
@@ -457,11 +458,18 @@ path has not been rehearsed yet: read each plan before the release.
    `Name = jaws-monitoring-data` and `Project = monitoring`: the stack's apply
    role may change only volumes tagged with its project.
 2. In `monitoring/`, with the owner's credentials, swap it into the state in
-   place of the old volume. Never `terraform apply` from the shell:
+   place of the old volume. Run it from the platform's hub, in its checkout of
+   `jaws` at the pinned tag, with `TF_VAR_config_path` set to the hub's
+   `config/`: the stack stops without a configuration. Never `terraform apply`
+   from the shell:
 
    ```sh
+   export TF_VAR_config_path=<the hub's config/ directory>
    cd monitoring
-   terraform init -backend-config=backend/prod.hcl
+   # The backend `jaws platform` writes; state.bucket is in the platform's config/terraform.yaml
+   terraform init -backend-config="bucket=<state.bucket>" \
+     -backend-config="key=project=monitoring/env=prod/monitoring-prod.tfstate" \
+     -backend-config="region=us-east-1" -backend-config="use_lockfile=true"
    terraform state rm 'module.monitoring[0].module.node.aws_ebs_volume.data'
    terraform import 'module.monitoring[0].module.node.aws_ebs_volume.data' vol-0123456789abcdef0
    terraform plan   # the instance and its volume attachment replaced; no volume created
@@ -496,7 +504,7 @@ The module family holds the mapper; Jaws turns it on.
    the foundation's, next to `databricks_billing_export` in
    `foundation/monitoring.tf`.
 3. **One pull request here:** bump every `jaws-monitoring` pin together
-   (`monitoring/`, `foundation/monitoring.tf`, `billing-export/` and
+   (`monitoring/`, `foundation/monitoring.tf` and
    its entry in `src/jaws/product.yaml`; `tests/test_versions.py`
    checks), add the provider's switch to `MonitoringCost` in
    `src/jaws/settings.py` with its tests and to `config/monitoring.yaml`, and
@@ -576,8 +584,8 @@ bucket and the Databricks job, whose DBUs are on **Cost · Databricks**.
   after the delete, and the read is tag-scoped, so CloudFront may answer
   AccessDenied. Nobody runs `terraform apply` in `monitoring/`: once the error
   is the wait after the delete and the distribution is gone from CloudFront,
-  with the owner's credentials run
-  `terraform init -backend-config=backend/prod.hcl`, then
+  with the owner's credentials run `terraform init` with the stack's backend, as
+  in [Restoring the data volume](#restoring-the-data-volume-from-a-snapshot), then
   `terraform state rm 'module.monitoring[0].module.node.aws_cloudfront_distribution.off_hours_page[0]'`,
   and let a release re-apply. Grafana is unaffected.
 - **Unconfirmed until the first live run:** EC2's `recover` action on T9g, the

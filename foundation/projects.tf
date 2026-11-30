@@ -57,7 +57,8 @@ module "site_bucket" {
 # Each project's CI roles get their permissions as managed policies from the
 # library's ci-policies catalog. Plan only accepts read policies and preview
 # only static-site/previews, because both are assumable from any pull request.
-# Every role also pulls the jaws CLI image (ecr/pull).
+# Every role also pulls the platform's image repositories (ecr/pull), when it has
+# any (ecr.tf).
 locals {
   project_ci = {
     for key, project in local.projects : key => {
@@ -95,7 +96,7 @@ module "site_ci_plan" {
   # The hub plans every site too, once platform.hub names it.
   additional_repositories = local.hub_trust
 
-  policies = ["tfstate/read", "static-site/read", "ecr/pull"]
+  policies = concat(["tfstate/read", "static-site/read"], local.site_image_pull)
 
   policy_inputs = {
     tfstate     = local.project_ci[each.key].tfstate
@@ -116,7 +117,7 @@ module "site_ci_preview" {
   repository_id     = each.value.repository_id
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  policies = ["static-site/previews", "ecr/pull"]
+  policies = concat(["static-site/previews"], local.site_image_pull)
 
   policy_inputs = {
     static_site = local.project_ci[each.key].static_site
@@ -137,7 +138,7 @@ module "site_ci_apply" {
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
   environment       = "prod"
 
-  policies = ["tfstate/write", "static-site/read", "static-site/deploy", "ecr/pull"]
+  policies = concat(["tfstate/write", "static-site/read", "static-site/deploy"], local.site_image_pull)
 
   policy_inputs = {
     tfstate     = local.project_ci[each.key].tfstate

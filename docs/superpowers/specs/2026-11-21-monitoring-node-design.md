@@ -79,9 +79,9 @@ technically works:
 
 ## 3. Constraints
 
-- **Accounts.** Production (570327089884) holds everything that runs.
+- **Accounts.** Production (<account-id>) holds everything that runs.
   - Organization-wide billing data can only come from the payer, which is
-    the management account (650503560686). It was retired as a workload
+    the management account (<account-id>). It was retired as a workload
     account on 2026-11-21.
   - The owner agreed to one exception: the billing export's configuration
     lives in the management account and is applied by the owner, like
@@ -207,7 +207,7 @@ s3://jaws-billing/
 - **Name.** `jaws-billing`, from config `monitoring.cost.bucket`. No bucket
   by that name exists today (checked 2026-11-21). But
   `jaws-terraform-state` was refused at bootstrap even though it looked
-  free. If creation fails, use `jaws-billing-570327089884`, the state
+  free. If creation fails, use `jaws-billing-<account-id>`, the state
   bucket's pattern. Settle the name before the export is applied, because
   it's written into the export and the policies.
 - **`normalized/` is overwritten in place.**
@@ -1014,7 +1014,7 @@ monitoring:
     on: "08:00"
     off: "24:00"             # midnight; off 00:00–08:00 MT
   cost:
-    bucket: jaws-billing     # jaws-billing-570327089884 if the plain name is refused
+    bucket: jaws-billing     # jaws-billing-<account-id> if the plain name is refused
     protect_raw: false       # true once the first deliveries are checked (section 10)
     aws: true
     databricks: true

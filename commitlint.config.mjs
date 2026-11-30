@@ -25,15 +25,13 @@ export const TYPES = [
 // the two drift apart.
 export const SCOPES = {
   cli: "The jaws CLI in src/jaws/, its tests and its Docker image",
-  config: "config/: the accounts, the project registry and the central guardrails",
   foundation: "The foundation stack in foundation/",
   sites: "The site stack and the site workflows",
   bots: "The bot stack, bot and research projects, and remote tasks",
   databricks: "The Databricks account and workspace stacks",
-  access: "owner-access/ and data-access/",
-  monitoring: "The monitoring/ and billing-export/ roots, config/monitoring.yaml and their docs",
+  access: "data-access/",
+  monitoring: "The monitoring/ root and its docs",
   publishing: "release-infra/: Jaws's ECR Public repository and the role that publishes the image to it",
-  datasets: "datasets/, the onboarded datasets",
   workflows: "The reusable workflows and composite actions in .github/",
   repo: "README, CONTRIBUTING, AGENTS, commitlint, the PR and issue templates, and repository tooling",
   deps: "Dependency updates, mostly Dependabot's",

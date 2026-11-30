@@ -132,8 +132,8 @@ run "another_repository_is_trusted_under_its_own_ids" {
   command = plan
 
   variables {
-    owner_id                = "35950238"
-    repository_id           = "1420037633"
+    owner_id                = "<owner-id>"
+    repository_id           = "<repository-id>"
     subjects                = ["pull_request"]
     additional_repositories = [{ repository = "acme/platform", owner_id = "10000099", repository_id = "20000099" }]
   }
@@ -142,7 +142,7 @@ run "another_repository_is_trusted_under_its_own_ids" {
     condition = jsondecode(aws_iam_role.this.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:example-org/example:pull_request",
       "repo:acme/platform:pull_request",
-      "repo:example-org@35950238/example@1420037633:pull_request",
+      "repo:example-org@<owner-id>/example@<repository-id>:pull_request",
       "repo:acme@10000099/platform@20000099:pull_request",
     ]
     error_message = "another repository adds its subjects after the repository's, under its own owner and repository IDs"

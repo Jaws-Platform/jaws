@@ -557,10 +557,11 @@ def test_infra_roles_read_the_databricks_secret() -> None:
         "tfstate/write",
         "foundation/read",
         "foundation/manage",
-        "ecr/push",
         "databricks/read",
         "ecr-public/pull",
     ]
+    # ecr/push joins only when the platform has an image repository to push to.
+    assert "local.infra_image_push" in apply
     for block in (plan, apply):
         assert "databricks = local.infra_ci.databricks" in _squashed(block)
     text = _squashed(CI_ROLES_TF.read_text())

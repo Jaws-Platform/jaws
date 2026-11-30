@@ -35,7 +35,7 @@ tags:
   Project: braveheart
   Environment: prod
   Repository: Braveheart-Chess/braveheart
-  Owner: jwallace145
+  Owner: example-owner
 
 components:
   - kind: container-image
@@ -157,7 +157,7 @@ components:
 ## Names the tool derives
 
 Every name starts with the name root, `jaws` (`context.name_root` in
-`config/tool.yaml`); no tag carries it. State is in `jaws-terraform-state-570327089884`.
+`config/tool.yaml`); no tag carries it. State is in `jaws-terraform-state-<account-id>`.
 
 | What | Name |
 |---|---|
@@ -169,7 +169,7 @@ Every name starts with the name root, `jaws` (`context.name_root` in
 | Parameters | `/jaws/<project>/bot/{desired-version,running-version,status,last-sync}` |
 | CI roles | `jaws-<project>-ci-{plan,apply,release}` |
 | Schedules, with `schedule` | `jaws-<project>-bot-{start,drain,stop}` (EventBridge Scheduler, default group), run as the role `jaws-<project>-bot-scheduler` |
-| State | `s3://jaws-terraform-state-570327089884/project=<project>/env=prod/<project>-prod.tfstate` |
+| State | `s3://jaws-terraform-state-<account-id>/project=<project>/env=prod/<project>-prod.tfstate` |
 
 ## How a release reaches the bot
 
@@ -292,7 +292,7 @@ sudo docker ps; sudo docker logs --tail 100 app
 
 The commands check that they run as the role in the table. In CI the
 workflows assume it. From your own shell with admin credentials (the
-`jwall-admin` profile, [owner access](owner-access.md)), either
+owner's admin profile, see the platform's runbook, in its hub), either
 assume the role, or set `JAWS_SKIP_ROLE_CHECK=1` for read-only commands such
 as `bot status` and `bot logs`, and for `bot start` and `bot stop`.
 `bot secrets` needs no role.
@@ -331,23 +331,23 @@ jobs:
     uses: Jaws-Platform/jaws/.github/workflows/container-release.yml@vX.Y.Z
     with:
       project: braveheart
+      platform-image: jaws-platform           # the platform's identity, which a hub's caller spells
+      account-id: "<account-id>"
+      name-root: jaws
     permissions:
       contents: read
       id-token: write
 ```
 
-Pin the tool release that ships the workflow, and let Dependabot bump it.
 The bot repository sets no variables or secrets. The workflow builds the
-release role's ARN from this tool's configuration (the primary account's
-`account_id` in `config/aws.yaml`, `context.name_root` in
-`config/tool.yaml`) and `project`, and the role's trust policy accepts
+release role's ARN from the platform's identity (`platform-image`, `account-id`
+and `name-root`, all required) and `project`, and the role's trust policy accepts
 only that repository's `v*` tags. A `release-role-arn` input can override the
 derived role.
 
-In a hub, call the hub's copy of the workflow at `@live`, which spells the
-platform's identity (`platform-image`, `account-id` and `name-root`) for you:
-the release then assumes the role that identity names and reads the
-configuration from the hub's image. Without an identity, it runs as above.
+A bot repository calls the hub's copy of the workflow at `@live`, which spells
+the identity for it: the release then assumes the role that identity names and
+reads the configuration from the hub's image.
 
 ## Costs
 
@@ -407,7 +407,7 @@ the time. A change takes effect at the next **Bot apply**.
 - **`bot status`** shows the instance's state and the running hours. A drained
   instance's status is `stopped`; the next boot sets it back to `ok`.
 
-From your shell, with admin credentials ([owner access](owner-access.md)):
+From your shell, with admin credentials (see the platform's runbook, in its hub):
 
 ```sh
 JAWS_SKIP_ROLE_CHECK=1 jaws bot start

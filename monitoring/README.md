@@ -20,7 +20,7 @@ foundation does, and builds nothing without its `monitoring` section:
 | The Grafana admin | the owner's `/jaws/monitoring/grafana-admin-user` and `grafana-admin-password` (`jaws monitoring secrets`) |
 | Slack | `monitoring.slack`: each channel's webhook parameter, and the routes |
 | The billing bucket, budgets and anomaly floor | `monitoring.cost` (the foundation creates the bucket) |
-| The AWS bill | `raw/provider=aws/source=data-exports/jaws-focus-daily`, where `billing-export/` delivers, with `monitoring.cost.aws` |
+| The AWS bill | `raw/provider=aws/source=data-exports/jaws-focus-daily`, where the owner's billing export delivers, with `monitoring.cost.aws` |
 | Databricks billing | the foundation's job, with `monitoring.cost.databricks`, Databricks enabled and its shared host recorded; usage without a `Project` tag takes its workspace's project |
 | Task runs | `raw/provider=jaws/source=task-runs`, written by `task run` and `task sweep`, joined on `RunId` and `TaskId` |
 
@@ -33,14 +33,15 @@ only with a schedule and a domain).
 
 ## How it is applied
 
-- **Pull requests:** `ci.yml` validates and tests it, and plans it with
-  `jaws-monitoring-ci-plan` (skipped, with a notice, until the release that
-  creates that role).
-- **Releases:** the Release monitoring-apply job applies it after the
-  foundation's apply job, with `jaws-monitoring-ci-apply`, so the first release
-  creates the roles, the billing bucket and then the stack.
+- **Pull requests:** `ci.yml` validates, tests and lints it against mock
+  providers. A platform's hub plans it, with `jaws-monitoring-ci-plan`.
+- **Releases:** the hub's release applies it after the foundation's apply,
+  with `jaws-monitoring-ci-apply`, so the first release creates the roles, the
+  billing bucket and then the stack. The stack stops without a configuration:
+  the hub passes its `config/` as `TF_VAR_config_path`.
 - State: `project=monitoring/env=prod/monitoring-prod.tfstate` in the shared
-  state bucket (`backend/prod.hcl`), reachable only by the stack's two roles.
+  state bucket (the backend `jaws platform` writes from `state`), reachable only
+  by the stack's two roles.
 
 Locally, with no credentials:
 

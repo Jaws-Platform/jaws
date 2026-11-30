@@ -20,13 +20,13 @@
 # The registry of Databricks workspace projects (a project file whose only
 # component is a databricks-workspace). Each entry gets two CI roles:
 #
-#   jaws-<key>-ci-plan   trusted for pull_request on THIS repo     tfstate/read, compute/read, databricks/read
-#   jaws-<key>-ci-apply  trusted for environment:prod on THIS repo tfstate/write, compute/read, compute/manage,
+#   jaws-<key>-ci-plan   trusted for pull_request on the hub        tfstate/read, compute/read, databricks/read
+#   jaws-<key>-ci-apply  trusted for environment:prod on the hub tfstate/write, compute/read, compute/manage,
 #                                                                               databricks/read, databricks/manage
 #
 # and no release or task role. Like a bot's, the project's stacks are planned
-# and applied from this repository (ci.yml databricks-plan,
-# databricks-apply.yml). Both stacks' state (account and workspace) lives
+# and applied by the platform's hub (its Databricks plan job and its
+# Databricks apply workflow). Both stacks' state (account and workspace) lives
 # under project=<key>/ in the shared bucket (state.tf).
 
 locals {

@@ -9,9 +9,9 @@ runs from the owner's shell.
 It stays the ad hoc tool: a quick answer from a terminal, with nothing running.
 For history, daily trends, budgets, Databricks and alerts, the monitoring
 stack's dashboards in Grafana, at
-[grafana.jwall.engineering](https://grafana.jwall.engineering), are the place
+its `domain` (such as `https://grafana.<your-domain>`), are the place
 to look ([docs/monitoring.md](monitoring.md#dashboards-and-alerts)). They read
-the organization's FOCUS export ([docs/billing-export.md](billing-export.md))
+the organization's FOCUS export (see the platform's runbook, in its hub)
 and Databricks' billing tables, not Cost Explorer:
 
 | Dashboard | Shows |

@@ -80,10 +80,10 @@ override_module {
 }
 
 # The fixtures are single files under tests/fixtures/, which has no datasets/:
-# every run reads the repository's registry unless it says otherwise.
+# every run reads the product's datasets fixture unless it says otherwise.
 variables {
   config_path   = "../tests/fixtures/platform"
-  datasets_path = "../datasets"
+  datasets_path = "../tests/fixtures/datasets"
 }
 
 run "stamps_the_platform_s_own_tags" {
@@ -694,7 +694,7 @@ run "rejects_an_admin_role_of_another_account" {
 # --------------------------------------------------- the monitoring platform
 # config/monitoring.yaml: the billing bucket, the Databricks billing job, and
 # the monitoring stack's roles and state (monitoring.tf). The stack itself is
-# monitoring/'s; the AWS export is the owner's billing-export/.
+# monitoring/'s; the AWS export is the platform owner's, in its hub.
 
 run "the_billing_bucket_takes_the_organizations_export" {
   command = plan
@@ -830,7 +830,7 @@ run "the_monitoring_stack_reaches_its_state" {
       read  = ["arn:aws:iam::222222222222:role/jaws-monitoring-ci-plan"]
       write = ["arn:aws:iam::222222222222:role/jaws-monitoring-ci-apply"]
     })
-    error_message = "the state bucket policy lists monitoring/'s key (monitoring/backend/prod.hcl), readable by its plan role and writable by its apply role"
+    error_message = "the state bucket policy lists monitoring/'s key (the one jaws platform writes into its backend), readable by its plan role and writable by its apply role"
   }
 
   assert {
@@ -920,25 +920,14 @@ run "no_task_records_without_the_billing_bucket" {
   }
 }
 
-run "reads_its_configuration_and_datasets_from_the_repository_outside_the_image" {
+run "stops_without_a_configuration" {
   command = plan
 
   variables {
-    config_path   = null
-    datasets_path = null
+    config_path = null
   }
 
-  # The one run that depends on the owner's configuration: the default path is the repository's
-  # own config/, so the plan fails on the mocked neutral credentials and the owner's recorded
-  # host (the asserts below are still evaluated). Plan 07 replaces it when config/ leaves the
-  # repository.
-  expect_failures = [data.aws_caller_identity.current, check.shared_host_url]
-
-  # path.module is "." under terraform test, and dirname() cleans "./.." to "..".
-  assert {
-    condition     = !local.in_image && local.config_path == "./../config" && local.datasets_path == "../datasets"
-    error_message = "without /etc/jaws/config the stack reads config/ and the datasets/ beside it, at the repository root, as the CLI reads ./config"
-  }
+  expect_failures = [var.config_path]
 }
 
 run "the_datasets_are_beside_a_configuration_given_elsewhere" {
@@ -980,4 +969,44 @@ run "stops_without_the_datasets_registry" {
   }
 
   expect_failures = [data.aws_caller_identity.current]
+}
+
+run "a_platform_without_the_cli_image_has_no_cli_image_repository" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/no-cli-image.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = length(module.sites_image) == 0 && local.image_repository_arns == tolist([local.hub_image_repository_arn])
+    error_message = "without ecr.repository nothing creates the cli image's repository, and the roles' ECR policies name only the hub's"
+  }
+
+  assert {
+    condition     = alltrue([for key, role in module.site_ci_plan : toset(keys(role.policy_arns)) == toset(["tfstate/read", "static-site/read", "ecr/pull"])])
+    error_message = "without the cli image a site's plan role pulls only the hub's image"
+  }
+
+  assert {
+    condition     = contains(keys(module.infra_ci_apply.policy_arns), "ecr/push") && contains(keys(module.infra_ci_apply.policy_arns), "ecr/pull") && !contains(keys(module.infra_ci_apply.policy_arns), "ecr/push-2") && !contains(keys(module.infra_ci_apply.policy_arns), "ecr/pull-2")
+    error_message = "without the cli image the infra apply role pushes and pulls the hub's one repository"
+  }
+}
+
+run "refuses_a_platform_with_no_image" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/no-image.yaml"
+  }
+
+  expect_failures = [data.aws_iam_openid_connect_provider.github]
 }

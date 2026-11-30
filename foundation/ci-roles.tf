@@ -1,4 +1,4 @@
-# This repository's own CI roles, assumed by GitHub Actions through OIDC.
+# The platform's own CI roles, assumed through OIDC by GitHub Actions in the platform's hub.
 #
 #   jaws-infra-ci-plan   trusted for pull_request      tfstate/read, foundation/read, databricks/read
 #   jaws-infra-ci-apply  trusted for environment:prod  tfstate/write, foundation/read, foundation/manage, ecr/push,
@@ -47,7 +47,7 @@ locals {
       service_linked_role_services = local.hosts_task_runners ? ["spot.amazonaws.com"] : []
     }
 
-    # The infra CLI image this repo publishes on release.
+    # The platform's image repositories, which the apply role pushes to (ecr.tf).
     ecr = {
       repository_arns = local.image_repository_arns
     }
@@ -96,7 +96,7 @@ module "infra_ci_apply" {
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
 
-  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull"], local.hub_image_pull)
+  policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "databricks/read", "ecr-public/pull"], local.infra_image_push, local.hub_image_pull)
 
   policy_inputs = {
     tfstate    = local.infra_ci.tfstate
@@ -106,7 +106,7 @@ module "infra_ci_apply" {
   }
 }
 
-# The reconcile's roles (data-access/, .github/workflows/data-access.yml):
+# The reconcile's roles (data-access/, which a hub's sweep applies):
 #
 #   jaws-data-access-ci-plan   trusted for pull_request      tfstate/read, databricks/read
 #   jaws-data-access-ci-apply  trusted for environment:prod  tfstate/write, databricks/read

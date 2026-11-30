@@ -31,8 +31,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: The platform configuration the suite's baseline starts from: a neutral copy of
 #: config/'s shape, so no test depends on the owner's own values.
 CONFIG_DIR = REPO_ROOT / "tests" / "fixtures" / "platform"
-#: The owner's own configuration. Only tests/platform/ reads it.
-PLATFORM_CONFIG_DIR = REPO_ROOT / "config"
 #: The GitHub owner the suite onboards its sample projects under.
 TEST_OWNER = "Test-Fixtures"
 
@@ -392,7 +390,7 @@ def databricks_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     config["databricks"]["account_id"] = "11111111-1111-1111-1111-111111111111"
     config["databricks"]["client_id"] = "22222222-2222-2222-2222-222222222222"
     # Enabled settings refuse the placeholder metastore admin (as the foundation plan does).
-    config["databricks"]["metastore_admins"] = ["owner@jwall-engineering.test"]
+    config["databricks"]["metastore_admins"] = ["owner@platform.test"]
     write_config(root, config)
     monkeypatch.chdir(root)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)

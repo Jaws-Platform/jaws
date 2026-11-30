@@ -72,8 +72,14 @@ def test_config_env_prints_the_account_the_workflows_build_roles_from(tmp_path: 
         "account_id=222222222222",
         "name_root=jaws",
         "state_bucket=jaws-terraform-state-222222222222",
-        "ecr_repository=jaws-cli",
     ]
+
+
+def test_config_env_names_no_image_repository(tmp_path: Path) -> None:
+    path = _write(tmp_path, repo_config())
+    result = runner.invoke(cli.app, ["--config", str(path), "config", "env"])
+    assert result.exit_code == 0, result.output
+    assert not [x for x in result.stdout.splitlines() if x.startswith("ecr_repository=")]
 
 
 def test_config_env_reads_the_config_directory() -> None:

@@ -26,6 +26,9 @@ name: Container release
 #       uses: Jaws-Platform/jaws/.github/workflows/container-release.yml@vX.Y.Z
 #       with:
 #         project: braveheart
+#         platform-image: jaws-platform  # the platform's identity, which a hub's caller spells
+#         account-id: "<platform account>"
+#         name-root: jaws
 #       permissions:
 #         contents: read
 #         id-token: write
@@ -45,25 +48,22 @@ on:
         type: string
         default: ""
       release-role-arn:
-        description: Override the release role. Default, derived from this tool's configuration (config/) and `project`, `arn:aws:iam::<account>:role/<name_root>-<project>-ci-release`.
+        description: Override the release role. Default, derived from the platform's identity and `project`, `arn:aws:iam::<account>:role/<name_root>-<project>-ci-release`.
         required: false
         type: string
         default: ""
       platform-image:
-        description: A hub's image repository in ECR (for example jaws-platform). With it, account-id and name-root, the run builds its role from the platform's identity and reads its configuration from the hub's image. Empty runs as a project on Jaws's own pin does.
-        required: false
+        description: A platform's image repository in ECR (for example jaws-platform). The run builds its role from the platform's identity and reads its configuration from that image.
+        required: true
         type: string
-        default: ""
       account-id:
-        description: The platform account, 12 digits. Needed with platform-image.
-        required: false
+        description: The platform account, 12 digits.
+        required: true
         type: string
-        default: ""
       name-root:
-        description: The platform's name root (context.name_root). Needed with platform-image.
-        required: false
+        description: The platform's name root (context.name_root).
+        required: true
         type: string
-        default: ""
       debug:
         description: Console log at debug level.
         required: false
@@ -87,7 +87,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version || github.event.release.tag_name }}
       VERSION_INPUT: ${{ inputs.version }}
-      JAWS_TOOL_CONFIG: ${{ inputs.platform-image != '' && '.jaws-platform/config' || '.jaws-tool/config' }}
+      JAWS_TOOL_CONFIG: .jaws-platform/config
     steps:
       - name: Check out the release
         uses: actions/checkout@v7
@@ -117,7 +117,6 @@ jobs:
       - run: uv sync --locked --no-dev --project .jaws-tool
       - name: Build the release role from the platform's identity
         id: platform
-        if: inputs.platform-image != '' || inputs.account-id != '' || inputs.name-root != ''
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ inputs.platform-image }}
@@ -126,31 +125,13 @@ jobs:
           role: release
           project: ${{ inputs.project }}
           role-arn: ${{ inputs.release-role-arn }}
-      - name: Resolve the release role
-        id: role
-        if: steps.platform.outputs.arn == ''
-        env:
-          OVERRIDE: ${{ inputs.release-role-arn }}
-          PROJECT: ${{ inputs.project }}
-        run: |
-          if [ -n "$OVERRIDE" ]; then
-            arn="$OVERRIDE"
-          else
-            resolved=$(uv run --no-dev --project .jaws-tool jaws --config "$JAWS_TOOL_CONFIG" config env)
-            account=$(sed -n 's/^account_id=//p' <<<"$resolved")
-            name_root=$(sed -n 's/^name_root=//p' <<<"$resolved")
-            [[ "$account" =~ ^[0-9]{12}$ && -n "$name_root" ]] || { echo "::error::jaws config env named no account or name root for $PROJECT"; exit 1; }
-            arn="arn:aws:iam::${account}:role/${name_root}-${PROJECT}-ci-release"
-          fi
-          echo "arn=$arn" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ steps.platform.outputs.arn || steps.role.outputs.arn }}
+          role-to-assume: ${{ steps.platform.outputs.arn }}
           aws-region: us-east-1
           role-session-name: container-release-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Resolve the platform image
         id: image
-        if: steps.platform.outputs.arn != ''
         uses: ./.jaws-tool/.github/actions/platform-image
         with:
           account-id: ${{ inputs.account-id }}

@@ -1,7 +1,7 @@
 """Check a project file against the central `projects` section of config/projects.yaml.
 
 A consumer's file asks for instance types, profiles, limits and dataset
-retention; `config/projects.yaml` (reviewed in this repository) says what that project
+retention; `config/projects.yaml` (reviewed in the platform's hub) says what that project
 is approved for. The file cannot widen any of it. A violation is a problem
 string; `Project.from_config` raises them all as one `ConfigError`.
 """

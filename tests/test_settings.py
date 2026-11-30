@@ -41,6 +41,14 @@ def test_repository_config_loads() -> None:
     assert settings.dns.zone == "example.com"
 
 
+def test_the_cli_image_repository_is_optional(tmp_path: Path) -> None:
+    raw = fixture_config()
+    raw["ecr"].pop("repository")
+    settings = _load_raw(tmp_path, raw)
+    assert settings.ecr.repository is None
+    assert settings.ecr.keep_release_images == 20
+
+
 def test_one_file_reads_like_the_directory(tmp_path: Path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(repo_config()))
@@ -732,7 +740,7 @@ def test_member_emails_must_look_like_emails(tmp_path: Path) -> None:
 
 REAL_ACCOUNT = "11111111-1111-1111-1111-111111111111"
 REAL_CLIENT = "22222222-2222-2222-2222-222222222222"
-REAL_ADMIN = "owner@jwall-engineering.test"
+REAL_ADMIN = "owner@platform.test"
 
 
 def _enabled(**overrides: Any) -> dict[str, Any]:

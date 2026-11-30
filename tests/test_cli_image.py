@@ -1,13 +1,12 @@
-"""One Dockerfile builds two images.
+"""One Dockerfile builds one image.
 
-`generic` is Jaws's image, with no configuration inside (spec 6.3). `jaws-cli` adds
-`config/` and `datasets/` where the CLI and the platform stacks look. CI builds both; the
-release publishes only `generic`, as the public image (tests/test_public_image.py).
+`generic` is Jaws's image, with no configuration inside (spec 6.3). A platform's image adds
+its own. CI builds it; the release publishes it as the public image
+(tests/test_public_image.py).
 """
 
 from __future__ import annotations
 
-from jaws.settings import IMAGE_CONFIG_PATH
 from jaws.stack import IMAGE_PLUGIN_DIR, IMAGE_STACKS_ROOT
 from tests.conftest import REPO_ROOT
 
@@ -54,14 +53,11 @@ def test_the_generic_image_holds_no_configuration() -> None:
     ]
 
 
-def test_jaws_cli_adds_the_configuration_and_the_datasets_beside_it() -> None:
-    """Where the CLI looks (IMAGE_CONFIG_PATH, and jaws.access.infra_root's datasets/)
-    and where the foundation looks (local.datasets_path, beside its config_path)."""
-    assert "FROM generic AS jaws-cli" in [line for line, _ in _stages()]
-    assert _stage("jaws-cli") == [
-        f"COPY config {IMAGE_CONFIG_PATH}",
-        f"COPY datasets {IMAGE_CONFIG_PATH.parent / 'datasets'}",
-    ]
+def test_the_image_carries_no_configuration() -> None:
+    text = DOCKERFILE.read_text()
+    assert "AS generic" in text
+    for gone in ("AS jaws-cli", "COPY config", "COPY datasets"):
+        assert gone not in text, gone
 
 
 #: The platform's own stacks, at the repository root; the project stacks are stacks/*.
@@ -83,14 +79,14 @@ def test_the_image_ships_every_stack_where_the_cli_looks() -> None:
 
 
 def test_the_build_context_keeps_backends_lock_files_and_stack_tests_out() -> None:
-    """backend/prod.hcl names the owner's state bucket, and the stacks' tests/ hold
-    fixtures generated from the owner's configuration: neither may reach the public image."""
+    """A backend names a platform's state bucket (`jaws platform` writes the platform
+    stacks' from `state`), and the stacks' tests/ hold fixtures: neither may reach the
+    public image."""
     ignored = set((REPO_ROOT / ".dockerignore").read_text().split())
     assert {
         "**/backend",
         "**/tests",
         "**/.terraform",
         "**/.terraform.lock.hcl",
-        "owner-access",
     } <= ignored
     assert not ignored & {"stacks", *PLATFORM_STACKS, "config", "datasets", "src"}

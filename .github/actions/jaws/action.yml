@@ -1,35 +1,29 @@
 name: jaws
 description: >-
-  Runs one jaws command with the workspace mounted. Given `image`, a build of a
-  hub's image the job already resolved and pulled with `platform-image`, it
-  runs that build by its ID with the job's own credentials: it assumes no
-  role, logs in nowhere, reads no config/ and pulls nothing. Otherwise it runs
-  the versioned image in the private ECR repository: assumes the given CI role
-  through OIDC, logs in to ECR, pulls the image and runs it. The reusable
-  site-*.yml workflows in this repository are built on this action.
+  Runs one jaws command with the workspace mounted, in `image`: a build of a
+  platform's image that the job already resolved and pulled with
+  `platform-image`. It runs that build by its ID with the job's own
+  credentials: it assumes no role, logs in nowhere, reads no config/ and pulls
+  nothing. The reusable site-*.yml workflows in this repository are built on
+  this action.
 
 inputs:
   command:
     description: The command and its arguments, for example `plan` or `preview deploy --pr 7 --dist dist`.
     required: true
-  role-arn:
-    description: ARN of the CI role to assume, when no `image` is given. The tool checks it is the role the command expects.
-    required: false
-    default: ""
   image:
     description: >-
       The image ID, `sha256:` and 64 hex digits, of a build the job already
       resolved and pulled (`platform-image`'s `image-id`), run with
-      `--pull never` in place of the versioned image. A name is refused. The job
-      must already have assumed its role.
-    required: false
-    default: ""
+      `--pull never`. A name is refused. The job must already have assumed its
+      role.
+    required: true
   platform-commit:
-    description: The hub commit that built `image` (`platform-image`'s `platform-commit`), which the comments' footer names.
+    description: The platform commit that built `image` (`platform-image`'s `platform-commit`), which the comments' footer names.
     required: false
     default: ""
   platform-source:
-    description: The hub repository's URL (`platform-image`'s `platform-source`), for the footer's link to that commit.
+    description: The platform repository's URL (`platform-image`'s `platform-source`), for the footer's link to that commit.
     required: false
     default: ""
   github-token:
@@ -40,10 +34,6 @@ inputs:
     description: Console log at debug level. The debug log file is always written.
     required: false
     default: "false"
-  aws-region:
-    description: Region of the ECR repository and the sites.
-    required: false
-    default: us-east-1
   head-sha:
     description: Commit the run describes in comments and summaries (defaults to the pull request head or the pushed commit).
     required: false
@@ -66,67 +56,27 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Check the action has a role or an image
+    - name: Check the action has an image
       id: check
       shell: bash
       env:
-        ROLE_ARN: ${{ inputs.role-arn }}
         IMAGE: ${{ inputs.image }}
       run: |
-        if [[ -z "$ROLE_ARN" && -z "$IMAGE" ]]; then
-          echo "::error::the jaws action needs role-arn, or an image the job already pulled"
+        if [[ -z "$IMAGE" ]]; then
+          echo "::error::the jaws action needs an image the job already pulled"
           exit 1
         fi
         # A build is run by its ID, never by a name, which Docker would fetch. The classic
         # image store's config digest and the containerd store's manifest digest both
         # have this shape.
-        if [[ -n "$IMAGE" && ! "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        if [[ ! "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]; then
           echo "::error::image must be the image ID of a build the job pulled, sha256: and 64 hex digits, not a name"
           exit 1
         fi
-    # Without an image, today's steps: a project still on Jaws's own pin runs them.
-    - uses: aws-actions/configure-aws-credentials@v6
-      id: credentials
-      if: inputs.image == ''
-      with:
-        role-to-assume: ${{ inputs.role-arn }}
-        aws-region: ${{ inputs.aws-region }}
-        role-session-name: jaws-${{ github.run_id }}-${{ github.run_attempt }}
-    - uses: aws-actions/amazon-ecr-login@v2
-      id: ecr
-      if: inputs.image == ''
-    # ECR login reaches only the role's own registry: take the image
-    # repository and the primary account from the tool configuration (config/)
-    # at this action's own commit, and refuse a role in any other account.
-    - name: Resolve the account's image repository
-      id: image
-      if: inputs.image == ''
-      shell: bash
-      env:
-        CONFIG: ${{ github.action_path }}/../../../config
-      run: |
-        account=$(aws sts get-caller-identity --query Account --output text)
-        expected=$(yq -r '.aws.primary as $p | .aws.accounts[$p].account_id' "$CONFIG/aws.yaml")
-        if [[ "$account" != "$expected" ]]; then
-          echo "::error::the role is in account $account, not the primary account $expected (config/aws.yaml)"
-          exit 1
-        fi
-        repository=$(yq -r '.ecr.repository // ""' "$CONFIG/tool.yaml")
-        if [[ -z "$repository" ]]; then
-          echo "::error::config/tool.yaml names no image repository"
-          exit 1
-        fi
-        echo "jaws image repository for account $account: $repository"
-        echo "repository=$repository" >> "$GITHUB_OUTPUT"
     - name: jaws ${{ inputs.command }}
       id: run
       shell: bash
       env:
-        # Bumped by Release Please together with the package version, so the
-        # workflow ref a site pins and the image it runs are the same version.
-        IMAGE_TAG: v0.84.1 # x-release-please-version
-        REGISTRY: ${{ steps.ecr.outputs.registry }}
-        REPOSITORY: ${{ steps.image.outputs.repository }}
         IMAGE: ${{ inputs.image }}
         COMMAND: ${{ inputs.command }}
         DEBUG: ${{ inputs.debug }}
@@ -135,22 +85,12 @@ runs:
         JAWS_PLATFORM_SOURCE: ${{ inputs.platform-source }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
-        pull_flag=""
-        if [ -n "$IMAGE" ]; then
-          # The build the job resolved and pulled: run it by its ID, and never fetch
-          # anything in its place.
-          image="$IMAGE"
-          pull_flag="--pull never"
-        else
-          image="$REGISTRY/$REPOSITORY:$IMAGE_TAG"
-          echo "::group::docker pull $image"
-          docker pull --quiet "$image"
-          echo "::endgroup::"
-        fi
         debug_flag=""
         if [ "$DEBUG" = "true" ] || [ "${ACTIONS_STEP_DEBUG:-}" = "true" ]; then debug_flag="--debug"; fi
+        # The build the job resolved and pulled: run it by its ID, and never fetch
+        # anything in its place.
         # shellcheck disable=SC2086
-        docker run --rm $pull_flag \
+        docker run --rm --pull never \
           --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
           --env AWS_ACCESS_KEY_ID --env AWS_SECRET_ACCESS_KEY --env AWS_SESSION_TOKEN \
           --env AWS_REGION --env AWS_DEFAULT_REGION \
@@ -158,4 +98,4 @@ runs:
           --env JAWS_HEAD_SHA --env JAWS_PLATFORM_COMMIT --env JAWS_PLATFORM_SOURCE --env GH_TOKEN \
           --env GITHUB_OUTPUT=/github/output --volume "$GITHUB_OUTPUT:/github/output" \
           --env GITHUB_STEP_SUMMARY=/github/summary --volume "$GITHUB_STEP_SUMMARY:/github/summary" \
-          "$image" $debug_flag $COMMAND
+          "$IMAGE" $debug_flag $COMMAND

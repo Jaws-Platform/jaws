@@ -17,7 +17,7 @@ from tests.conftest import CONFIG_DIR
 def test_the_configuration_a_platform_s_image_holds_is_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """What every jaws-cli caller runs: no JAWS_CONFIG, the image's directory, and no
+    """What every platform-image caller runs: no JAWS_CONFIG, the image's directory, and no
     ./config in the working directory."""
     image_config = tmp_path / "image" / "etc" / "jaws" / "config"
     shutil.copytree(CONFIG_DIR, image_config)

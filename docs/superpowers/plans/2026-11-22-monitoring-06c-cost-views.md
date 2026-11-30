@@ -94,7 +94,7 @@ A tag-only run has every join tag on its cost rows and no record with its `run_k
 
 ## Test data
 
-`$MOD/tests/cost_views_rows.sql` is loaded by a new final section of `test-cost-sync-postgres.sh`. That section truncates `cost.lines`, `cost.run_events` and `cost.loads`, loads the rows, runs `sync`, and judges at `now = 2026-11-21T12:00:00Z` (last complete day Nov 18) unless a case says otherwise. Every AWS row is account `570327089884`, `production`.
+`$MOD/tests/cost_views_rows.sql` is loaded by a new final section of `test-cost-sync-postgres.sh`. That section truncates `cost.lines`, `cost.run_events` and `cost.loads`, loads the rows, runs `sync`, and judges at `now = 2026-11-21T12:00:00Z` (last complete day Nov 18) unless a case says otherwise. Every AWS row is account `<account-id>`, `production`.
 
 | Row | Provider | Day | Service / SKU | Tags (as stored) | Other | billed |
 |---|---|---|---|---|---|---|

@@ -48,7 +48,7 @@ with bot projects.
 
 ## Central guardrails
 
-What a project may ask for is decided in this repository, in the tool
+What a project may ask for is decided in the platform's hub, in the tool
 configuration (`config/`), never in the project's own file: the limits for
 every project in `config/bots.yaml`, and each project's allow-lists in its
 entry in `config/projects.yaml`:
@@ -62,13 +62,13 @@ tasks:
 # config/projects.yaml
 projects:
   Braveheart-Chess:
-    owner_id: "356866252"
+    owner_id: "<owner-id>"
     projects:
       braveheart-selfplay:
         description: Braveheart's self-play dataset and the datagen and relabel pipeline that grows it
         type: research
         repository: braveheart-selfplay
-        repository_id: "1459456470"
+        repository_id: "<repository-id>"
         instance_types: [c8a.xlarge, c8a.8xlarge, c8a.16xlarge]
         task_profiles: [cpu, datagen, relabel]
         datasets:
@@ -144,8 +144,8 @@ Then, in the hub, one pull request:
 
 Then, in the consumer and by the owner:
 
-5. Run **Bot apply** for the project. It creates the buckets, launch
-   templates, roles, network and log group.
+5. The hub runs its **Bot apply** for the project. It creates the buckets,
+   launch templates, roles, network and log group.
 6. Add the consumer's workflows, pinned to the release from step 4 or later.
    `remote-task.yml` reads `config/` from the pinned version, so an older pin
    has no entry for the project and refuses its file.
@@ -222,18 +222,18 @@ components:
 ```
 
 The matching entry in `config/projects.yaml` would be, under the repository's
-owner (`jwallace145` is already in the file with its `owner_id`):
+owner (`example-owner` is already in the file with its `owner_id`):
 
 ```yaml
 projects:
-  jwallace145:
-    owner_id: "35950238"
+  example-owner:
+    owner_id: "<owner-id>"
     projects:
       math-prover:
         description: Fine-tunes open-weight models on a GPU and checks the proofs
         type: research
         repository: math-prover
-        repository_id: "<gh api repos/jwallace145/math-prover --jq .id>"
+        repository_id: "<gh api repos/example-owner/math-prover --jq .id>"
         instance_types: [c8a.xlarge, g6e.xlarge, g6e.2xlarge, g6e.4xlarge]
         task_profiles: [cpu, train]
         datasets:
@@ -458,11 +458,14 @@ confirmed either.
 
 It needs **admin credentials** on the administrator's machine. The apply role
 cannot be used: it trusts only GitHub's `environment:prod`. It also needs a
-checkout of this repository, not of the consumer, which holds no Terraform. The
-stack is here, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
+checkout of `jaws` at the platform's pinned tag, run from the platform's hub,
+not of the consumer, which holds no Terraform; `JAWS_CONFIG` is the hub's
+`config/`, which the render script below reads (the CLI stops without it; the
+bot stack itself declares no configuration variable, only the rendered
+tfvars). The stack is in that checkout, and the rendered `terraform.tfvars.json` and `backend.hcl` exist
 only in a temporary directory that the CLI deletes unless the run failed and
 `JAWS_KEEP_WORKDIR=1` or debug logging is on. So render them with the CLI's code,
-from this repository's root, and with the Terraform version in
+from that checkout's root, and with the Terraform version in
 `src/jaws/product.yaml`:
 
 ```sh
@@ -471,6 +474,7 @@ work=$(mktemp -d)
 tar -C stacks/bot --exclude=.terraform -cf - . | tar -C "$work" -xf -
 uv run python - "$consumer_file" "$work" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -479,7 +483,7 @@ from jaws.settings import load_settings
 from jaws.site import load_site_config
 from jaws.stack import render_backend, render_tfvars
 
-settings = load_settings(Path("config"))
+settings = load_settings(Path(os.environ["JAWS_CONFIG"]))
 project = Project.from_config(load_site_config(Path(sys.argv[1])), settings)
 work = Path(sys.argv[2])
 (work / "terraform.tfvars.json").write_text(json.dumps(render_tfvars(project, settings), indent=2))

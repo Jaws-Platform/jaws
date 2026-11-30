@@ -124,22 +124,19 @@ footer is as it is outside a hub.
 
 ### `site-plan.yml`, `site-preview.yml` and `site-deploy.yml`
 
-Each takes the identity above as inputs, all optional with default `""`:
+Each takes the identity above as inputs, all three required, with no default:
 `platform-image`, `account-id` and `name-root`. Each also takes `check-prefix`,
 default `jaws`, the first word of the job's check name. Its role input
-(`plan-role-arn`, `preview-role-arn` or `apply-role-arn`) is optional too: it is
-needed without `platform-image`, and with it is an override that must be a role
+(`plan-role-arn`, `preview-role-arn` or `apply-role-arn`) is optional: empty, the
+role comes from the identity, and given, it is an override that must be a role
 in `account-id`. `site-preview.yml` also takes `artifact`, and `site-deploy.yml`
 `artifact` and `tag`. The comments' App is the platform's: `app-client-id` and
 the `app-private-key` secret.
 
-With an identity, a job builds its role with `platform-role`, assumes it,
-resolves the image once with `platform-image`, and runs every `jaws` step by
-that image's ID. Without one, it runs as it does at a pin from before hubs: the
-same `jaws-cli` image, the role input, and `config/` from the tool checkout.
-Releases from the takeover on push no `jaws-cli` image, so that path works only
-at a pin from before the takeover.
-Half an identity stops the job before any AWS call.
+A job builds its role with `platform-role`, assumes it, resolves the image once
+with `platform-image`, and runs every `jaws` step by that image's ID. There is no
+mode without an identity: a caller that passes none fails at the workflow call,
+before any AWS call. A caller that passes a wrong one stops at `platform-role`.
 
 A hub's caller for `site-plan`, with placeholder values. `app-client-id` is
 the App's client ID, a literal because it isn't secret and a project's run can't
@@ -171,12 +168,10 @@ jobs:
 ### `remote-task.yml` and `container-release.yml`
 
 Both take the same three inputs, `platform-image`, `account-id` and `name-root`,
-default `""`. With an identity, a job builds its role with `platform-role` (`task`
-or `release`), assumes it, resolves the hub's image with `platform-image` and
+required, with no default. A job builds its role with `platform-role` (`task` or
+`release`), assumes it, resolves the hub's image with `platform-image` and
 extracts its configuration to `.jaws-platform`, which the CLI then reads
 (`--config .jaws-platform/config`, with the image's infra root and commit).
-Without one, a job runs as it does at a pin from before hubs: the role from
-`config env`, and `config/` from the tool checkout.
 
 They run the CLI from source, with `uv` from the workflow's own commit, not
 from the image (ruling 14): `remote-task` needs the CLI itself to take the

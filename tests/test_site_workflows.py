@@ -1,8 +1,8 @@
 """The site workflows take the platform's identity and a check-name prefix.
 
-Without the new inputs a job runs as it did at the pins that exist today: the same
-`jaws-cli` image, the role inputs, `config/` from the tool checkout, and the check names the
-live sites require (`plan / jaws plan`, `preview / jaws preview deploy`).
+The identity is required: each job builds its role from it and runs the platform's image. The
+check names the live sites require (`plan / jaws plan`, `preview / jaws preview deploy`) stay
+the default.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ ROLE_ACTION = "./.jaws-tool/.github/actions/platform-role"
 IMAGE_ACTION = "./.jaws-tool/.github/actions/platform-image"
 JAWS_ACTION = "./.jaws-tool/.github/actions/jaws"
 CREDENTIALS = "aws-actions/configure-aws-credentials@v6"
-HAS_ROLE = "steps.role.outputs.arn != ''"
 
 
 def _inputs(workflow: str) -> dict[str, Any]:
@@ -77,15 +76,15 @@ def test_each_site_workflow_takes_the_platform_s_identity(workflow: str) -> None
     assert prefix.get("required", False) is False
     assert prefix["default"] == "jaws"
     for key in IDENTITY:
-        assert inputs[key]["default"] == ""
+        assert set(inputs[key]) == {"description", "required", "type"}, key
+        assert inputs[key]["required"] is True
         assert inputs[key]["type"] == "string"
-        assert inputs[key]["required"] is False
     for wf, _name in JOBS:
         if wf == workflow:
             role_input = inputs[SITE_JOBS[(wf, _name)][1]]
             assert role_input["required"] is False
             assert role_input["default"] == ""
-            assert "platform-image" in role_input["description"]
+            assert "account-id" in role_input["description"]
 
 
 @pytest.mark.parametrize(("workflow", "name"), JOBS)
@@ -98,35 +97,48 @@ def test_in_a_hub_the_role_comes_from_the_identity(workflow: str, name: str) -> 
         assert given[key] == "${{ inputs." + key + " }}"
     assert given["role"] == role
     assert given["role-arn"] == "${{ inputs." + _role_input + " }}"
+    assert "if" not in role_step
     (credentials,) = _steps(workflow, name, CREDENTIALS)
-    assert credentials["if"] == HAS_ROLE
+    assert "if" not in credentials
     assert credentials["with"]["role-to-assume"] == "${{ steps.role.outputs.arn }}"
     assert credentials["with"]["aws-region"] == "us-east-1"
     (image,) = _steps(workflow, name, IMAGE_ACTION)
-    assert image["if"] == HAS_ROLE
+    assert "if" not in image
     assert image["with"]["repository"] == "${{ inputs.platform-image }}"
     assert image["with"]["account-id"] == "${{ inputs.account-id }}"
 
 
-@pytest.mark.parametrize(("workflow", "name"), JOBS)
-def test_without_a_platform_image_a_site_job_runs_as_today(workflow: str, name: str) -> None:
-    _role, role_input, _rest = SITE_JOBS[(workflow, name)]
+#: The five project-facing workflows and the job of each that builds a role.
+FIVE_JOBS = [*JOBS, ("remote-task.yml", "task"), ("container-release.yml", "release")]
+FIVE = sorted({workflow for workflow, _ in FIVE_JOBS})
+
+
+@pytest.mark.parametrize("workflow", FIVE)
+def test_each_project_facing_workflow_needs_the_platform_s_identity(workflow: str) -> None:
+    for key in IDENTITY:
+        given = _inputs(workflow)[key]
+        assert given["required"] is True and given["type"] == "string", key
+        assert "default" not in given, key
+        assert given["description"], key
+
+
+@pytest.mark.parametrize(("workflow", "name"), FIVE_JOBS)
+def test_the_role_always_comes_from_the_identity(workflow: str, name: str) -> None:
     steps: list[dict[str, Any]] = job(workflow, name)["steps"]
-    (role_step,) = _steps(workflow, name, ROLE_ACTION)
-    condition = role_step["if"]
-    assert condition == (
-        "inputs.platform-image != '' || inputs.account-id != '' || inputs.name-root != ''"
-    )
-    fallback = "${{ steps.role.outputs.arn == '' && inputs." + role_input + " || '' }}"
+    for step in steps:
+        condition = str(step.get("if", ""))
+        for needle in (*IDENTITY, "steps.role.outputs.arn", "steps.platform.outputs.arn"):
+            assert needle not in condition, (step.get("name"), needle)
+        assert "config env" not in str(step.get("run", ""))
     for step in _steps(workflow, name, JAWS_ACTION):
-        assert step["with"]["role-arn"] == fallback
+        assert "role-arn" not in step["with"]
     # the role, credentials and image steps come after the tool checkout's verify step
     names = [s.get("name", "") for s in steps]
     verify = names.index("Check jaws is at this workflow's own commit")
-    for step in (role_step, *_steps(workflow, name, CREDENTIALS)):
+    roles = [s for s in steps if str(s.get("uses", "")).endswith("/platform-role")]
+    assert len(roles) == 1
+    for step in (*roles, *_steps(workflow, name, CREDENTIALS)):
         assert steps.index(step) > verify
-    for step in _steps(workflow, name, JAWS_ACTION):
-        assert "image" in step["with"]
 
 
 def test_the_comment_token_steps_name_the_comments_app() -> None:

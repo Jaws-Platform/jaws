@@ -1,8 +1,7 @@
-"""The composite action pins the image tag; Release Please bumps it with the
-package version. The reusable workflows carry no version at all: they check
-this repository out at `job.workflow_sha`, the commit of the reusable
-workflow itself, and use the action from that checkout, so a site's one pin
-(the workflow ref) selects the action and the image together.
+"""Release Please bumps the package version. The reusable workflows carry no version at
+all: they check this repository out at `job.workflow_sha`, the commit of the reusable
+workflow itself, and use the action from that checkout, so a site's one pin (the workflow
+ref) selects the tool.
 """
 
 from __future__ import annotations
@@ -60,17 +59,9 @@ def test_annotated_versions_match_the_package_version() -> None:
         assert set(versions) == {__version__}, f"{rel}: {versions} != {__version__}"
 
 
-def test_action_yml_uses_the_generic_updater() -> None:
+def test_release_please_bumps_only_the_package_version() -> None:
     config = json.loads((REPO_ROOT / "release-please-config.json").read_text())
-    yaml_entries = [
-        e
-        for e in config["packages"]["."]["extra-files"]
-        if (e if isinstance(e, str) else e["path"]).endswith((".yml", ".yaml"))
-    ]
-    assert yaml_entries, "action.yml must be an extra-file"
-    assert all(isinstance(e, dict) and e["type"] == "generic" for e in yaml_entries), (
-        "a .yml extra-file given as a plain string gets the YAML ($.version) updater"
-    )
+    assert config["packages"]["."]["extra-files"] == ["src/jaws/__init__.py"]
 
 
 def test_workflows_use_the_action_from_their_own_commit() -> None:
@@ -106,10 +97,8 @@ def _stack_files() -> list[Path]:
     return [
         *(REPO_ROOT / "foundation").glob("*.tf"),
         *(REPO_ROOT / "stacks").glob("*/*.tf"),
-        *(REPO_ROOT / "owner-access").glob("*.tf"),
         *(REPO_ROOT / "data-access").glob("*.tf"),
         *(REPO_ROOT / "monitoring").glob("*.tf"),
-        *(REPO_ROOT / "billing-export").glob("*.tf"),
         *(REPO_ROOT / "release-infra").glob("*.tf"),
     ]
 

@@ -389,7 +389,9 @@ class DnsSection(_Section):
 
 
 class EcrSection(_Section):
-    repository: str = Field(pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
+    #: The old `jaws-cli` image's repository. A platform whose image is its hub's leaves
+    #: it out, and the foundation creates no such repository.
+    repository: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
     keep_release_images: int = Field(ge=1)
     expire_untagged_after_days: int = Field(ge=1)
 
@@ -826,7 +828,7 @@ class MonitoringCost(_Section):
     bucket: str = Field(pattern=_S3_BUCKET)
     #: Deny overwrites and deletes under raw/; on once the first deliveries are checked.
     protect_raw: bool = False
-    #: The organization's AWS bill (the owner's billing-export/ root delivers it).
+    #: The organization's AWS bill, which the platform's owner exports into the bucket.
     aws: bool = True
     #: Databricks' billing, exported by a job on the shared workspace.
     databricks: bool = False
@@ -947,7 +949,7 @@ class MonitoringSection(_Section):
 class ProjectGuardrails(_Section):
     """What one project's task launch role and buckets are approved for.
 
-    Reviewed in this repository; the project's own file cannot widen any of it.
+    Reviewed in the platform's hub; the project's own file cannot widen any of it.
     """
 
     instance_types: tuple[str, ...] = ()
@@ -1201,7 +1203,7 @@ class Settings(_Section):
                     f"platform.hub.image {hub.image} is project {key!r}'s repository "
                     f"({root}-<project>): its release role could push the hub image"
                 )
-        if hub.image == self.ecr.repository:
+        if self.ecr.repository is not None and hub.image == self.ecr.repository:
             raise ValueError(
                 f"platform.hub.image {hub.image} is ecr.repository's; "
                 "the hub image needs its own repository"

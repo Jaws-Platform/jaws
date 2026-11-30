@@ -164,11 +164,11 @@ aws s3 cp --only-show-errors FILE s3://jaws-braveheart-nnue/data/selfplay/v1/...
 
 ## Reading the data
 
-Run these from your machine with the admin profile ([owner access](owner-access.md)):
+Run these from your machine with the admin profile (see the platform's runbook, in its hub):
 
 ```sh
-aws sso login --profile jwall-admin
-export AWS_PROFILE=jwall-admin
+aws sso login --profile <admin-profile>
+export AWS_PROFILE=<admin-profile>
 B=s3://jaws-braveheart-nnue/data
 
 # Generations and runs

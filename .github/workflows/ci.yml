@@ -110,6 +110,9 @@ jobs:
       - name: tflint
         env:
           GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
+          # The foundation refuses to run without a configuration (config_path), so lint it against the neutral fixture.
+          TF_VAR_config_path: ${{ github.workspace }}/tests/fixtures/platform
+          TF_VAR_datasets_path: ${{ github.workspace }}/tests/fixtures/datasets
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --recursive
@@ -160,41 +163,6 @@ jobs:
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
 
-
-  owner-access-stack:
-    # The owner's Identity Center access (owner-access/). Validated, linted and
-    # tested against a mocked provider here; never planned or applied by CI, by
-    # design: no CI role may read Identity Center or this stack's state.
-    name: Owner access stack validate, tflint, test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: owner-access
-    steps:
-      - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "~1.14"
-      - name: terraform init (no backend)
-        uses: ./.github/actions/terraform-init
-        with:
-          args: -backend=false
-          working-directory: owner-access
-      - name: terraform validate
-        run: terraform validate -no-color
-      - name: terraform test (mock provider, no AWS credentials)
-        run: terraform test -no-color
-      - uses: terraform-linters/setup-tflint@v6
-        with:
-          tflint_version: latest
-      - name: tflint
-        env:
-          GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
-        run: |
-          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
-          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
 
   data-access-stack:
     # The reconcile (data-access/): validated, linted and tested against mocked
@@ -262,42 +230,7 @@ jobs:
       - name: tflint
         env:
           GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
-        run: |
-          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
-          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
-
-  billing-export-stack:
-    # The organization's AWS billing export (billing-export/), the owner's root
-    # in the management account. Validated, linted and tested against a mocked
-    # provider here; never planned or applied by CI, by design: no CI role may
-    # reach the management account or this root's state.
-    name: Billing export validate, tflint, test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: billing-export
-    steps:
-      - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "~1.14"
-      - name: terraform init (no backend)
-        uses: ./.github/actions/terraform-init
-        with:
-          args: -backend=false
-          working-directory: billing-export
-      - name: terraform validate
-        run: terraform validate -no-color
-      - name: terraform test (mock provider, no AWS credentials)
-        run: terraform test -no-color
-      - uses: terraform-linters/setup-tflint@v6
-        with:
-          tflint_version: latest
-      - name: tflint
-        env:
-          GITHUB_TOKEN: ${{ github.token }} # plugin downloads hit the unauthenticated API limit on shared runners
+          TF_VAR_config_path: ${{ github.workspace }}/tests/fixtures/platform # the stack refuses to run without a configuration
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
@@ -469,16 +402,6 @@ jobs:
           build-args: TERRAFORM_VERSION=${{ steps.config.outputs.terraform_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Build the jaws-cli image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: jaws-cli
-          push: false
-          load: true
-          tags: jaws:ci-cli
-          build-args: TERRAFORM_VERSION=${{ steps.config.outputs.terraform_version }}
-          cache-from: type=gha
       - name: Smoke test (the generic image holds no configuration)
         run: docker run --rm --network none --entrypoint sh jaws:ci -c 'test ! -e /etc/jaws'
       - name: Smoke test (without a configuration, the CLI says where it looks)
@@ -492,10 +415,6 @@ jobs:
             echo "::error::expected exit 2 naming JAWS_CONFIG and /etc/jaws/config, got exit $status"
             exit 1
           }
-      - name: Smoke test (the jaws-cli image holds the configuration and the datasets where the CLI and the stacks look)
-        run: |
-          docker run --rm --network none --entrypoint sh jaws:ci-cli -c \
-            'test -f /etc/jaws/datasets/README.md && ls /etc/jaws/config/*.yaml'
       - name: Smoke test (validate a fixture site offline, inside the image)
         run: |
           # A writable copy: the tool writes its artifacts and debug log into the workspace.
@@ -560,7 +479,7 @@ jobs:
         run: |
           printf '## Image size\n\n' >> "$GITHUB_STEP_SUMMARY"
           failed=0
-          for image in jaws:ci jaws:ci-cli; do
+          for image in jaws:ci; do
             uncompressed=$(docker image inspect "$image" --format '{{.Size}}')
             compressed=$(docker save "$image" | gzip -1 | wc -c)
             u_mb=$((uncompressed / 1024 / 1024)); c_mb=$((compressed / 1024 / 1024))

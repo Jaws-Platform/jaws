@@ -49,8 +49,10 @@ with a pointer back here.
    `databricks.enabled` is true, a nil-UUID ID or an `@example.com` metastore
    admin left in `config/databricks.yaml` stops the CLI from loading it and
    fails the foundation plan, so fill them in before flipping it.
-4. **Store the secret.** From a checkout of this repository, in the owner's
-   shell with AWS credentials:
+4. **Store the secret.** From the platform's hub, in its checkout of `jaws`
+   at the pinned tag, in the owner's shell with AWS credentials and
+   `JAWS_CONFIG` set to the hub's `config/` (the CLI stops without a
+   configuration):
 
    ```sh
    uv run jaws --file tests/fixtures/bots/databricks-poc.yaml databricks credentials set
@@ -360,8 +362,8 @@ read-only, by any number of Databricks workspace projects. Three parties each
 own one piece, and nothing in the tool configuration (`config/`) names a
 consumer:
 
-1. **Onboarding, by the platform.** One file in this repository,
-   `datasets/<owner>/<name>.yaml` ([datasets/README.md](../datasets/README.md)),
+1. **Onboarding, by the platform.** One file in the platform's hub,
+   `datasets/<owner>/<name>.yaml` (see the platform's runbook, in its hub),
    registers the dataset once. The foundation creates its read-only IAM role,
    storage credential and external location, all named
    `<name_root>-ds-<owner>-<name>`, through the shared host, and binds them
@@ -883,8 +885,8 @@ Terraform's own assignment (in the account stack) collides. Either disable
 metastore auto-assignment for the account and re-run `apply`, or have the owner
 import the existing assignment into the account stack's state:
 
-1. In the owner's shell, with admin AWS credentials (the `jwall-admin`
-   profile, [owner access](owner-access.md)), export
+1. In the owner's shell, with admin AWS credentials (the owner's admin
+   profile, see the platform's runbook, in its hub), export
    `DATABRICKS_ACCOUNT_ID` and `DATABRICKS_CLIENT_ID` (from
    `config/databricks.yaml`) and
    `DATABRICKS_CLIENT_SECRET` (from `/jaws/databricks/client-secret`).

@@ -1,7 +1,7 @@
 # The monitoring and cost platform's account half (config/monitoring.yaml,
 # docs/monitoring.md). The stack itself is monitoring/'s, applied in the same
-# release right after this one; the organization's AWS export is the owner's
-# billing-export/ root, in the management account. Without the monitoring
+# release right after this one; the organization's AWS export is the platform
+# owner's, in the management account. Without the monitoring
 # section none of this exists.
 #
 #   billing bucket             monitoring.cost.bucket: every billing source delivers
@@ -29,7 +29,7 @@ locals {
   monitoring_cost = try(local.monitoring.cost, null)
 
   # The organization's management account, the payer whose export covers every
-  # account: billing-export/ creates the export there.
+  # account: the platform's owner creates the export there.
   management_account_id = one([for account in values(local.tool_config.aws.accounts) : account.account_id if account.type == "management"])
 
   billing_bucket = local.monitoring_cost == null ? null : {

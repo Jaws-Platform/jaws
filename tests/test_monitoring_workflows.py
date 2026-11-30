@@ -1,7 +1,7 @@
 """The monitoring stack is checked here, and a hub plans and applies it.
 
-CI validates, tests and lints monitoring/ and billing-export/ against mock providers,
-without credentials, and its checks for them are required. A hub's pull requests plan
+CI validates, tests and lints monitoring/ against mock providers, without
+credentials, and its check for it is required. A hub's pull requests plan
 monitoring/ and its release applies it (docs/platform-workflows.md).
 """
 
@@ -26,9 +26,9 @@ def _uses(step: dict[str, Any], action: str) -> bool:
     return str(step.get("uses", "")).startswith(action)
 
 
-def test_ci_validates_tests_and_lints_both_roots_without_credentials() -> None:
+def test_ci_validates_tests_and_lints_the_root_without_credentials() -> None:
     jobs = _jobs("ci.yml")
-    for root in ("monitoring", "billing-export"):
+    for root in ("monitoring",):
         job = jobs[f"{root}-stack"]
         assert job["defaults"]["run"]["working-directory"] == root
         assert job["permissions"] == {"contents": "read"}
@@ -43,16 +43,13 @@ def test_ci_validates_tests_and_lints_both_roots_without_credentials() -> None:
             assert not re.search(r"terraform (plan|apply|destroy)", str(step.get("run", ""))), root
 
 
-def test_the_monitoring_checks_are_required() -> None:
-    """A pull request that breaks monitoring/ or billing-export/ can't merge:
-    their CI jobs are required checks, under their exact job names."""
+def test_the_monitoring_check_is_required() -> None:
+    """A pull request that breaks monitoring/ can't merge: its CI job is a required
+    check, under its exact job name."""
     script = (REPO_ROOT / "scripts" / "apply-repo-settings.sh").read_text()
     required = set(re.findall(r'\{ "context": "([^"]+)" \}', script))
     ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text())
     names = {job.get("name") for job in ci["jobs"].values()}
-    for check in (
-        "Monitoring stack validate, tflint, test",
-        "Billing export validate, tflint, test",
-    ):
+    for check in ("Monitoring stack validate, tflint, test",):
         assert check in names, f"no ci.yml job is named {check!r}"
         assert check in required, f"{check!r} is not a required check"
