@@ -8,7 +8,13 @@ from typing import Any
 from tests.workflow_steps import WORKFLOWS, required_checks, workflow_document
 
 OWN = {"ci.yml", "release-please.yml"}
-PLATFORM_CHECKS = {"Terraform plan", "Monitoring plan", "Data access plan", "Databricks projects"}
+PLATFORM_CHECKS = {
+    "Terraform plan",
+    "Monitoring plan",
+    "Email plan",
+    "Data access plan",
+    "Databricks projects",
+}
 
 
 def _triggers(name: str) -> set[str]:

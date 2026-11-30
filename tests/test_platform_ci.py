@@ -4,8 +4,8 @@ The candidate job builds the pull request as the hub's image, checks the hub ins
 offline, and passes it to every plan job as this run's artifact. It is never pushed (ruling
 5): an ECR push grant can't be limited by tag, so a pull request role that could push a
 candidate could also move `current`. Every plan runs with the candidate (spec 6.3, 6.5): the
-foundation, monitoring, data access, and every site, bot, research and Databricks project,
-each as its own plan role.
+foundation, monitoring, email, data access, and every site, bot, research and Databricks
+project, each as its own plan role.
 
 `platform-base` reads the Dockerfile's pinned Jaws base as `jaws platform check` reads it,
 and asks ECR Public whether that pin is still published. `platform-build` builds the
@@ -47,6 +47,7 @@ CI = "platform-ci.yml"
 PLAN_ROLES = {
     "foundation": "infra",
     "monitoring": "monitoring",
+    "email": "email",
     "data-access": "data-access",
     "projects": "${{ matrix.project }}",
 }
@@ -273,6 +274,7 @@ def test_the_hub_is_checked_inside_its_candidate(
             "config",
             "env",
             "--monitoring",
+            "--email",
             "--databricks",
             "--brand",
             "--platform",
@@ -318,6 +320,7 @@ def test_the_hub_is_checked_inside_its_candidate(
         "config",
         "env",
         "--monitoring",
+        "--email",
         "--databricks",
         "--brand",
         "--platform",
@@ -327,7 +330,7 @@ def test_the_hub_is_checked_inside_its_candidate(
     assert written["name_root"] == "jaws"
     assert written["platform_image"] == "jaws-platform"
     outputs = job(CI, "candidate")["outputs"]
-    for key in ("name_root", "monitoring", "databricks", "platform_image"):
+    for key in ("name_root", "monitoring", "email", "databricks", "platform_image"):
         assert key in written, key
         assert outputs[key] == "${{ steps.env.outputs." + key + " }}"
     assert "account_id" not in outputs, "GitHub drops a job output that holds a masked value"
@@ -355,6 +358,7 @@ NAMES = {
     "candidate": "Platform check",
     "foundation": "Terraform plan",
     "monitoring": "Monitoring plan",
+    "email": "Email plan",
     "data-access": "Data access plan",
     "projects": (
         "${{ matrix.type == 'databricks' && 'Databricks' || matrix.type == 'site' && 'Site' "
@@ -364,12 +368,14 @@ NAMES = {
 COMMANDS = {
     "foundation": "platform plan foundation",
     "monitoring": "platform plan monitoring",
+    "email": "email plan",
     "data-access": "platform plan data-access --base-registry .base/datasets",
     "projects": "--file .consumer/jaws.yaml plan",
 }
 HEADERS = {
     "foundation": "terraform-plan",
     "monitoring": "monitoring-plan",
+    "email": "email-plan",
     "data-access": "data-access-plan",
     "projects": (
         "${{ matrix.type == 'databricks' && 'databricks' || matrix.type == 'site' && 'site' "
@@ -393,9 +399,12 @@ def test_every_platform_stack_and_project_is_planned() -> None:
         "fail-fast": False,
         "matrix": {"include": "${{ fromJSON(needs.candidate.outputs.projects) }}"},
     }
-    monitoring = " ".join(str(jobs["monitoring"]["if"]).split())
-    assert "needs.candidate.outputs.monitoring == 'configured'" in monitoring
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in monitoring
+    for gated in ("monitoring", "email"):
+        condition = " ".join(str(jobs[gated]["if"]).split())
+        assert condition == (
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+            f"needs.candidate.outputs.{gated} == 'configured'"
+        ), gated
     assert jobs["data-access"]["if"] == "github.event.pull_request.user.login != 'dependabot[bot]'"
     assert "if" not in jobs["foundation"]
 
@@ -520,32 +529,53 @@ def test_a_candidate_that_names_no_account_stops_the_job(tmp_path: Path, printed
     assert output == ""
 
 
-def test_monitoring_is_planned_once_its_role_exists(tmp_path: Path) -> None:
-    """Until the release that creates the stack's roles, the plan is skipped with a notice,
+#: The plans skipped with a notice until their roles exist: the role a skip names, and what
+#: its notice and summary say.
+ROLE_GATED = {
+    "monitoring": (
+        "arn:aws:iam::123456789012:role/acme-monitoring-ci-plan",
+        "the monitoring plan runs after the release that creates the stack's roles",
+        "## Monitoring plan skipped",
+    ),
+    "email": (
+        "arn:aws:iam::123456789012:role/acme-email-ci-plan",
+        "the email plan runs after the release that creates the email roles",
+        "## Email plan skipped",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(ROLE_GATED))
+def test_a_gated_plan_runs_once_its_role_exists(tmp_path: Path, name: str) -> None:
+    """Until the release that creates the plan's role, the plan is skipped with a notice,
     as ci.yml's is."""
-    assume = _one("monitoring", CREDENTIALS)
+    role, notice, heading = ROLE_GATED[name]
+    assume = _one(name, CREDENTIALS)
     assert assume["id"] == "assume"
     assert assume["continue-on-error"] is True
-    skip = _by_id("monitoring", "skip")
+    assert assume["with"]["role-session-name"] == (
+        f"gha-{name}-plan-pr-${{{{ github.event.pull_request.number }}}}"
+    )
+    skip = _by_id(name, "skip")
     assert skip["if"] == "steps.assume.outcome != 'success'"
     assert skip["env"] == {"ROLE": "${{ steps.role.outputs.arn }}"}
     summary = tmp_path / "summary.md"
     summary.write_text("")
-    role = "arn:aws:iam::123456789012:role/acme-monitoring-ci-plan"
     result, output = run_step(
         CI,
-        "monitoring",
+        name,
         "skip",
         cwd=tmp_path,
         env={"ROLE": role, "GITHUB_STEP_SUMMARY": str(summary)},
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.startswith(f"::notice::could not assume {role}")
-    assert "## Monitoring plan skipped" in summary.read_text()
+    assert result.stdout.splitlines() == [f"::notice::could not assume {role}; {notice}"]
+    assert heading in summary.read_text()
     assert output == ""
-    assert "if" not in _one("monitoring", IMAGE), "loaded before the role, for its account"
-    assert _one("monitoring", JAWS)["if"] == "steps.assume.outcome == 'success'"
-    assert _position("monitoring", assume) < _position("monitoring", skip)
+    assert "if" not in _one(name, IMAGE), "loaded before the role, for its account"
+    assert _one(name, JAWS)["if"] == "steps.assume.outcome == 'success'"
+    assert "continue-on-error" not in _one(name, JAWS), "a refusal fails the check"
+    assert _position(name, assume) < _position(name, skip)
 
 
 @pytest.mark.parametrize(

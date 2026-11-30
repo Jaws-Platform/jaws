@@ -3,12 +3,12 @@
 
 A release is gated, as `jaws`'s is: merging the hub's Release Please PR releases. The `image`
 job builds the release commit and pushes it as `sha-<commit>`, a tag that never moves, and a
-re-run finds its own build. The foundation, then monitoring, are applied with that build, by
-its digest, never with whatever `current` names. `current` moves once the foundation's apply
-succeeds, without waiting for monitoring's (ruling 7), and `live` follows, moved by the hub's
-mover App, never the release App (ruling 8). A re-run of an older release's job, once a newer
-release is live, stops before it changes anything. A rollback moves both to a kept build,
-`live` by force, and applies nothing (ruling 9).
+re-run finds its own build. The foundation, then monitoring, then email are applied with that
+build, by its digest, never with whatever `current` names. `current` moves once the
+foundation's apply succeeds, without waiting for monitoring's (ruling 7), and `live` follows,
+moved by the hub's mover App, never the release App (ruling 8). A re-run of an older
+release's job, once a newer release is live, stops before it changes anything. A rollback
+moves both to a kept build, `live` by force, and applies nothing (ruling 9).
 
 `platform-move`'s scripts, the steps that look a build up, and the checks on the `image`
 job's outputs run here as Actions runs them, with stand-ins for `aws`, `gh`, `docker` and
@@ -48,12 +48,18 @@ ECR_LOGIN = "aws-actions/amazon-ecr-login"
 APP_TOKEN = "actions/create-github-app-token"
 
 #: The jobs of a release that change something, in the order they run.
-CHANGING = ["image", "apply", "current", "live", "monitoring-apply"]
+CHANGING = ["image", "apply", "current", "live", "monitoring-apply", "email-apply"]
 #: monitoring-apply's condition: after the moves, whatever they did, once the foundation's
 #: apply has succeeded and the build's configuration has a monitoring section.
 AFTER_THE_MOVES = (
     "${{ !cancelled() && needs.apply.result == 'success' && "
     "needs.image.outputs.monitoring == 'configured' }}"
+)
+#: email-apply's: the same, once the build's configuration has an email section, whatever
+#: monitoring-apply did.
+AFTER_MONITORING = (
+    "${{ !cancelled() && needs.apply.result == 'success' && "
+    "needs.image.outputs.email == 'configured' }}"
 )
 RELEASED = "needs.release-please.outputs.release_created == 'true'"
 #: The build and the release commit the later jobs of a release read from the image job.
@@ -314,6 +320,7 @@ NAMES = {
     "image": "Build the platform image (${{ needs.release-please.outputs.tag_name }})",
     "apply": "Terraform apply (${{ needs.image.outputs.tag }})",
     "monitoring-apply": "Monitoring apply (${{ needs.image.outputs.tag }})",
+    "email-apply": "Email apply (${{ needs.image.outputs.tag }})",
     "current": "Move current to ${{ needs.image.outputs.tag }}",
     "live": "Move live to ${{ needs.image.outputs.tag }}",
 }
@@ -367,6 +374,26 @@ def test_monitoring_is_applied_after_the_moves_whatever_they_did() -> None:
     assert "monitoring-apply" not in _requires(RELEASE, "current")
 
 
+def test_email_is_applied_last_whatever_monitoring_did() -> None:
+    """The release's last job: after monitoring's apply, whatever it did, once the
+    foundation's apply has succeeded. Nothing waits for it, so a failed email apply holds
+    back nothing."""
+    email = job(RELEASE, "email-apply")
+    assert _needs(email) == ["image", "apply", "live", "monitoring-apply"]
+    assert email["if"] == AFTER_MONITORING
+    for name in CHANGING[:-1]:
+        assert "email-apply" not in _requires(RELEASE, name), name
+
+
+def test_a_skipped_or_failed_monitoring_apply_does_not_skip_email_s() -> None:
+    """Without `!cancelled()` a skipped or failed need skips the job: the condition holds
+    `!cancelled()`, and reads neither monitoring-apply's result nor its gate."""
+    condition = str(job(RELEASE, "email-apply")["if"])
+    assert condition.startswith("${{ !cancelled() && ")
+    assert "monitoring" not in condition
+    assert "needs.apply.result == 'success'" in condition
+
+
 def test_current_moves_only_after_the_foundation_s_apply() -> None:
     """Not after monitoring's (ruling 7): a failed monitoring apply holds nothing back. And
     current first, then live."""
@@ -399,7 +426,7 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
     assert {name: spec["name"] for name, spec in jobs.items()} == NAMES
     assert list(jobs) == ["release-please", *CHANGING]
     assert job(RELEASE, "image")["outputs"]["tag"] == "${{ needs.release-please.outputs.tag_name }}"
-    for name in ("image", "apply", "monitoring-apply", "current"):
+    for name in ("image", "apply", "monitoring-apply", "email-apply", "current"):
         assert jobs[name]["permissions"] == {"contents": "read", "id-token": "write"}, name
         assert _environment(jobs[name]) == "prod", name
     assert jobs["live"]["permissions"] == {"contents": "read"}, "live takes no AWS role"
@@ -800,28 +827,31 @@ def test_a_push_ecr_does_not_have_stops_the_release(
     assert ran.output == "", "no digest: no later job runs"
 
 
-def test_monitoring_is_applied_once_the_build_s_configuration_has_it(
+def test_monitoring_and_email_are_applied_once_the_build_s_configuration_has_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The gate comes from the release's own build, offline: what the CLI prints for the
-    fixture's configuration, which has a monitoring section."""
+    """The gates come from the release's own build, offline: what the CLI prints for the
+    fixture's configuration, which has a monitoring and an email section."""
     env = _by_id(RELEASE, "image", "env")
     assert env["env"] == {
         "IMAGE_ID": "${{ steps.image.outputs.image-id || steps.build.outputs.image-id }}"
     }
     printed = tmp_path / "env.txt"
-    printed.write_text(_printed(tmp_path, monkeypatch, "config", "env", "--monitoring"))
+    printed.write_text(_printed(tmp_path, monkeypatch, "config", "env", "--monitoring", "--email"))
     ran = _step(tmp_path, RELEASE, "image", "env", IMAGE_ID=CONFIG_DIGEST, FAKE_ENV=str(printed))
     assert ran.result.returncode == 0, ran.result.stdout + ran.result.stderr
     assert ran.calls == [
-        f"docker run --rm --network none --pull never {CONFIG_DIGEST} config env --monitoring"
+        f"docker run --rm --network none --pull never {CONFIG_DIGEST} "
+        "config env --monitoring --email"
     ]
     written = dict(line.split("=", 1) for line in ran.output.splitlines())
     assert written["monitoring"] == "configured"
-    assert job(RELEASE, "image")["outputs"]["monitoring"] == "${{ steps.env.outputs.monitoring }}"
-    condition = job(RELEASE, "monitoring-apply")["if"]
-    assert "needs.image.outputs.monitoring == 'configured'" in condition
-    assert "image" in _needs(job(RELEASE, "monitoring-apply"))
+    assert written["email"] == "configured"
+    for gate, name in (("monitoring", "monitoring-apply"), ("email", "email-apply")):
+        assert job(RELEASE, "image")["outputs"][gate] == "${{ steps.env.outputs." + gate + " }}"
+        condition = job(RELEASE, name)["if"]
+        assert f"needs.image.outputs.{gate} == 'configured'" in condition, name
+        assert "image" in _needs(job(RELEASE, name)), name
 
 
 # -- the applies ----------------------------------------------------------------------
@@ -832,6 +862,7 @@ def test_monitoring_is_applied_once_the_build_s_configuration_has_it(
     [
         ("apply", "infra", "platform apply foundation"),
         ("monitoring-apply", "monitoring", "platform apply monitoring"),
+        ("email-apply", "email", "email apply"),
     ],
 )
 def test_the_applies_run_the_release_s_build_by_digest(
@@ -867,6 +898,7 @@ def test_the_applies_run_the_release_s_build_by_digest(
 CHECKED = {
     "apply": {"DIGEST": BUILD_DIGEST},
     "monitoring-apply": {"DIGEST": BUILD_DIGEST},
+    "email-apply": {"DIGEST": BUILD_DIGEST},
     "current": {"DIGEST": BUILD_DIGEST, "COMMIT": BUILD_COMMIT},
     "live": {"DIGEST": BUILD_DIGEST, "COMMIT": BUILD_COMMIT},
 }
@@ -927,7 +959,7 @@ def test_a_release_or_rollback_is_never_cancelled() -> None:
 
 #: The jobs that apply or move the release's build. Each first checks that no newer release is
 #: live, so a re-run of an older release's failed job stops before it changes anything.
-GUARDED = ["apply", "current", "monitoring-apply"]
+GUARDED = ["apply", "current", "monitoring-apply", "email-apply"]
 #: The check's environment: the release commit, and the job's own token, which reads live.
 NEWEST = {"COMMIT": BUILD_COMMIT, "GH_TOKEN": "${{ github.token }}"}
 #: The check's first call, the branch live's lookup: only its 404 means the hub's first
