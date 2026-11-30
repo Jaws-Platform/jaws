@@ -62,7 +62,8 @@ class FakeProvider:
     given to `create_mailbox` are kept apart, in `passwords`, never in a tuple.
     A method named in `already` makes its change and then raises `AlreadyDone`, as a
     provider does when an earlier run already made it. `verify_after` is how many
-    `domain()` reads after `verify_ownership` the ownership turns verified (None: never).
+    `verify_ownership` calls answer False before one answers True (None: never);
+    `record_checks` is what `verify_mx`, `verify_spf` and `verify_dkim` answer.
     """
 
     def __init__(
@@ -74,6 +75,7 @@ class FakeProvider:
         capabilities: Capabilities = ZOHO_CAPABILITIES,
         already: frozenset[str] = frozenset(),
         verify_after: int | None = 0,
+        record_checks: bool = True,
     ) -> None:
         self.capabilities = capabilities
         self.state = state
@@ -82,9 +84,9 @@ class FakeProvider:
         self.already = already
         self.verify_after = verify_after
         self.calls: list[tuple[str, ...]] = []
+        self.record_checks = record_checks
         self.passwords: list[str] = []
-        self._asked = False
-        self._reads_since_asked = 0
+        self._ownership_asks = 0
 
     @property
     def writes(self) -> list[tuple[str, ...]]:
@@ -103,10 +105,6 @@ class FakeProvider:
     # Reads.
     def domain(self, name: str) -> DomainState | None:
         self.calls.append(("domain", name))
-        if self.state is not None and self._asked and not self.state.ownership_verified:
-            self._reads_since_asked += 1
-            if self.verify_after is not None and self._reads_since_asked > self.verify_after:
-                self.state = dataclasses.replace(self.state, ownership_verified=True)
         return self.state
 
     def mailboxes(self, domain: str) -> list[Mailbox]:
@@ -152,23 +150,27 @@ class FakeProvider:
 
     def verify_ownership(self, domain: str) -> bool:
         self._write("verify_ownership", domain)
-        self._asked = True
-        return False
+        self._ownership_asks += 1
+        if self.verify_after is None or self._ownership_asks <= self.verify_after:
+            return False
+        if self.state is not None:
+            self.state = dataclasses.replace(self.state, ownership_verified=True)
+        return True
 
     def enable_hosting(self, domain: str) -> None:
         self._write("enable_hosting", domain)
 
     def verify_mx(self, domain: str) -> bool:
         self._write("verify_mx", domain)
-        return True
+        return self.record_checks
 
     def verify_spf(self, domain: str) -> bool:
         self._write("verify_spf", domain)
-        return True
+        return self.record_checks
 
     def verify_dkim(self, domain: str, selector: DkimSelector) -> bool:
         self._write("verify_dkim", domain, selector.selector)
-        return True
+        return self.record_checks
 
     def make_dkim_default(self, domain: str, selector: DkimSelector) -> None:
         self._write("make_dkim_default", domain, selector.selector)

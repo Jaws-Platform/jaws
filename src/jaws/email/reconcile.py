@@ -285,14 +285,12 @@ def _selector(state: DomainState | None, name: str) -> DkimSelector:
     raise RunError(f"DKIM selector {name} is no longer at the provider; re-run the job")
 
 
-def _wait_for_ownership(
+def _verify_ownership(
     domain: str, provider: Provider, logger: Logger, sleep: Callable[[float], None]
 ) -> None:
+    """Ask the provider to verify ownership, again every 20 s, for up to 180 s."""
     waited = 0.0
-    while True:
-        state = provider.domain(domain)
-        if state is not None and state.ownership_verified:
-            return
+    while not provider.verify_ownership(domain):
         if waited >= VERIFY_TIMEOUT:
             raise RunError(
                 f"{domain} isn't verified {int(VERIFY_TIMEOUT)} s after asking; "
@@ -301,6 +299,9 @@ def _wait_for_ownership(
         logger.info("waiting for %s to be verified (%d s so far)", domain, int(waited))
         sleep(VERIFY_INTERVAL)
         waited += VERIFY_INTERVAL
+
+
+_RECORDS = {"verify-mx": "MX", "verify-spf": "SPF", "verify-dkim": "DKIM"}
 
 
 def apply(
@@ -318,12 +319,14 @@ def apply(
         )
     domain = plan.domain
     done: list[Change] = []
-    domain_changes = [c for c in plan.changes if c.kind in _DOMAIN_KINDS]
-    for change in domain_changes:
+    for change in plan.changes:
+        if change.kind not in _DOMAIN_KINDS:
+            continue
         logger.info("%s %s %s", change.kind, domain, change.detail)
         result: bool | None = None
         if change.kind == "verify-ownership":
-            result = provider.verify_ownership(domain)
+            # Nothing else runs for a domain whose ownership isn't verified.
+            _verify_ownership(domain, provider, logger, sleep)
         elif change.kind == "enable-hosting":
             provider.enable_hosting(domain)
         elif change.kind == "verify-mx":
@@ -335,10 +338,17 @@ def apply(
         else:
             provider.make_dkim_default(domain, _selector(plan.state, change.detail))
         if result is False:
-            logger.info("%s %s: not passed yet", change.kind, domain)
+            record = _RECORDS[change.kind]
+            if change.kind == "verify-dkim":
+                record = f"DKIM selector {change.detail}"
+            logger.warning(
+                "%s didn't verify the %s record of %s yet (DNS may still be propagating); "
+                "the next apply asks again",
+                section.provider,
+                record,
+                domain,
+            )
         done.append(change)
-    if domain_changes:
-        _wait_for_ownership(domain, provider, logger, sleep)
 
     mailboxes = dict(plan.observed)
     names = {section.address(n).lower(): n for n in section.mailboxes}

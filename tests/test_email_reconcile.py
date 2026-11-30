@@ -390,29 +390,50 @@ def test_apply_refuses_to_start_with_refusals() -> None:
     assert provider.writes == []
 
 
-def test_apply_waits_for_the_domain_with_the_injected_sleep() -> None:
-    provider = FakeProvider(fresh_domain(), [], None, verify_after=3)
+def test_apply_asks_again_until_the_domain_is_verified() -> None:
+    provider = FakeProvider(fresh_domain(), [], None, verify_after=2)
     sleeps: list[float] = []
     _apply(_section(), provider, sleeps)
-    assert sleeps == [20.0, 20.0, 20.0]
-    assert ("create_mailbox", "owner@example.com", "Example Owner") in provider.writes
+    assert sleeps == [20.0, 20.0]
+    writes = provider.writes
+    assert writes[:4] == [
+        ("verify_ownership", DOMAIN),
+        ("verify_ownership", DOMAIN),
+        ("verify_ownership", DOMAIN),
+        ("enable_hosting", DOMAIN),
+    ]
+    assert ("create_mailbox", "owner@example.com", "Example Owner") in writes
 
 
-def test_apply_stops_with_rerun_after_180_seconds() -> None:
+def test_apply_stops_with_rerun_when_the_domain_never_verifies() -> None:
     provider = FakeProvider(fresh_domain(), [], None, verify_after=None)
     sleeps: list[float] = []
     with pytest.raises(RunError, match="re-run"):
         _apply(_section(), provider, sleeps)
     assert sum(sleeps) == 180.0 and set(sleeps) == {20.0}
-    assert not any(write[0] == "create_mailbox" for write in provider.writes)
+    assert {write[0] for write in provider.writes} == {"verify_ownership"}
 
 
-def test_apply_without_domain_steps_does_not_wait() -> None:
-    provider = FakeProvider(verified_domain(), [], None)
+def test_apply_on_a_verified_domain_neither_asks_nor_waits() -> None:
+    provider = FakeProvider(verified_domain(hosting_enabled=False), [], None)
     sleeps: list[float] = []
     _apply(_section(), provider, sleeps)
     assert sleeps == []
-    assert provider.calls[0] == ("domain", DOMAIN) and provider.calls.count(("domain", DOMAIN)) == 1
+    assert ("verify_ownership", DOMAIN) not in provider.writes
+    assert provider.writes[0] == ("enable_hosting", DOMAIN)
+
+
+def test_a_failed_record_check_warns_and_the_mailboxes_still_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    provider = FakeProvider(fresh_domain(), [], None, record_checks=False)
+    with caplog.at_level(logging.WARNING):
+        _apply(_section(), provider)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 3
+    assert "MX record" in warnings[0] and "SPF record" in warnings[1]
+    assert "DKIM selector mail1" in warnings[2]
+    assert ("create_mailbox", "owner@example.com", "Example Owner") in provider.writes
 
 
 def test_an_already_done_create_or_alias_add_counts_as_done() -> None:
