@@ -34,6 +34,7 @@ from pydantic import (
 )
 
 from .components import check_prefixes
+from .email.catalog import CAPABILITIES
 from .errors import ConfigError
 
 ENV_CONFIG_PATH = "JAWS_CONFIG"
@@ -1125,6 +1126,155 @@ class MonitoringSection(_Section):
         return value
 
 
+#: A mailbox or alias name's boolean look-alikes: YAML 1.1 reads them as booleans, and
+#: Terraform's yamldecode reads a bare `on:` key as "true".
+_YAML_BOOLEAN_NAMES = frozenset({"y", "n", "yes", "no", "on", "off", "true", "false"})
+_EMAIL_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")
+_DKIM_SELECTOR = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_ZOHO_VERIFICATION = re.compile(r"^zoho-verification=zb[0-9a-z]+\.zmverify\.zoho\.com$")
+_ZOHO_ORGANIZATION_ID = re.compile(r"^[0-9]{1,19}$")
+#: A TXT value is at most 255 characters per string; a 2048-bit DKIM key is longer, so
+#: the foundation splits it. This is the longest value it accepts.
+_DKIM_MAX_LENGTH = 2048
+
+
+class EmailMailbox(_Section):
+    """A seat at the email provider (`email.mailboxes.<name>`)."""
+
+    display_name: str = Field(min_length=1)
+    #: Strict, as Terraform reads it: `yes` or `"true"` is refused, not taken as true.
+    disabled: StrictBool = False
+
+
+class EmailSpf(_Section):
+    #: Other services that send mail as the domain, as SPF `include` domains.
+    include: tuple[str, ...] = ()
+
+    @field_validator("include")
+    @classmethod
+    def _domains(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for entry in value:
+            if not re.match(_FQDN, entry):
+                raise ValueError(f"{entry!r} is not a lowercase domain")
+        return value
+
+
+class EmailDmarc(_Section):
+    policy: Literal["none", "quarantine", "reject"] = "none"
+    #: The mailbox or alias that receives the aggregate reports (`rua`).
+    reports: str | None = None
+
+
+class ZohoSettings(_Section):
+    """What Zoho issued for the organization (`email.zoho`); none of it is secret."""
+
+    datacenter: Literal["us"]
+    organization_id: str
+    verification: str
+    #: Selector to the TXT value Zoho generated for it.
+    dkim: dict[str, str] = {}
+
+    @field_validator("organization_id")
+    @classmethod
+    def _organization_id(cls, value: str) -> str:
+        if not _ZOHO_ORGANIZATION_ID.match(value):
+            raise ValueError(f"{value!r} is not an organization ID: 1 to 19 digits")
+        return value
+
+    @field_validator("verification")
+    @classmethod
+    def _verification(cls, value: str) -> str:
+        if not _ZOHO_VERIFICATION.match(value):
+            raise ValueError(
+                f"{value!r} is not Zoho's verification value: "
+                "zoho-verification=zb<token>.zmverify.zoho.com"
+            )
+        return value
+
+    @field_validator("dkim")
+    @classmethod
+    def _dkim(cls, value: dict[str, str]) -> dict[str, str]:
+        for selector, record in value.items():
+            if not _DKIM_SELECTOR.match(selector):
+                raise ValueError(f"dkim selector {selector!r} is not a DNS label")
+            if not record.startswith("v=DKIM1;"):
+                raise ValueError(f"dkim.{selector} must start with v=DKIM1;")
+            if '"' in record:
+                raise ValueError(f"dkim.{selector} must not hold a double quote")
+            if len(record) > _DKIM_MAX_LENGTH:
+                raise ValueError(f"dkim.{selector} is longer than {_DKIM_MAX_LENGTH} characters")
+        return value
+
+
+class EmailSection(_Section):
+    """Organizational email (config/email.yaml): the mailboxes and aliases on the
+    platform's domain. Leaving the section out turns the feature off."""
+
+    provider: Literal["zoho"]
+    domain: str = Field(pattern=_FQDN)
+    mailboxes: dict[str, EmailMailbox] = {}
+    #: Alias name to the mailbox that receives its mail.
+    aliases: dict[str, str] = {}
+    spf: EmailSpf = EmailSpf()
+    dmarc: EmailDmarc = EmailDmarc()
+    zoho: ZohoSettings | None = None
+
+    def address(self, name: str) -> str:
+        return f"{name}@{self.domain}"
+
+    @model_validator(mode="after")
+    def _provider_block_and_limits(self) -> EmailSection:
+        if self.provider == "zoho" and self.zoho is None:
+            raise ValueError("email.zoho: provider zoho needs its zoho block")
+        capabilities = CAPABILITIES[self.provider]
+        folded: dict[str, str] = {}
+        declared = [("mailboxes", n) for n in self.mailboxes] + [
+            ("aliases", n) for n in self.aliases
+        ]
+        for kind, name in declared:
+            if not _EMAIL_NAME.match(name):
+                raise ValueError(
+                    f"email.{kind}: {name!r} must be lowercase letters, digits, . _ and -, "
+                    "starting and ending with a letter or digit"
+                )
+            if name in _YAML_BOOLEAN_NAMES:
+                raise ValueError(
+                    f"email.{kind}: {name!r} is read as a boolean by YAML 1.1 and by Terraform; "
+                    "pick another name"
+                )
+            if name in capabilities.reserved_names:
+                raise ValueError(f"email.{kind}: {name!r} is refused by {self.provider}")
+            if name.lower() in folded:
+                raise ValueError(
+                    f"email: {name!r} is both a mailbox and an alias"
+                    if folded[name.lower()] != kind
+                    else f"email.{kind}: {name!r} is declared twice"
+                )
+            folded[name.lower()] = kind
+        count: dict[str, int] = {}
+        for alias, target in self.aliases.items():
+            if target in self.aliases:
+                raise ValueError(f"email.aliases.{alias}: {target!r} is another alias")
+            if target not in self.mailboxes:
+                raise ValueError(f"email.aliases.{alias}: {target!r} is not a declared mailbox")
+            count[target] = count.get(target, 0) + 1
+        limit = capabilities.max_aliases
+        for target, number in count.items():
+            if limit is not None and number > limit:
+                raise ValueError(
+                    f"email.aliases: mailbox {target} has {number} aliases; "
+                    f"{self.provider} allows at most {limit} aliases on a mailbox"
+                )
+        reports = self.dmarc.reports
+        if reports is not None and reports not in folded:
+            raise ValueError(f"email.dmarc.reports: {reports!r} is not a declared mailbox or alias")
+        if self.dmarc.policy != "none" and self.zoho is not None and not self.zoho.dkim:
+            raise ValueError(
+                f"email.dmarc.policy {self.dmarc.policy} needs a DKIM selector in email.zoho.dkim"
+            )
+        return self
+
+
 class MirrorSettings(_Section):
     """What a mirror project's bucket is approved for (docs/mirrors.md).
 
@@ -1225,6 +1375,10 @@ class OnboardedProject(ProjectGuardrails):
         return self
 
 
+#: Project keys the product owns: a project under one would take a feature's role names.
+RESERVED_PROJECT_KEYS: tuple[str, ...] = ("email",)
+
+
 class GithubOwner(_Section):
     """A GitHub organization or user (`projects.<owner>`) and the projects whose
     repositories it owns."""
@@ -1241,6 +1395,11 @@ class GithubOwner(_Section):
         for key in value:
             if not _PROJECT_KEY.match(key):
                 raise ValueError(f"project key {key!r} must be lowercase kebab-case")
+            if key in RESERVED_PROJECT_KEYS:
+                raise ValueError(
+                    f"project key {key!r} is reserved: the {key} feature's roles and "
+                    "parameters use that name"
+                )
         return value
 
 
@@ -1294,6 +1453,8 @@ class Settings(_Section):
     databricks: DatabricksSection | None = None
     #: The monitoring and cost platform (config/monitoring.yaml); None builds none of it.
     monitoring: MonitoringSection | None = None
+    #: Organizational email (config/email.yaml); None builds none of it.
+    email: EmailSection | None = None
 
     _projects: dict[str, OnboardedProject] = PrivateAttr(default_factory=dict)
     _project_owners: dict[str, str] = PrivateAttr(default_factory=dict)
@@ -1422,6 +1583,30 @@ class Settings(_Section):
                 f"monitoring.domain {domain} is not a name in the dns zone {self.dns.zone} "
                 "(config/sites.yaml), where the stack creates its record"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _email_fits_the_zone(self) -> Settings:
+        email = self.email
+        if email is None:
+            return self
+        if email.domain != self.dns.zone:
+            raise ValueError(
+                f"email.domain {email.domain} is not dns.zone {self.dns.zone} (config/sites.yaml): "
+                "email is hosted on the platform's zone in this release"
+            )
+        apex = self.dns.txt_records.get("@", ())
+        if any(value.strip().lower().startswith("v=spf1") for value in apex):
+            raise ValueError(
+                "dns.txt_records: @ holds an SPF value, which email owns; two SPF records make "
+                "every SPF check fail. Put other senders in email.spf.include"
+            )
+        owned = ["_dmarc"]
+        if email.zoho is not None:
+            owned += [f"{selector}._domainkey" for selector in email.zoho.dkim]
+        for name in owned:
+            if name in self.dns.txt_records:
+                raise ValueError(f"dns.txt_records: {name} is owned by email; remove it")
         return self
 
     @model_validator(mode="after")
