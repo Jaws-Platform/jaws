@@ -63,6 +63,7 @@ ruleset='{
           { "context": "Stack plans against mock providers" },
           { "context": "Data access stack validate, tflint, test" },
           { "context": "Monitoring stack validate, tflint, test" },
+          { "context": "Identity stack validate, tflint, test" },
           { "context": "Release infrastructure validate, tflint, test" }
         ]
       }
