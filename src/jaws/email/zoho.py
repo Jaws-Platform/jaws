@@ -296,12 +296,15 @@ def _body_code(document: Any) -> int | None:
     return code if type(code) is int else None
 
 
-def _body_failed(document: Any) -> bool:
-    """A failure Zoho reports inside a 2xx: `status.code` of 400 or more, or
-    `data.status: false`."""
+def _body_failed(document: Any, data_status: bool = True) -> bool:
+    """A failure Zoho reports inside a 2xx: `status.code` of 400 or more, or, unless
+    `data_status` is False, `data.status: false`. A created user's `data` is the user,
+    whose own `status` is its state, not the call's."""
     code = _body_code(document)
     if code is not None and code >= 400:
         return True
+    if not data_status:
+        return False
     data = _data(document)
     return isinstance(data, dict) and data.get("status") is False
 
@@ -497,9 +500,16 @@ class Zoho:
 
     # --- mailboxes ----------------------------------------------------------------------------
 
-    def _write(self, path: str, action: str, body: Mapping[str, Any], method: str = "PUT") -> Any:
+    def _write(
+        self,
+        path: str,
+        action: str,
+        body: Mapping[str, Any],
+        method: str = "PUT",
+        data_status: bool = True,
+    ) -> Any:
         status, document = self._call(method, path, action, body)
-        failed = not _ok_status(status) or _body_failed(document)
+        failed = not _ok_status(status) or _body_failed(document, data_status)
         if failed and _already_exists(document):
             raise AlreadyDone(_redact(f"{action}: Zoho says it already exists", self.secrets))
         if failed:
@@ -516,7 +526,9 @@ class Zoho:
         }
         self.secrets.append(password)
         try:
-            document = self._write(f"{self._org}/accounts", f"create {address}", body, "POST")
+            document = self._write(
+                f"{self._org}/accounts", f"create {address}", body, "POST", data_status=False
+            )
         finally:
             self.secrets.remove(password)
         data = _data(document)

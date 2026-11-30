@@ -755,3 +755,27 @@ def test_an_unexpected_domain_answer_is_an_error(answer: Any) -> None:
     adapter, _, _ = zoho((200, answer))
     with pytest.raises(ZohoError):
         adapter.domain("example.com")
+
+
+# --- fix round 2 -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("http_status", [201, 200])
+def test_a_created_disabled_user_is_its_state_not_a_failure(http_status: int) -> None:
+    answer = fixture("user-created")
+    answer["data"]["status"] = False
+    answer["data"].pop("enabled")
+    answer["data"].pop("mailboxStatus")
+    adapter, _, _ = zoho((http_status, answer))
+    created = adapter.create_mailbox("new@example.com", "New Person", "pa55-word!")
+    assert created.address == "new@example.com"
+    assert created.enabled is False
+
+
+def test_a_create_failure_inside_a_200_still_fails() -> None:
+    adapter, _, _ = zoho((200, FAILED_IN_200))
+    with pytest.raises(ZohoError, match="Invalid Input"):
+        adapter.create_mailbox("new@example.com", "New Person", "pa55-word!")
+    adapter, _, _ = zoho((200, fixture("error-already-exists")))
+    with pytest.raises(AlreadyDone):
+        adapter.create_mailbox("new@example.com", "New Person", "pa55-word!")
