@@ -49,10 +49,12 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 # --no-editable: an editable install points at /src, which the runtime stage does not have.
 RUN uv sync --locked --no-dev --no-editable
-# botocore ships API definitions for every AWS service; the tool uses eight.
-# Keep those plus botocore's shared files (endpoints, partitions, retries).
+# botocore ships API definitions for every AWS service; keep only those the
+# tool's clients use (tests/test_cli_image.py checks) plus botocore's shared
+# files (endpoints, partitions, retries). service-quotas is left out on
+# purpose: the one check that reads it skips when its model is missing.
 RUN cd /opt/jaws/venv/lib/python3.13/site-packages/botocore/data \
-    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing -exec rm -rf {} + \
+    && find . -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sts ! -name cloudfront ! -name ssm ! -name ec2 ! -name logs ! -name ecr ! -name pricing ! -name ce ! -name sso-admin ! -name identitystore -exec rm -rf {} + \
     && find /opt/jaws/venv -type d -name __pycache__ -prune -exec rm -rf {} +
 
 COPY --from=terraform /tmp/terraform/terraform /usr/local/bin/terraform
