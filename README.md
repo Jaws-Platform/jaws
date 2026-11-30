@@ -273,11 +273,11 @@ foundation plan and the site plans look the same.
 **Who posts the comment.** By default the sticky comment is authored by
 `github-actions[bot]`. Pass `app-client-id` (and the `app-private-key`
 secret) to `site-plan.yml` and `site-preview.yml`, and the workflows mint a
-short-lived installation token for the **Jaws** GitHub
-App and post as it, with the app's name and avatar. The caller sets both,
-usually from its own `JAWS_APP_CLIENT_ID` variable and `JAWS_APP_PRIVATE_KEY`
-secret, and passes the key by name: a reusable workflow reads only the secrets
-its caller passes. The app needs only
+short-lived installation token for the platform's comments
+App and post as it, with the app's name and avatar. A hub's caller sets both:
+the App's client ID as a literal, and the key from the site's
+`COMMENTS_APP_PRIVATE_KEY` secret, which the site passes by name: a reusable
+workflow reads only the secrets its caller passes. The app needs only
 *Pull requests: read and write* and has to be installed on every repository
 that posts. If the token cannot be minted the step warns and the comment
 falls back to `github-actions[bot]`. A comment that already exists on a pull

@@ -20,7 +20,7 @@ on:
         type: string
         default: ""
       app-client-id:
-        description: ID of the platform's comments App that authors the comment (usually vars.JAWS_APP_CLIENT_ID). Empty posts as github-actions.
+        description: ID of the platform's comments App that authors the comment. A hub's caller passes it as a literal. Empty posts as github-actions.
         required: false
         type: string
         default: ""
@@ -48,7 +48,7 @@ on:
         default: false
     secrets:
       app-private-key:
-        description: Private key of the platform's comments App (usually secrets.JAWS_APP_PRIVATE_KEY). Needed with app-client-id.
+        description: Private key of the platform's comments App (a site's secrets.COMMENTS_APP_PRIVATE_KEY, which its hub's caller passes on). Needed with app-client-id.
         required: false
 
 permissions: {}
