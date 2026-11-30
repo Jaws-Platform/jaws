@@ -398,7 +398,7 @@ def _with_projects(tmp_path: Path, projects: dict[str, object]) -> Path:
 def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
     real = load_settings(CONFIG_DIR, environ={})
     by_type = {t: sorted(k for k, p in real.projects.items() if p.type == t)
-               for t in ("site", "bot", "research", "databricks")}  # fmt: skip
+               for t in ("site", "bot", "research", "databricks", "mirror")}  # fmt: skip
     assert by_type == {
         "site": ["cs-survival-guide", "guitar-knowledge-base", "main-site"],
         "bot": ["braveheart-bot"],
@@ -411,6 +411,7 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
             "prog-strength-archive",
         ],
         "databricks": ["braveheart-databricks"],
+        "mirror": ["field-notes", "handbook"],
     }
     assert all(p.description for p in real.projects.values())
     assert real.repository("pi-prover") == "Pi-Mathematical-Reasoning/pi"
@@ -443,6 +444,63 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
     ],
 )
 def test_an_entry_fits_its_type(tmp_path: Path, entry: dict[str, object], message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_settings(_with_projects(tmp_path, {"p": entry}), environ={})
+
+
+def test_a_mirror_entry_loads(tmp_path: Path) -> None:
+    projects: dict[str, object] = {
+        "handbook": _entry({}, type="mirror"),
+        "field-notes": _entry(
+            {"mirror": {"expire_noncurrent_days": 365}}, type="mirror", repository="notes"
+        ),
+    }
+    loaded = load_settings(_with_projects(tmp_path, projects), environ={})
+    handbook, notes = loaded.projects["handbook"], loaded.projects["field-notes"]
+    assert handbook.type == "mirror"
+    assert handbook.mirror is None
+    assert notes.mirror is not None
+    assert notes.mirror.expire_noncurrent_days == 365
+    assert loaded.repository("field-notes") == f"{TEST_OWNER}/notes"
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (
+            _entry({"mirror": {"expire_noncurrent_days": 0}}, type="mirror"),
+            "expire_noncurrent_days",
+        ),
+        (_entry({"mirror": {"readers": ["docs/"]}}, type="mirror"), "reserved"),
+        (_entry({}, type="mirror", domain="x.example.com"), "only a site has a domain"),
+        (
+            _entry({"datasets": {"jaws-p-data": {"prefix": "data/"}}}, type="mirror"),
+            "a mirror runs no tasks and has no datasets: drop datasets",
+        ),
+        (_entry({"instance_types": ["c8a.xlarge"]}, type="mirror"), "drop instance_types"),
+        (_entry({"task_profiles": ["cpu"]}, type="mirror"), "drop task_profiles"),
+        (_entry({"max_run_cost_usd": 5}, type="mirror"), "drop max_run_cost_usd"),
+        (_entry({"mirror": {}}), "only a mirror has a mirror entry"),
+        (
+            _entry({"mirror": {}}, type="site", domain="x.example.com"),
+            "only a mirror has a mirror entry",
+        ),
+    ],
+    ids=[
+        "expiry-below-one",
+        "readers-reserved",
+        "domain",
+        "datasets",
+        "instance-types",
+        "task-profiles",
+        "run-cost",
+        "research-with-mirror",
+        "site-with-mirror",
+    ],
+)
+def test_a_mirror_entry_fits_its_type(
+    tmp_path: Path, entry: dict[str, object], message: str
+) -> None:
     with pytest.raises(ConfigError, match=message):
         load_settings(_with_projects(tmp_path, {"p": entry}), environ={})
 

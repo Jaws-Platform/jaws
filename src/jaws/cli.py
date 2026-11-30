@@ -1058,7 +1058,7 @@ def config_env(
         print(f"{key}={value}")
 
 
-PROJECT_TYPES = ("site", "bot", "research", "databricks")
+PROJECT_TYPES = ("site", "bot", "research", "databricks", "mirror")
 
 
 @config_app.command("projects")
@@ -1066,7 +1066,7 @@ def config_projects(
     ctx: typer.Context,
     types: Annotated[
         list[str],
-        typer.Argument(help="Project types to list: site, bot, research or databricks."),
+        typer.Argument(help="Project types to list: site, bot, research, databricks or mirror."),
     ],
 ) -> None:
     """Print the onboarded projects of the given types as one line of compact JSON,
@@ -1076,7 +1076,7 @@ def config_projects(
     for project_type in types:
         if project_type not in PROJECT_TYPES:
             print(
-                f"unknown project type: {project_type} (site, bot, research or databricks)",
+                f"unknown project type: {project_type} (site, bot, research, databricks or mirror)",
                 file=sys.stderr,
             )
             raise typer.Exit(2)

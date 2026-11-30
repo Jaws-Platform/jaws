@@ -111,7 +111,9 @@ class Project(BaseModel):
             for reader in dataset.readers:
                 named = project_reader(reader)
                 reader_project = settings.projects.get(named[0]) if named is not None else None
-                if named is not None and (reader_project is None or reader_project.type == "site"):
+                if named is not None and (
+                    reader_project is None or reader_project.type in ("site", "mirror")
+                ):
                     problems.append(
                         f"dataset {dataset.name}: reader {reader!r} names project "
                         f"{named[0]!r}, which is not a bot, research or databricks project "

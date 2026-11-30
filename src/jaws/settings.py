@@ -1125,6 +1125,27 @@ class MonitoringSection(_Section):
         return value
 
 
+class MirrorSettings(_Section):
+    """What a mirror project's bucket is approved for (docs/mirrors.md).
+
+    A mirror's bucket is always versioned and its current objects never expire; this
+    is the one setting, and it lives in the hub because whoever may set a bucket's
+    lifecycle may erase its history.
+    """
+
+    #: Days before a noncurrent version expires. None keeps every version.
+    expire_noncurrent_days: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _readers_are_reserved(cls, value: object) -> object:
+        if isinstance(value, dict) and "readers" in value:
+            raise ValueError(
+                "readers is reserved: a mirror's readers are not built yet (docs/mirrors.md)"
+            )
+        return value
+
+
 class ProjectGuardrails(_Section):
     """What one project's task launch role and buckets are approved for.
 
@@ -1138,13 +1159,16 @@ class ProjectGuardrails(_Section):
     max_run_cost_usd: float | None = None
     #: Present for a Databricks workspace project (needs the top-level `databricks`).
     databricks: DatabricksProject | None = None
+    #: A mirror project's bucket settings. Only a mirror may have it, and it may leave it out.
+    mirror: MirrorSettings | None = None
 
 
 #: What a project is, which decides the stack and roles the foundation gives it:
 #: a static site, a released Lichess bot, a research project (remote tasks and
-#: datasets, never released; the bot stack without a release role), or a
-#: Databricks workspace.
-PROJECT_TYPES = ("site", "bot", "research", "databricks")
+#: datasets, never released; the bot stack without a release role), a
+#: Databricks workspace, or a mirror (a bucket that follows a repository; no
+#: stack at all: the foundation builds its bucket and its two roles).
+PROJECT_TYPES = ("site", "bot", "research", "databricks", "mirror")
 _PROJECT_KEY = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
@@ -1153,7 +1177,7 @@ class OnboardedProject(ProjectGuardrails):
     (the guardrails it inherits)."""
 
     description: str = Field(min_length=1)
-    type: Literal["site", "bot", "research", "databricks"]
+    type: Literal["site", "bot", "research", "databricks", "mirror"]
     #: The repository's name under its owner (`projects.<owner>`).
     repository: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     #: Its numeric GitHub ID, which the CI roles' OIDC trust names.
@@ -1179,6 +1203,18 @@ class OnboardedProject(ProjectGuardrails):
                 )
         elif self.domain is not None:
             raise ValueError(f"only a site has a domain, and this is a {self.type} project")
+        if self.type == "mirror":
+            approved = [
+                name
+                for name in ("instance_types", "task_profiles", "datasets", "max_run_cost_usd")
+                if getattr(self, name)
+            ]
+            if approved:
+                raise ValueError(
+                    f"a mirror runs no tasks and has no datasets: drop {', '.join(approved)}"
+                )
+        elif self.mirror is not None:
+            raise ValueError(f"only a mirror has a mirror entry, and this is a {self.type} project")
         if (self.databricks is None) == (self.type == "databricks"):
             raise ValueError(
                 "a databricks project needs its databricks entry"

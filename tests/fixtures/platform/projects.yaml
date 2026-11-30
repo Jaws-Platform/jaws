@@ -21,6 +21,18 @@ projects:
         repository: guitar-knowledge-base
         repository_id: '20000004'
         domain: guitar.example.com
+      handbook:
+        description: The team's handbook, mirrored to a private bucket
+        type: mirror
+        repository: handbook
+        repository_id: '20000013'
+      field-notes:
+        description: Field notes, mirrored with old versions kept for a year
+        type: mirror
+        repository: field-notes
+        repository_id: '20000014'
+        mirror:
+          expire_noncurrent_days: 365
   Braveheart-Chess:
     owner_id: '10000003'
     projects:
