@@ -621,3 +621,22 @@ def test_monitoring_plans_never_call_route_53(
         result = _platform(work, "plan", "monitoring")
     assert result.exit_code == 0, result.output
     assert not existing.called
+
+
+def test_a_foundation_plan_fails_clearly_when_the_zone_cannot_be_read(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from botocore.exceptions import ClientError
+
+    _creating("example.com", "MX", tmp_path, monkeypatch)
+    denied = ClientError({"Error": {"Code": "AccessDenied", "Message": "secret-ish"}}, "List")
+    with _as_role("jaws-infra-ci-plan"), patch("jaws.records.existing", side_effect=denied):
+        result = _platform(work, "plan", "foundation")
+    assert result.exit_code == 3, result.output
+    assert "Traceback" not in result.output
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "> [!CAUTION]" in comment
+    assert "zone Z0000000000EXAMPLE" in comment and "AccessDenied" in comment
+    assert "the record check did not run" in comment
+    assert "secret-ish" not in comment + result.output
+    assert _outputs(work) == ["result=failed", "changes=true"]

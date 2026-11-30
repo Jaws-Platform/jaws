@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import boto3
 import typer
+from botocore.exceptions import BotoCoreError, ClientError
 
 from . import (
     access,
@@ -2614,7 +2615,19 @@ def platform_plan(
                 planned = records.planned_creates(plan_json)
                 if not planned:
                     return []
-                present = records.existing(session.client("route53"), zone_id)
+                try:
+                    present = records.existing(session.client("route53"), zone_id)
+                except ClientError as exc:
+                    code = exc.response.get("Error", {}).get("Code", "unknown error")
+                    raise PreflightError(
+                        f"could not list the records of zone {zone_id} to check for a clash "
+                        f"({code}); the record check did not run"
+                    ) from exc
+                except BotoCoreError as exc:
+                    raise PreflightError(
+                        f"could not list the records of zone {zone_id} to check for a clash "
+                        f"({type(exc).__name__}); the record check did not run"
+                    ) from exc
                 return records.conflicts(planned, present)
 
         platform.plan(

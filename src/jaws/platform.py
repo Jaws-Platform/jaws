@@ -181,7 +181,8 @@ def plan(
     Given a `record_check`, the plan is saved and, when it has changes, read as JSON for
     the check, which returns what is wrong with it. Problems go into the comment in a
     `> [!CAUTION]` block, the result is `failed` (the changes stay what the plan said)
-    and a PreflightError naming them is raised."""
+    and a PreflightError naming them is raised. A check that raises PreflightError (it
+    could not run) counts as one problem, its message."""
     settings = terraform.settings
     subject = platform_subject(settings, terraform.platform_stack)
     exit_code = PLAN_ERROR
@@ -199,7 +200,11 @@ def plan(
             exit_code, plan_text = result.returncode, result.output
             if record_check is not None and exit_code == PLAN_CHANGES:
                 with phase("records"):
-                    problems = record_check(terraform.show_json(planfile))
+                    plan_json = terraform.show_json(planfile)
+                    try:
+                        problems = record_check(plan_json)
+                    except PreflightError as exc:  # the check could not run: say so, fail
+                        problems = [str(exc)]
     except RunError as exc:
         plan_text = exc.output or ""  # what Terraform printed as it failed
         raise
