@@ -469,6 +469,9 @@ def profiles(settings: Settings, user: str, portal_url: str) -> str:
 class IdentityTerraform(PlatformTerraform):
     """Terraform for the `identity/` stack, in the management account and its own state."""
 
+    #: Its variables and plan name every user's email: kept out of the debug log.
+    log_contents = False
+
     def __init__(self, settings: Settings, logger: Logger, tfvars: Mapping[str, Any]) -> None:
         super().__init__(
             PlatformStack(STACK, state_project="identity", databricks=False),

@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from logging import Logger
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 
 from .access import Access, project_registry_ids
 from .components import Dataset, TaskRunner, project_reader
@@ -534,6 +534,11 @@ class CommandResult:
 class Terraform:
     """Runs Terraform in a working copy of the stack."""
 
+    #: Whether the debug log may hold the stack's variables and its plan as JSON. A
+    #: stack whose variables are personal data (the identity stack's name every
+    #: user's email) logs only that they were written and read.
+    log_contents: ClassVar[bool] = True
+
     def __init__(
         self,
         site: Target,
@@ -622,7 +627,10 @@ class Terraform:
         (self.workdir / "terraform.tfvars.json").write_text(json.dumps(tfvars, indent=2) + "\n")
         (self.workdir / "backend.hcl").write_text(backend)
         self.logger.debug("working directory %s", self.workdir)
-        self.logger.debug("terraform.tfvars.json:\n%s", json.dumps(tfvars, indent=2))
+        if self.log_contents:
+            self.logger.debug("terraform.tfvars.json:\n%s", json.dumps(tfvars, indent=2))
+        else:
+            self.logger.debug("terraform.tfvars.json written (its contents are not logged)")
         self.logger.debug("backend.hcl:\n%s", backend)
         return self.workdir
 
@@ -717,8 +725,14 @@ class Terraform:
     def show_json(self, planfile: Path) -> dict[str, Any]:
         """The saved plan as `terraform show -json` prints it."""
         result = self._run(
-            ["show", "-no-color", "-json", str(planfile)], allowed=(0,), timeout=120, stream=False
+            ["show", "-no-color", "-json", str(planfile)],
+            allowed=(0,),
+            timeout=120,
+            stream=False,
+            log_output=self.log_contents,
         )
+        if not self.log_contents:
+            self.logger.debug("read the plan as JSON (its contents are not logged)")
         plan: dict[str, Any] = json.loads(result.output or "{}")
         return plan
 
@@ -737,7 +751,10 @@ class Terraform:
         allowed: Sequence[int],
         timeout: int,
         stream: bool = True,
+        log_output: bool = True,
     ) -> CommandResult:
+        """Run Terraform in the working copy. Its output goes to the console when
+        `stream`, else to the debug log, unless `log_output` is false."""
         if self.workdir is None:
             raise RunError("prepare() must run before terraform")
         command = [self.binary, *args]
@@ -764,7 +781,7 @@ class Terraform:
                 lines.append(line)
                 if stream:
                     self.logger.info("%s", line.rstrip("\n"))
-                else:
+                elif log_output:
                     self.logger.debug("%s", line.rstrip("\n"))
             returncode = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:

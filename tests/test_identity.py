@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -12,6 +13,7 @@ from jaws.identity import (
     READ_ONLY_DENY_ACTIONS,
     Discovery,
     Grant,
+    IdentityTerraform,
     Instance,
     backend,
     discover,
@@ -22,6 +24,8 @@ from jaws.identity import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from jaws.settings import Settings
 
 INST = Instance(
@@ -324,3 +328,39 @@ def test_render_tfvars(settings: Settings) -> None:
     assert tfvars["users"]["owner-one"]["email"] == "owner@example.com"
     del tfvars["users"]
     assert "@" not in json.dumps(tfvars)
+
+
+def test_the_debug_log_holds_no_email_of_the_identity_stack(
+    settings: Settings,
+    logger: logging.Logger,
+    fake_terraform: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Its variables and its plan name every user's email: the debug log (.jaws/jaws.log)
+    says they were written and read, and holds neither."""
+    stack = tmp_path / "identity"
+    stack.mkdir()
+    (stack / "main.tf").write_text("")
+    monkeypatch.setenv("JAWS_STACK_DIR", str(stack))
+    plan = {
+        "resource_changes": [],
+        "variables": {"users": {"value": {"owner-one": {"email": "owner@example.com"}}}},
+    }
+    shown = tmp_path / "plan.json"
+    shown.write_text(json.dumps(plan))
+    monkeypatch.setenv("FAKE_TF_SHOW", str(shown))
+    caplog.set_level(logging.DEBUG)
+    found, _, _ = _adopting(settings)
+    terraform = IdentityTerraform(settings, logger, render_tfvars(settings, INST, found))
+    workdir = terraform.prepare()
+    try:
+        assert "owner@example.com" in (workdir / "terraform.tfvars.json").read_text()
+        assert terraform.show_json(workdir / "tfplan") == plan
+    finally:
+        terraform.cleanup(failed=False)
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == logger.name)
+    assert "terraform.tfvars.json written (its contents are not logged)" in logged
+    assert "read the plan as JSON (its contents are not logged)" in logged
+    assert "@" not in logged

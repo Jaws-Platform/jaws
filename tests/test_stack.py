@@ -345,6 +345,26 @@ def test_prepare_writes_inputs_into_a_copy(
     assert not workdir.exists()
 
 
+def test_the_debug_log_holds_the_variables_and_plan_of_a_project_stack(
+    guitar: Site,
+    settings: Settings,
+    logger: logging.Logger,
+    fake_terraform: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Only the identity stack keeps them out (tests/test_identity.py)."""
+    caplog.set_level(logging.DEBUG)
+    terraform = _terraform(guitar, settings, logger)
+    workdir = terraform.prepare()
+    try:
+        terraform.show_json(workdir / "tfplan")
+    finally:
+        terraform.cleanup(failed=False)
+    assert "terraform.tfvars.json:\n" in caplog.text
+    assert '"project": "guitar-knowledge-base"' in caplog.text
+    assert '{"resource_changes": []}' in caplog.text
+
+
 def test_version_mismatch_fails_fast(
     guitar: Site,
     settings: Settings,
