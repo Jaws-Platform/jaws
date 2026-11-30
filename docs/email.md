@@ -27,9 +27,9 @@ It is not:
 
 By hand, once, by the organization's owner:
 
-1. Create the Zoho organization for the domain, **in the US data center**, choose the plan, and buy a license for each mailbox. Turn on multi-factor sign-in for the administrator now: turning it on later can revoke the credentials made in step 3.
-2. On a branch of the hub, add `config/email.yaml` with the provider's block and no mailboxes.
-3. Register a Self Client in Zoho's API console. From that checkout, with the administrator profile of the platform's account, generate a grant code with the read scopes and run `jaws email credentials set read`, then the same with the write scopes for `write` ([credentials](#credentials-and-the-scopes-to-grant)). The command reads the data center from the section, so the file comes first, on a branch if nowhere else.
+1. Create the Zoho organization for the domain, **in the US data center**, choose the plan, and buy a license for each mailbox. Turn on multi-factor sign-in for the administrator now: turning it on later can revoke the credentials made in step 3. In Zoho's sign-up wizard, skip its DNS steps (or delete any record it had you add): the foundation refuses an MX or TXT record that already exists in the zone, and it publishes these records itself.
+2. On a branch of the hub, add `config/email.yaml` with the provider's block and no mailboxes. Point the commands at that checkout: `export JAWS_CONFIG=<hub>/config`.
+3. Register a Self Client in Zoho's API console. With `JAWS_CONFIG=<hub>/config` still set and the administrator profile of the platform's account, generate a grant code with the read scopes and run `jaws email credentials set read`, then the same with the write scopes for `write` ([credentials](#credentials-and-the-scopes-to-grant)). The command reads the data center from the section, so the file comes first, on a branch if nowhere else.
 
 Then two hub pull requests:
 
@@ -143,16 +143,16 @@ Exit codes:
 | `plan` | no changes, or changes | the plan refuses, or the provider failed | no `email` section | the wrong role, or the credential is missing or unreadable |
 | `apply` | applied, or no changes | the plan refuses (nothing was written), or the provider failed | no `email` section | the wrong role, or the credential is missing or unreadable |
 | `status` | always, even with refusals | the provider failed | no `email` section | not the platform's account, or the credential is missing |
-| `credentials set` | stored | | no `email` section, or the kind isn't `read` or `write` | not the platform's account, an empty answer, or scopes that are wrong (nothing is stored) |
-| `credentials check` | both credentials work | | no `email` section | either credential is missing or doesn't work |
+| `credentials set` | stored | Zoho refused or expired the grant code, or the write to SSM failed | no `email` section, or the kind isn't `read` or `write` | not the platform's account, an empty answer, or scopes that are wrong (nothing is stored) |
+| `credentials check` | both credentials work | | no `email` section | either credential is missing or doesn't work, or SSM can't be asked (access denied) |
 
-The owner's-shell commands need the administrator profile: `status` and `check` decrypt a SecureString, which the read-only role is denied. They run in `us-east-1`, where the CI roles read the credentials. They refuse CI credentials, as `jaws identity` does.
+The owner's-shell commands need the administrator profile: `status` and `check` decrypt a SecureString, which the read-only role is denied. They run in `us-east-1`, where the CI roles read the credentials. They check only the account, not the kind of credentials: unlike `jaws identity`, they don't refuse CI credentials.
 
 ### What a plan compares, and what an apply does
 
 An apply plans again first, and refuses whatever a plan refuses. There is no state: every run reads the provider again, so a run that stopped partway is finished by the next one. In this order:
 
-1. **The domain.** It must be in the organization named by `zoho.organization_id`. An apply asks the provider to verify ownership, then enables mail hosting and verifies MX, SPF and each declared DKIM selector, and makes each selector the default. Ownership is asked again every 20 seconds for at most 180 seconds, which the release's concurrency group holds, so a rollback queues behind it. If it's still unverified the apply stops with "re-run the job", before anything else is written, and the next run picks up there. A record that fails its check is logged as a warning, and the mailbox steps still run.
+1. **The domain.** It must be in the organization named by `zoho.organization_id`. An apply asks the provider to verify ownership, then enables mail hosting and verifies MX, SPF and each declared DKIM selector, and makes the first declared selector the default (the others are published and verified, not made the default). A selector that doesn't verify yet is not made the default and is retried at the next release. Ownership is asked again every 20 seconds for at most 180 seconds, which the release's concurrency group holds, so a rollback queues behind it. If it's still unverified the apply stops with "re-run the job", before anything else is written, and the next run picks up there. A record that fails its check is logged as a warning, and the mailbox steps still run.
 2. **Mailboxes to create.** A declared mailbox the provider doesn't have is created as a plain member, never an administrator, with a random 24-character password that Jaws never stores, logs or prints. The owner sets its real password in the provider's console.
 3. **Display names** that differ are updated.
 4. **Aliases.** A declared alias is added. On a declared mailbox the aliases are exactly the declared ones, so an alias that isn't declared is removed. An alias moved to another declared mailbox is removed from the old one and added to the new. Removals run last.
@@ -170,7 +170,7 @@ A second apply changes nothing. A mailbox or alias that already exists when a cr
 | Mailboxes created, display names changed, aliases added or moved, a mailbox enabled, a domain step | `WARNING`, with the counts and a row for each change |
 | Any alias removed or mailbox disabled | `CAUTION`, naming each: mail for those addresses will be refused |
 | A refusal | `CAUTION`, with each reason, and the check fails |
-| The plan failed | `CAUTION`, with the redacted error, and the check fails |
+| The plan failed | `CAUTION`, with the redacted error of Jaws's own errors ("unexpected error, see the run log" for any other), and the check fails |
 
 Below the alert, the comment shows the changes, the domain's state as the provider sees it (ownership, mail hosting, MX, SPF, each DKIM selector, DMARC), the licenses in use, free and bought when the provider says, and the count of mailboxes it leaves alone. When the provider has a DKIM selector that the section lacks, the comment prints a `zoho:` / `dkim:` block to paste. A long comment drops change rows and counts them.
 
