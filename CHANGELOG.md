@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.85.0](https://github.com/Jaws-Platform/jaws/compare/v0.84.1...v0.85.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **repo:** take the owner's platform out of jaws ([#353](https://github.com/Jaws-Platform/jaws/issues/353))
+
+### Documentation
+
+* **repo:** design projects that stay back on an older hub release ([#338](https://github.com/Jaws-Platform/jaws/issues/338)) ([c6ccae1](https://github.com/Jaws-Platform/jaws/commit/c6ccae1e943e2d83ed748aaf9cf3072b42fb6fa7))
+
+
+### Code Refactoring
+
+* **repo:** take the owner's platform out of jaws ([#353](https://github.com/Jaws-Platform/jaws/issues/353)) ([b0ce1cc](https://github.com/Jaws-Platform/jaws/commit/b0ce1cce7669f25c65ba4b629c6fcf542286f3f3))
+
 ## [0.84.1](https://github.com/Jaws-Platform/jaws/compare/v0.84.0...v0.84.1) (2026-11-29)
 
 
