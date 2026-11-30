@@ -2568,3 +2568,26 @@ def identity_apply(ctx: typer.Context) -> None:
         _identity(run, apply=True)
 
     _command(body)(ctx)
+
+
+@identity_app.command("profiles")
+def identity_profiles(
+    ctx: typer.Context,
+    user: Annotated[
+        str | None, typer.Argument(help="The user; by default, the one signed in.")
+    ] = None,
+) -> None:
+    """Print the ~/.aws/config blocks for a user's grants."""
+
+    def body(run: Run) -> None:
+        settings = run.settings
+        identity.access(settings)
+        session = boto3.session.Session(region_name=identity.region(settings))
+        arn = identity.check_owner_shell(
+            session.client("sts"), settings, os.environ, require_owner=False
+        )
+        name = user if user is not None else identity.caller_user(arn)
+        inst = identity.instance(session.client("sso-admin"))
+        typer.echo(identity.profiles(settings, name, inst.portal_url), nl=False)
+
+    _command(body)(ctx)

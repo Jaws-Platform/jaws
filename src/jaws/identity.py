@@ -426,6 +426,43 @@ def check_owner_shell(
     return arn
 
 
+def caller_user(arn: str) -> str:
+    """The user of an Identity Center session ARN (its session name)."""
+    match = _ASSUMED_ROLE.match(arn)
+    if match is None or not match["role"].startswith("AWSReservedSSO_"):
+        raise ConfigError(f"{arn} is not an Identity Center session: name the user")
+    return match["session"]
+
+
+_SUFFIXES = {"administrator": "admin", "read_only": "readonly"}
+
+
+def profiles(settings: Settings, user: str, portal_url: str) -> str:
+    """The ~/.aws/config blocks for one user's grants."""
+    users = access(settings).users
+    if user not in users:
+        raise ConfigError(f"unknown user {user}: the configured users are {', '.join(users)}")
+    mine = [grant for grant in grants(settings) if grant.user == user]
+    if not mine:
+        raise ConfigError(f"{user} has no grants in aws.access")
+    root = settings.context.name_root
+    sso_region = region(settings)
+    names = {a.account_id: name for name, a in settings.aws.accounts.items()}
+    blocks = [
+        f"[sso-session {root}]\nsso_start_url = {portal_url}\nsso_region = {sso_region}\n"
+        "sso_registration_scopes = sso:account:access\n"
+    ]
+    roles = access(settings).roles
+    for grant in mine:
+        blocks.append(
+            f"[profile {names[grant.account_id]}-{_SUFFIXES[grant.permission_set]}]\n"
+            f"sso_session = {root}\nsso_account_id = {grant.account_id}\n"
+            f"sso_role_name = {getattr(roles, grant.permission_set).name}\n"
+            f"region = {sso_region}\n"
+        )
+    return "\n".join(blocks)
+
+
 # -- the runner -----------------------------------------------------------------------
 
 
