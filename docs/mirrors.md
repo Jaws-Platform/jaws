@@ -138,9 +138,12 @@ jobs:
   sticky comment: which files merging would add, change and remove. It writes
   nothing. Without the comments App's key, `github-actions` posts the comment.
 - **`mirror-sync.yml`** runs `jaws mirror sync` as the sync role on every push
-  to the default branch: it uploads what was added or changed, then removes
-  what the repository no longer has. A push that changes no mirrored file
-  syncs nothing.
+  to the default branch, which must be `main`: the foundation builds the sync
+  role to trust `refs/heads/main`, and a repository whose default branch has
+  another name fails at "Assume the role". It uploads what was added or
+  changed, then removes what the repository no longer has. A push that changes
+  no mirrored file syncs nothing, and a push whose commit message skips CI
+  (`[skip ci]`) is not mirrored until the next push.
 - The check names are `plan / plan / <prefix> mirror plan` and
   `sync / sync / <prefix> mirror sync`.
 - **A run that can't assume its role fails,** plan or sync. A sync that skipped
@@ -164,10 +167,17 @@ The mirror is every file under the declared folders, at the checked-out commit.
   from `paths` therefore removes its objects from the bucket's current view, and
   the plan says so.
 - **Uploads run first and removals last.** A run that fails partway exits
-  non-zero and names what it didn't do. The next run compares again and
-  finishes the job.
-- **A declared folder that isn't there stops the run.** Read as empty, it would
-  plan the removal of everything under it.
+  non-zero, naming the upload that failed or the keys S3 refused to remove.
+  The next run compares again and finishes the job.
+- **A declared folder that isn't there stops the run, and so does an empty
+  one,** at any depth. Read as "no files", either would plan the removal of
+  everything under it. Git tracks no empty directory, so in a checkout an empty
+  one is a submodule that was not checked out: a mirror does not support
+  submodules.
+- **The bucket's ETags must be MD5s.** A sync stops, before it removes anything,
+  if S3 answers an upload with another kind of ETag: the bucket's default
+  encryption is then no longer SSE-S3, and every sync would upload every file
+  again.
 - **A symbolic link is refused,** and so is a Git LFS pointer: a mirror holds
   the files themselves. A file too big for git belongs in a
   [dataset](datasets.md).
@@ -178,7 +188,10 @@ Before it assumes its role, a sync compares its commit with the default
 branch's head. A run that is behind stops as a success, with a notice that
 names the newer commit: that commit's own run syncs. So a re-run of an old run
 can never move the bucket backwards. One sync runs at a time for a repository,
-and a run in progress is never cancelled.
+and a run in progress is never cancelled. GitHub keeps one waiting run for a
+group, though: re-running an old sync while one is running and the head's is
+waiting cancels the waiting one, and the re-run then stops as behind. If a
+Mirror sync shows as cancelled, re-run the latest one.
 
 ### The plan comment
 
@@ -200,13 +213,24 @@ whether old versions expire.
 | The project's plan role, from its pull requests | nothing | list | nothing |
 | The project's sync role, from its `main` | add, replace and remove current objects; never read | list | nothing |
 | The platform's plan role, from the hub's pull requests | nothing | can list | read |
-| The platform's apply role, at the hub's release | nothing | can list | write |
+| The platform's apply role, at the hub's release | none through any Jaws workflow; its policy allows it (below) | can list | write |
 | The account's administrators | everything | everything | everything |
 
 - **Nothing a project's repository can do erases history.** Neither of its roles
   holds `s3:DeleteObjectVersion`, or anything that writes the bucket's
   configuration, policy or versioning. A bad push to `main` can only add
-  versions and delete markers, which an administrator can undo.
+  versions and delete markers, which an administrator can undo. With
+  `expire_noncurrent_days` set, that push starts the clock on the versions it
+  replaces, so they can be recovered only inside that window.
+- **The bucket has no deny fence.** Its policy is the TLS rule alone, so IAM
+  alone decides who reaches the objects: any principal in the account whose IAM
+  allows S3 on `<name_root>-*` buckets, or on every bucket, can read, replace
+  and permanently delete them. Today that is the account's administrators and
+  the platform's apply role, whose `foundation/manage` grants `s3:*` on
+  everything named `<name_root>-*`, objects included. That role runs only in
+  the hub's `prod` environment, from its `main`, and no Jaws workflow touches a
+  mirror's objects as it. A policy that names who may reach the objects, as a
+  site's bucket and the state bucket have, is [not built yet](#not-built-yet).
 - **The sync role trusts a branch, not an event.** Every workflow that runs in
   the default branch's context carries its subject, not only a push:
   `pull_request_target`, `issue_comment`, `workflow_run`, and scheduled or
@@ -262,7 +286,8 @@ By hand; Jaws automates none of it.
 
 1. Removing a mirror's entry would fail the foundation's plan, a required check
    of the hub: the bucket has `prevent_destroy`. So the owner first releases the
-   bucket's resources from the foundation's state, with admin credentials.
+   bucket's resources from the foundation's state, with admin credentials:
+   everything under `module.mirror_bucket["<project>"]`.
 2. Then the hub's pull request removes the entry, and its release deletes the
    two roles.
 3. The bucket and every version in it stay, unmanaged, until the owner deletes
@@ -290,6 +315,10 @@ ref, and holds too little to erase anything.
 
 ## Not built yet
 
+- **A hardened bucket policy:** one that names who may reach the objects and
+  denies everyone else, whatever their IAM allows. `private-bucket`'s `access`
+  can't express a mirror yet: under it only administrators delete, and a sync
+  removes current objects.
 - **Readers.** `mirror.readers` in the hub's entry would name roles and a folder
   each, granted through the bucket policy as a dataset's readers are.
 - **Settings the project owns.** A project stack that plans the bucket on the

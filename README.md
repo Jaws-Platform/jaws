@@ -87,7 +87,7 @@ repository's own carries any. The design is in
 | Databricks projects: `validate`, `plan`, `apply`, `destroy --yes`, `outputs` | none, `ci-plan`, `ci-apply`, `ci-apply`, `ci-plan` | Run across the account and workspace stacks: config and live checks, a deferred or stale workspace plan, apply with a readiness wait and after checks, destroy that empties the catalog bucket first, both stacks' outputs merged |
 | Mirror projects: `validate` | none | Check the file against the hub's entry, offline. A mirror has no stack, so every stack command refuses its file |
 | `mirror plan` | `ci-plan` | Mirror projects: list the bucket, compare it with the files under the declared folders, and write the plan comment and `changes=true\|false`. It writes nothing to the bucket ([docs/mirrors.md](docs/mirrors.md)) |
-| `mirror sync` | `ci-sync` | Mirror projects: upload the added and changed files, then remove the keys the repository no longer has, and write the run summary. Only the project's default branch can assume the role |
+| `mirror sync` | `ci-sync` | Mirror projects: upload the added and changed files, then remove the keys the repository no longer has, and write the run summary. Only the project repository's `main` can assume the role |
 
 Every command checks that the credentials are the role it expects, that the
 built site and bucket exist, and that the Terraform in the image is the
