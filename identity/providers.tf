@@ -13,7 +13,7 @@ provider "aws" {
 # that holds the configuration, and the platform's own context.tags under them.
 module "context" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/context"
-  version = "0.3.0"
+  version = "0.4.0"
 
   project      = var.context.name_root
   environment  = "prod"
