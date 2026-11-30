@@ -72,14 +72,14 @@ Roadmap: [row 07](2026-11-23-hub-split-00-roadmap.md). It builds on plans 05 (#3
 - **Reviews.** A sealed commit is any of these (widened by plan 06's final review):
   - one that touches `config/`, `datasets/`, `owner/`, or `jaws`'s `owner-access/`, `billing-export/` or `release-infra/`;
   - one that touches a caller that spells the account, whatever it changes there: the hub's five project-facing callers that run the image and, from Task 5, its five applying callers;
-  - every upgrade or bump commit, whose diff shows five callers' `account-id` lines as context;
+  - every upgrade or bump commit, whose diff shows ten callers' `account-id` lines as context (five before Task 5);
   - one whose added or removed lines hold an account ID or an email.
   - Nobody runs `git diff`, `git show`, `git log -p` or `review-package` over a range that holds one, except `git diff --stat` and `--shortstat`, which print counts.
   - The controller writes the review package itself, as plan 06's "Reviews" says: `git log --oneline` and `git diff --stat` of the range, the diff of each commit that isn't sealed, and each sealed commit's evidence (its hashes, counts, `plans_that_ran` output and test summary line).
   - Every implementer and reviewer prompt carries this rule, the Privacy rules and Reading CI, verbatim.
 - **Reading CI.** The hub's `AGENTS.md` (hub #12), verbatim. Every brief and dispatch of this plan carries it:
   - Read CI by its conclusions only: `gh pr checks`, or `gh run view <id> --json jobs --jq '.jobs[]|[.name,.conclusion]|@tsv'`. Never run `gh run view` without `--json`, and never read a `platform / ...` job's `--log` or `--log-failed`, its step summary or its plan comment: Jaws never masks the account, so their step headers, annotations and, from plan 07, ARNs spell it. For a failing `platform / Platform check`, read only its steps' conclusions, never its output: `platform check --root` quotes both values on a disagreement.
-  - Read an upgrade or bump pull request with `gh pr diff --name-only`, or through the mask. Never run `gh pr diff` or `git diff` in full over it: a bump changes the `uses:` line of five callers whose `account-id` sits three lines below, inside the default context.
+  - Read an upgrade or bump pull request with `gh pr diff --name-only`, or through the mask. Never run `gh pr diff` or `git diff` in full over it: a bump changes the `uses:` line of ten callers (five before Task 5) whose `account-id` sits three lines below, inside the default context.
 
   In plan 07 these rules hold for every job that runs a Jaws workflow or action, in every repository, not only `platform / …`: the hub's applying callers, a switched project's calls and `jaws`'s own plans spell the account the same way, masks or not (ruling 14). So an agent reads no plan's text: it counts the plans that ran, and the owner reads each plan comment (ruling 13). In `jaws`, a report names a plan comment by its first line only.
 - **Counting the plans that ran.** A green plan check can be a skip (Review Focus 6). So an agent proves that a plan ran by what `--json` gives value-free: each plan check's conclusion, each plan comment's sticky header, and how many of the head commit's plan annotations say it skipped. It prints names, conclusions and counts, never a comment's text:
@@ -1740,3 +1740,140 @@ Run `plans_that_ran JWall-Engineering/platform <n>` once CI has run, and post it
 - nothing created, and nothing replaced, and `Changes to Outputs:` for `sites_image_repository_url` alone.
 
 Every other plan reads `No changes.` The owner then merges and releases (O12).
+
+## Amendments from execution (2026-11-28 to 2026-11-29)
+
+The plan ran with these amendments. Each one was ruled during execution and bound every dispatch from then on:
+- in the pre-flight scans, as `P-A1` to `P-A30` and `P-B1` to `P-B30`, from findings A1–A30 and B1–B30;
+- or by the controller, as `E1` to `E10` and the later rulings in the execution ledger.
+
+Where an amendment changes text above, the text above is the plan as approved, and this list is the plan as it ran. Values are named here and never spelled: "the account", "a GitHub numeric ID", "the owner's email".
+
+### The owner's decision, and one correction
+
+- **The owner's decision (2026-11-29).** It supersedes the account-ID parts of the Global Constraints' "Privacy", "Reviews" and "Reading CI":
+  - account numbers, ARNs and GitHub numeric IDs aren't secrets, so an agent may read CI job logs, step summaries and plan comments, and needn't mask or count them;
+  - email addresses stay private: they are masked on output, and the privacy hook and its "never name" rule stand;
+  - values from `config/` other than the account still aren't printed without a reason.
+- **Ten callers, not five** ("Reviews" and "Reading CI", corrected above). From Task 5, the hub has ten callers that spell the account: the five project-facing ones and the five applying ones. So a bump's diff shows ten callers' `account-id` lines as context.
+
+### Pre-flight A: the constraints, the rulings, O0–O4, OL and Tasks 1a–3
+
+- **P-A1** (Privacy, the mask). The mask also hides numbers of seven digits or more, `s/[0-9]{7,}/<id>/g`, because the spec and the README spell GitHub numeric IDs. It applies to every file that may hold an account ID, a GitHub numeric ID or an email: `jaws`'s README, `docs/` and the spec, and the hub's callers.
+- **P-A2** (Privacy; Task 1b Step 2, Task 1c Steps 2 and 4, Task 3 Steps 2 and 4). Every pytest command, in `jaws` and in the hub, ends with `-q -o addopts="" --tb=short`. Without `--tb=short`, `-o addopts=""` drops the hub's default, and pytest then prints a frame's arguments.
+- **P-A3** (Task 1b Step 5, and "Before each PR"). `jaws`'s checklist lines for `billing-export` and `release-infra`, and `tflint --recursive`, ran silenced. Only exit codes and `terraform test`'s last line were printed, and a failure inside those roots was the owner's to read.
+- **P-A4** (ruling 5, O3). The spec holds over ruling 5's clause. If a site's plan showed a change from the release gap, the site would take the hub's Jaws release first, by its pin bump and its next deploy, before O3 accepted and before the takeover.
+- **P-A5** (Task 1a's Files and Interfaces). The catalog's "Adding a policy" steps were already in Task 1a: the role modules' accepted-policy lists, the release and task roles' allow-lists, the descriptions and the Sids. The one gap, an `ecr-public/*` row in the catalog README's Family table, was Task 1a's fix round 1.
+- **P-A6** (Task 1a Steps 1–2). One `terraform test` run covers one role, so there is a run per role, plus the role-module runs (see E8).
+- **P-A7** (Task 1b Steps 1–4). Each change had its own test, implement and commit cycle, never with `git add -p`, because two pairs of changes share files.
+- **P-A8** (Task 1b's Interfaces and Step 1). The ECR Public login comes after `built`, since its `if` reads `built`'s output.
+- **P-A9** (Task 1b Step 1, N3). The fake answers with every pull request, forks included, so that the fork tests test the client and not the fake.
+- **P-A10** (O0b's After). O0b's After gains the agent's step-conclusion check of the hub's upgrade PR, which reads conclusions only.
+- **P-A11** (Task 1b's Interfaces and Step 1). In `monitoring` and `projects`, the candidate's load loses the `if` it can't keep once it moves above the role step. The mask test can't pass vacuously.
+- **P-A12** (Task 2 Steps 4–5). Task 2's plan count went in a PR comment. The body is never edited once CI runs, since in `jaws` an edit re-ran every plan.
+- **P-A13** (Task 3's Files, Steps 3 and 5). Task 3's Files gain the hub's `AGENTS.md` and CONTRIBUTING's checks table rows. The intro's wording moves to "until plan 07's takeover".
+- **P-A14** (Tasks 1c and 3, Step 0). Each hub task's Step 0 puts `.jaws-tool` at the Dockerfile's tag.
+- **P-A15** (Privacy and Reviews). History is read only with `--oneline` or `--format='%h %s'`, since git's default formats print the author's address.
+- **P-A16** (Task 1b's Files and Step 1). The apply role's policy counts and lists become six, or nine with a hub. The README row changes by counted substitution.
+- **P-A17** (every commit command). No plan change: the session rules give the trailer, and E1 the address.
+- **P-A18** (Task 1c Step 5). The hub's `ci.yml` commits as `ci(workflows): …`.
+- **P-A19** (Task 1c Step 5). The `ci.yml` commit comes first, so no commit lands a red test, and the tflint test stays in `test_ci.py` (see E10).
+- **P-A20** (Task 1c's Files). The comment above the hub's `concurrency` is rewritten for ruling 20. It was already done when ruled.
+- **P-A21** (Task 1c's Interfaces). The hub README's stale-lock line says "plan 07's OL", not a `jaws` doc that the hub's pinned release lacked.
+- **P-A22** (Task 2 Step 1). Task 2 fetches first: `git fetch origin && git switch -c hub-split/07-enabling origin/main`.
+- **P-A23** (Task 3 Step 4). Task 3 runs the hub's `npm ci && npm test`, through A2's replacement line.
+- **P-A24** ("No run is cancelled while it plans", ruling 20). The pending-check rule also comes before each re-run of a `jaws` PR's jobs (`gh run rerun`).
+- **P-A25** (O2's and O0b's Before).
+  - O2's Before gains "Task 1c has merged".
+  - O0b's Before gains "the Release Please PR holds Task 1b and the docs and ci commits on main, and nothing whose plan showed a change".
+- **P-A26** (O2's Before). O2's Before gains "the registry's scanning is basic", so scan on push stays free.
+- **P-A27** (O0a's After). Before Task 1b, the agent checks that the Registry lists `<ci-version>`.
+- **P-A28** (O3). An out-of-date upgrade PR is updated by rebase, and then its plans are counted and read again.
+- **P-A29** (Task 1c's Interfaces). The interface test owns the `with`-key and `secrets` checks. The per-caller test keeps only its pass-through-by-name checks.
+- **P-A30** (ruling 19's N1, and ruling 14). An equality test holds the repeated mask steps equal.
+
+### Pre-flight B: O5–O12 and Tasks 4–16
+
+- **P-B1** (Tasks 13 and 14).
+  - Task 13's sealed docs commit replaces the docs' `owner_id` and `repository_id` examples by key: README's "Projects registry" and `docs/research-projects.md`.
+  - Task 14's Step 2 first runs Task 15's check against the cleanup branch.
+- **P-B2** (Task 15). The fixture test compares every section but `brand`.
+- **P-B3** (Task 13). The email rule spares GitHub's noreply domain (`PLACEHOLDER_EMAIL`), with a test.
+- **P-B4** (Tasks 5 and 10, and the Tech Stack). Their local Docker steps are dropped, and CI's conclusions are read instead. The Tech Stack reads "Docker (in CI only)".
+- **P-B5** (Task 8). Task 8 clones the hub organization's `.github` fresh into the session scratchpad. No clone goes under `~/Projects/JWall-Engineering/` except `platform`.
+- **P-B6** (Tasks 7 and 8). Their clones hold no noreply address, so they commit with E1's `git -c user.email=…`.
+- **P-B7** (Task 12 Step 7). Task 12 commits its `src`, `foundation` and `docs` edits, with `docs` in its own commit, so Task 13's sealed commit doesn't sweep them up.
+- **P-B8** (Reviews). Every review package goes through the mask, sealed or not, and a commit that adds or removes a GitHub numeric ID is sealed.
+- **P-B9** (Task 5). `HUB_CALLERS` takes its new shape, with the App test, as B9 words it.
+- **P-B10** (Task 5). There is one test per applying caller, and one `FIELDS` helper.
+- **P-B11** (O6, O11 and O12). The owner's commits get messages that the hub's required `commitlint` accepts.
+- **P-B12** (Task 13). `NEUTRAL_ACCOUNTS` gains the SDK for pandas account, and the lookahead is read from the module.
+- **P-B13** (Tasks 12 and 15). `plans_that_ran` runs on their hub PRs too.
+- **P-B14** (Task 14). The roadmap row carries no PR number.
+- **P-B15** (Task 7). The call check never prints a caller, and the block for `app-private-key` is spelled out.
+- **P-B16** (Task 7). The call check also reports a job whose `permissions` grant less than the hub caller's job asks for at `live`.
+- **P-B17** (Task 16b Step 1). The scan is case-insensitive: `grep -iH --label="$repo/$f" -E "uses: *[\"']?jaws-platform/jaws/"`.
+- **P-B18** (Task 9). Its backend sentence, Step 2's Expected and its skip are made consistent.
+- **P-B19** (Task 9). Monitoring's tests run as `(cd monitoring && terraform init -backend=false >/dev/null && terraform test)`.
+- **P-B20** (Task 4). `_parsed` moves into `tests/workflow_steps.py` as `workflow_document(name)`, and `_triggers` stays in its file.
+- **P-B21** (Task 12). Its list of stale comments gains the ones it missed.
+- **P-B22** (Task 13). Two listed files that change nothing are dropped: `release-please.yml`, and the fixture, which stays unchanged.
+- **P-B23** (Task 6). It says what `owner_values`' docstring becomes.
+- **P-B24** (O12). `aws ecr list-images` takes `--max-items 100`, so each round deletes at most 100, and "run both again" finishes the rest.
+- **P-B25** (Task 11). The no-image run may meet a second error, from `jaws-ci`'s ECR policies given no repository. No real platform gets there, since the precondition refuses it.
+- **P-B26** (Task 7). The table reads "`match.yml` (one call) and `sprt.yml` (two)".
+- **P-B27** (Task 7 Step 2, Task 16b Step 2). Both steps clone or fetch first.
+- **P-B28** (Task 8). The role-ARN-as-repository-variable sentences go from both conventions documents: one from `organization-conventions.md`, and two from `repository-conventions.md` ("CI baseline" and "Cloud infrastructure with Jaws").
+- **P-B29** (O5). O5 merges the takeover's release PR as soon as its required checks pass and `plans_that_ran` shows that every plan ran. Until it has run, the hub's sweeps stop at `current` (ruling 4).
+- **P-B30** (Tasks 13 and 15). Task 13's sealed substitution also replaces the spec's two GitHub numeric IDs with `<owner-id>` and `<repository-id>`, and Task 15's `EXEMPT` stays as written. This was the controller's call, which the owner may overrule, and the final review's Minor 12 revisits the `EXEMPT`.
+
+### The controller's rulings
+
+- **E1** (commits' address). `terraform-aws-jaws-ci`'s clone holds no local noreply address, so its commits use `git -c user.email="$(git -C ~/Projects/Jaws-Platform/jaws config --local user.email)"`, with no change to git config. P-B6 extends this.
+- **E3** (Task 1). The pre-flight ran as two read-only scans in parallel. Scan A covered the constraints, the rulings, costs, the run order, O0–O4, OL and Tasks 1a–3. Scan B covered O5–O12 and Tasks 4–16.
+- **E4** (the run order). Task 1a dispatched before scan A returned, since it is self-contained and only Task 1b consumes it.
+- **E5** (every task's PR step). An implementer commits, but doesn't push or open the PR. It drafts the body, and the controller pushes and opens the PR once the task review is clean.
+- **E6** ("The agent never touches real infrastructure"). Every Terraform command an agent runs has no reachable credentials: `env -u AWS_PROFILE AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_ACCESS_KEY_ID=mock AWS_SECRET_ACCESS_KEY=mock`.
+- **E7** (Task 1a's Files). The role modules' changes are in scope:
+  - `ci-release-role` and `ci-task-role` mirror `ecr/pull` in validation lists, so they gain `ecr-public/pull`;
+  - the other three role modules' lists and READMEs follow.
+- **E8** (Task 1a Step 1). Five runs, `every_role_may_take_ecr_public_pull_<role>`, stand in for the plan's single run of that name.
+- **E10** (Task 1c Step 5). The old edit test's one-line change moves into the `ci.yml` commit, and every commit passes the full suite on its own, checked commit by commit.
+- **Task 1b Step 3.** The one-line test change folds into the sealed bump commit, so every commit stays green.
+- **Task 1b's docs.** Its docs hunks beyond the brief's sections stay: "The caller" example's `cancel-in-progress: false`, and "Upgrades"' N3 sentence. Docs that the task's own changes made false are its scope.
+- **Task 2.** The controller runs it, with no implementer. Its one commit is the owner's (O1, sealed), and its review is its evidence: the shortstat, the hash against the hub's `platform.yaml`, `plans_that_ran` and the owner's read (O2).
+- **Task 3.** The hub CONTRIBUTING's intro reads "Its releases only tag versions until plan 07's takeover".
+- **Task 4 Q1–Q3** (`task-4-rulings.md`).
+  - Q1: a literal checkout, with `uses` from a kept checkout, and the test renamed. The action's description is left (final review #23).
+  - Q2: the marker is dropped.
+  - Q3: the defaults are confirmed, and `docs/platform-workflows.md`'s lines that the deletions made false move to the past tense.
+- **Task 4's fix round.** It may edit README lines within 11 lines of a value line. The changed lines still hold no value, every read goes through the mask, and the package is masked (B8).
+- **Task 4's README `JAWS_APP_*` lines.** The review's Important 5 overrides Q3.4's "leave the `JAWS_APP_*` lines". The README must name where the calling workflows read them after the takeover, or drop "in this repository".
+- **Task 5 Step 3.** The render runs without Docker:
+  - the account comes from the hub's five project-facing callers, which share one value;
+  - it is captured in a variable that is never printed, and it must be one 12-digit value;
+  - perl substitutes it for `__ACCOUNT_ID__`, with `AGENTS.md`'s three counts.
+- **Task 5, B9 and B10.**
+  - Task 5 applies B9 and B10 as pre-flight B words them, over the brief where they disagree.
+  - Its two defaults hold: CONTRIBUTING's release paragraph points at `release.yml`, with the 08:00–24:00 MT line, and `sweep.yml` keeps `workflow_dispatch: {}`.
+- **Task 5's review.**
+  - Important 1 is PR text, which the controller fixes.
+  - Important 3 is in the task: `AGENTS.md`'s Non-negotiables say never to dispatch `rollback.yml`, `bot-apply.yml`, `databricks-apply.yml` or `sweep.yml`.
+  - Minors 2 and 5 are raised to Important, since each is a false sentence the diff writes: the required platform checks, and which callers spell the account.
+- **Task 6's Produces.** The owner folders' two tag tests take the platform's organization too, since both roots read the hub's context. On the owner's next by-hand apply of `owner-access` and `billing-export`, their `Organization` tag changes. That is tags only, and it joins O6's hand-off.
+- **Task 7, switch 1.** Steps 1–4 and Step 5's local commit ran before O7, on a fresh clone. There was no push and no PR until O7.
+- **Task 7's PR bodies.** A body states expected results only. Step 6's output goes in a PR comment, never a body edit.
+- **Task 7's call check.** Before relying on it, switch 2's implementer runs it against one throwaway fixture per problem class.
+- **Task 8.** The docs name the hub's projects configuration file, written only with the file-editing tools, never in a shell command. If the privacy hook refuses one, the step stops.
+- **Task 9.** The `foundation/config.tf` and `monitoring/config.tf` comments that name the configuration's files stay. They describe the layout every hub has.
+- **Task 10, the role cases.** `tests/test_workflow_roles.py`'s cases that require the `config env` role step are deleted, since the brief's `test_the_role_always_comes_from_the_identity` pins the property. The brief's test list had missed the file.
+- **Task 10, the override test.** The deleted release-role-arn override test is replaced by one that pins the override reaching the role (plan 05's ruling 2).
+- **Task 10, the README.** The extra README `jaws-cli` edits are in scope, and the lines about commit 2's change move into commit 2.
+- **Task 12's verification.** After the owner's interrupt, the controller ran the remaining verification itself, then dispatched the review: pytest at each commit, then the checklist at the head.
+- **Task 12, tflint.** A separate fix commit sets `TF_VAR_config_path` and `TF_VAR_datasets_path` in `ci.yml`'s tflint step and `AGENTS.md`'s line, with a test. This was Task 9's regression.
+- **Task 13, the README's brand clause.** The README's former-brand clause goes, since CHANGELOG keeps the history.
+- **Task 13, the Registry library.** The README says the old Registry library was deprecated at 0.29.0, with no link.
+- **Task 13, CONTRIBUTING.md.** `CONTRIBUTING.md` joined `BRAND_ALLOWED` for the conventions link. Task 14 reverted it by dropping the link, so it isn't in `BRAND_ALLOWED` on main.
+- **Task 13, `docs/monitoring.md`.** The SSO command uses `--sso-session <sso-session>`.
+- **Task 13, the design records.** Plan 03's real GitHub numeric IDs, and any other in `docs/superpowers/`, are replaced in the sealed commit, as P-B30 intends.
+- **Task 16a.** It had no separate reviewer: the edit was a pure deletion, inspected line by line, and the PR's plans were the check (B13).
