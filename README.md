@@ -23,6 +23,7 @@ For that platform, Jaws builds:
 - Databricks workspace projects: for each one onboarded, its roles and two stacks ([guide](docs/databricks.md))
 - mirror projects: for each one onboarded, a private, versioned bucket and two CI roles, one that lists it from pull requests and one that writes it from the repository's `main` ([guide](docs/mirrors.md))
 - the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana with cost and host dashboards and Slack alerts, applied by a hub's release after the foundation ([guide](docs/monitoring.md))
+- organizational email, when the platform has an `email` section: the domain's MX, SPF, verification, DKIM and DMARC records in its zone, two CI roles, and mailboxes and aliases that `jaws email` reconciles at the email provider (Zoho Mail) at a hub's release ([guide](docs/email.md))
 - dataset access (`data-access/`): the reconcile that binds and grants each agreed dataset handshake, applied by a hub's sweep ([guide](docs/databricks.md#datasets-and-access))
 
 This repository ships the product: the `jaws` CLI, the stacks it renders
@@ -84,6 +85,12 @@ repository's own carries any. The design is in
 | `identity apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/identity.md](docs/identity.md#running-it)) |
 | `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
+| `email plan` | `email-ci-plan` | Organizational email: compare `email` with the provider's mailboxes, aliases and domain checks, and write the plan comment and `changes=true\|false`. It writes nothing at the provider ([docs/email.md](docs/email.md)) |
+| `email apply` | `email-ci-apply` | Plan, refuse what a plan refuses, then verify the domain and create, rename, alias, disable and enable mailboxes. It never deletes one. Run by a hub's release, last |
+| `email status` | the owner's shell | The plan's view as tables, naming the mailboxes Jaws doesn't manage. Read-only |
+| `email credentials set read\|write` | the owner's shell | Prompt (no echo) for the client ID, the client secret and a one-time grant code, refuse a credential with a `DELETE` or surplus scope, and store it in SSM ([docs/email.md](docs/email.md#credentials-and-the-scopes-to-grant)) |
+| `email credentials check` | the owner's shell | Whether each email credential is stored and still works. It never prints a value |
+| `config env --email` | none | Print `email=configured\|absent`, the gate of a hub's email jobs |
 | Databricks projects: `validate`, `plan`, `apply`, `destroy --yes`, `outputs` | none, `ci-plan`, `ci-apply`, `ci-apply`, `ci-plan` | Run across the account and workspace stacks: config and live checks, a deferred or stale workspace plan, apply with a readiness wait and after checks, destroy that empties the catalog bucket first, both stacks' outputs merged |
 | Mirror projects: `validate` | none | Check the file against the hub's entry, offline. A mirror has no stack, so every stack command refuses its file |
 | `mirror plan` | `ci-plan` | Mirror projects: list the bucket, compare it with the files under the declared folders, and write the plan comment and `changes=true\|false`. It writes nothing to the bucket ([docs/mirrors.md](docs/mirrors.md)) |
@@ -390,7 +397,7 @@ Module sources look like this, with an exact `version` on every block:
 module "site_bucket" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-static-site/aws//modules/site-bucket"
-  version  = "0.1.2"
+  version  = "0.2.0"
 
   project = each.key
 }
@@ -427,6 +434,7 @@ files](#the-tool-configuration-config)).
 | `docs/remote-tasks.md`, `docs/datasets.md`, `docs/research-projects.md`, `docs/costs.md` | Task instances, dataset buckets, research projects, and cost reports |
 | `docs/databricks.md` | Databricks workspace projects: setup, checks, apply and destroy, layout, costs, known gaps and the runbook |
 | `mirrors.tf`, `src/jaws/mirror.py`, `docs/mirrors.md` | Mirror projects (type `mirror`): the bucket and the plan and sync roles; the file's model and the sync engine; the guide |
+| `foundation/email.tf`, `src/jaws/email/`, `docs/email.md` | Organizational email: the zone's mail records and the two roles (`foundation/email.tf`); the section's catalog, the provider interface, the reconcile, the Zoho adapter and the credentials; the guide |
 | `docs/monitoring.md` | The monitoring stack: configuration, applies, the owner's setup, Grafana, the schedule, alerts, recovery, new providers and channels, costs |
 | `monitoring.tf` | The billing bucket, the Databricks billing job and the monitoring stack's CI roles, with `config/monitoring.yaml`'s `monitoring` section |
 | `stacks/databricks-account/`, `stacks/databricks-workspace/`, `foundation/databricks.tf` | The two stacks of a Databricks project; the metastore, audit log delivery and each Databricks project's roles (type `databricks` in `config/projects.yaml`) |
