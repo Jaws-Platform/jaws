@@ -15,10 +15,12 @@ from tests.conftest import REPO_ROOT
 #: Spec 6.8's exception, the release history, and files that no person writes.
 EXEMPT = ("release-infra/", "CHANGELOG.md", "uv.lock", "package-lock.json")
 #: Where the owner's brand may stay: the split's own records, the maintainer's login
-#: (`.github/CODEOWNERS`) and this file.
+#: (`.github/CODEOWNERS`), the copyright holder (`LICENSE`, JWall Engineering LLC, the
+#: owner's decision of 2026-11-30) and this file.
 BRAND_ALLOWED = (
     "docs/superpowers/",
     ".github/CODEOWNERS",
+    "LICENSE",
     "tests/test_no_owner_values.py",
 )
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
