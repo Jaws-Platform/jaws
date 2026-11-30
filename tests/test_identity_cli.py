@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import boto3
@@ -62,6 +63,14 @@ def test_refuses_a_ci_role(settings: Settings) -> None:
         check_owner_shell(_sts(arn), settings, {}, require_owner=False)
 
 
+def test_refuses_another_permission_set_that_starts_with_the_admin_name(
+    settings: Settings,
+) -> None:
+    arn = f"{PREFIX}/AWSReservedSSO_AdministratorAccess_Billing_0123abcd/owner-one"
+    with pytest.raises(PreflightError, match="management-admin"):
+        check_owner_shell(_sts(arn), settings, {})
+
+
 def test_accepts_an_owner_admin_session(settings: Settings) -> None:
     assert check_owner_shell(_sts(ADMIN), settings, {}) == ADMIN
 
@@ -85,7 +94,13 @@ def _change(address: str, actions: list[str], importing: bool = False) -> dict[s
     change: dict[str, Any] = {"actions": actions}
     if importing:
         change["importing"] = {"id": "x"}
-    return {"address": address, "change": change}
+    resource: dict[str, Any] = {"address": address, "change": change}
+    match = re.search(r"\.(aws_[a-z_]+)\.this(?:\[\"(.+)\"\])?$", address)
+    if match:
+        resource["type"] = match[1]
+        if match[2]:
+            resource["index"] = match[2]
+    return resource
 
 
 PLAN = {
@@ -116,6 +131,20 @@ def test_a_pure_import_is_a_change_but_deletes_no_user() -> None:
     assert summary.has_changes
     assert summary.deleted_users == []
     assert not summarize({"resource_changes": [_change(BOB, ["no-op"])]}).has_changes
+
+
+def test_a_deleted_user_is_found_by_type_whatever_the_module_address() -> None:
+    plan = {
+        "resource_changes": [
+            {
+                "address": 'module.renamed.aws_identitystore_user.this["bob"]',
+                "type": "aws_identitystore_user",
+                "index": "bob",
+                "change": {"actions": ["delete"]},
+            }
+        ]
+    }
+    assert summarize(plan).deleted_users == ["bob"]
 
 
 def test_render_summary_names_deleted_users_and_warnings() -> None:
@@ -254,10 +283,52 @@ def test_apply_stops_on_anything_else(fakes: list[str]) -> None:
 
 def test_apply_names_deleted_users_in_the_prompt(fakes: list[str]) -> None:
     result = _invoke("apply", "no\n")
-    assert "This deletes: bob. Type yes" in result.output
+    assert "This deletes: bob; replaces: " in result.output
+
+
+def test_apply_names_replacements_in_the_prompt(fakes: list[str]) -> None:
+    result = _invoke("apply", "no\n")
+    assert 'replaces: module.access.aws_ssoadmin_account_assignment.this["c"]. Type yes' in (
+        result.output
+    )
+
+
+def test_apply_names_a_replaced_user_in_the_prompt(fakes: list[str]) -> None:
+    FakeTerraform.plan_json = {
+        "resource_changes": [
+            _change('module.access.aws_identitystore_user.this["amy"]', ["create", "delete"])
+        ]
+    }
+    result = _invoke("apply", "no\n")
+    assert "This deletes: amy; replaces: module.access.aws_identitystore_user.this" in result.output
+
+
+def test_apply_with_nothing_replaced_says_nothing(fakes: list[str]) -> None:
+    FakeTerraform.plan_json = {"resource_changes": [_change("x.aws_y.this", ["create"])]}
+    assert "replaces: nothing. Type yes" in _invoke("apply", "no\n").output
+
+
+def test_a_declined_apply_and_a_plan_with_changes_clean_up_normally(
+    fakes: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flags: list[bool] = []
+    monkeypatch.setattr(FakeTerraform, "cleanup", lambda self, failed: flags.append(failed))
+    assert _invoke("plan").exit_code == 2
+    assert _invoke("apply", "no\n").exit_code == 1
+    assert flags == [False, False]
+
+
+def test_the_command_passes_the_real_environment_to_the_ci_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(boto3.session, "Session", FakeSession)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    result = _invoke("plan")
+    assert result.exit_code != 0
+    assert "never in CI" in result.output
 
 
 def test_apply_names_nobody_when_no_user_is_deleted(fakes: list[str]) -> None:
     FakeTerraform.plan_json = {"resource_changes": [_change("x.y.z", ["create"])]}
     result = _invoke("apply", "no\n")
-    assert "This deletes: nobody. Type yes" in result.output
+    assert "This deletes: nobody; replaces: " in result.output

@@ -2528,22 +2528,28 @@ def _identity(run: Run, apply: bool) -> None:
             terraform.plan(out=planfile, detailed_exitcode=True)
         summary = identity.summarize(terraform.show_json(planfile))
         typer.echo(identity.render_summary(summary, found.warnings))
-        if not summary.has_changes:
-            return
-        if not apply:
-            raise typer.Exit(stack.PLAN_CHANGES)
-        users = ", ".join(summary.deleted_users) or "nobody"
-        answer = typer.prompt(
-            f"Apply these changes to Identity Center? This deletes: {users}. Type yes",
-            default="",
-            show_default=False,
-        )
-        if answer != "yes":
-            typer.echo("Not applied.")
-            raise typer.Exit(1)
-        with phase("apply"):
-            terraform.apply(planfile)
-        typer.echo(f"Applied. Sign in at {inst.portal_url}")
+        proceed = False
+        if summary.has_changes and apply:
+            users = ", ".join(summary.deleted_users) or "nobody"
+            replaced = ", ".join(summary.replaces) or "nothing"
+            answer = typer.prompt(
+                f"Apply these changes to Identity Center? This deletes: {users}; "
+                f"replaces: {replaced}. Type yes",
+                default="",
+                show_default=False,
+            )
+            proceed = answer == "yes"
+            if proceed:
+                with phase("apply"):
+                    terraform.apply(planfile)
+    if not summary.has_changes:
+        return
+    if not apply:
+        raise typer.Exit(stack.PLAN_CHANGES)
+    if not proceed:
+        typer.echo("Not applied.")
+        raise typer.Exit(1)
+    typer.echo(f"Applied. Sign in at {inst.portal_url}")
 
 
 @identity_app.command("plan")

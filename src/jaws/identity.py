@@ -416,7 +416,7 @@ def check_owner_shell(
     admin = access(settings).roles.administrator.name
     if (
         match is None
-        or not re.fullmatch(rf"AWSReservedSSO_{re.escape(admin)}_[^/]+", role)
+        or not re.fullmatch(rf"AWSReservedSSO_{re.escape(admin)}_[0-9a-f]+", role)
         or match["session"] not in access(settings).owners
     ):
         raise PreflightError(
@@ -451,7 +451,7 @@ class IdentityTerraform(PlatformTerraform):
 
 # -- the plan's summary ---------------------------------------------------------------
 
-_USER = re.compile(r'^module\.access\.aws_identitystore_user\.this\["(?P<name>.+)"\]$')
+USER_TYPE = "aws_identitystore_user"
 
 
 @dataclass
@@ -461,12 +461,8 @@ class Summary:
     updates: list[str] = field(default_factory=list)
     deletes: list[str] = field(default_factory=list)
     replaces: list[str] = field(default_factory=list)
-
-    @property
-    def deleted_users(self) -> list[str]:
-        """Users the apply removes from Identity Center, by deletion or replacement."""
-        found = (_USER.match(address) for address in (*self.deletes, *self.replaces))
-        return [m["name"] for m in found if m]
+    #: Users the apply removes from Identity Center, by deletion or replacement.
+    deleted_users: list[str] = field(default_factory=list)
 
     @property
     def has_changes(self) -> bool:
@@ -481,6 +477,12 @@ def summarize(plan: dict[str, Any]) -> Summary:
         actions = list(body.get("actions", []))
         if body.get("importing"):
             summary.imports.append(address)
+        if (
+            "delete" in actions
+            and body.get("importing") is None
+            and change.get("type") == USER_TYPE
+        ):
+            summary.deleted_users.append(str(change.get("index", address)))
         if "delete" in actions and "create" in actions:
             summary.replaces.append(address)
         elif actions == ["create"]:
