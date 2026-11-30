@@ -319,8 +319,16 @@ def apply(
         )
     domain = plan.domain
     done: list[Change] = []
+    unverified: set[str] = set()  # selectors that didn't verify in this apply
     for change in plan.changes:
         if change.kind not in _DOMAIN_KINDS:
+            continue
+        if change.kind == "default-dkim" and change.detail in unverified:
+            logger.warning(
+                "not making DKIM selector %s the default: it didn't verify yet; "
+                "the next apply tries again",
+                change.detail,
+            )
             continue
         logger.info("%s %s %s", change.kind, domain, change.detail)
         result: bool | None = None
@@ -341,6 +349,7 @@ def apply(
             record = _RECORDS[change.kind]
             if change.kind == "verify-dkim":
                 record = f"DKIM selector {change.detail}"
+                unverified.add(change.detail)
             logger.warning(
                 "%s didn't verify the %s record of %s yet (DNS may still be propagating); "
                 "the next apply asks again",

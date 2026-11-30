@@ -62,5 +62,9 @@ def conflicts(planned: Iterable[Record], present: set[Record]) -> list[str]:
             message += (
                 f"; mail for {name} is hosted elsewhere; Jaws doesn't move mail between providers"
             )
+        if kind in ("MX", "TXT"):
+            message += (
+                "; if it was made by hand (the Zoho sign-up wizard offers to), delete it and re-run"
+            )
         messages.append(message)
     return messages

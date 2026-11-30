@@ -729,7 +729,7 @@ def test_email_plan_prints_the_lines_to_paste_for_a_missing_selector() -> None:
     comment = _email_comment(
         _email_plan(missing_dkim=(DkimSelector("900000002", "mail2", key, False, False),))
     )
-    assert f'```yaml\n  zoho:\n    dkim:\n      mail2: "{key}"\n```' in comment
+    assert f'```yaml\n  zoho:\n    dkim:\n      "mail2": "{key}"\n```' in comment
     assert "`zoho.dkim` in `config/email.yaml`" in comment
 
 
@@ -771,3 +771,30 @@ def test_email_apply_summary() -> None:
     assert email_apply_summary("example.com", []).startswith("## Email apply: no-changes")
     refused = email_apply_summary("example.com", [], ("a reason",))
     assert refused.startswith("## Email apply: refused") and "- a reason" in refused
+
+
+def test_email_plan_says_when_the_provider_reported_no_license_counts() -> None:
+    comment = _email_comment(_email_plan(licenses=None))
+    assert "the provider didn't report license counts" in comment
+    assert "sell seats" not in comment
+
+
+def test_email_plan_scrubs_whole_addresses_only() -> None:
+    plan = _email_plan(
+        unmanaged=("o@example.com",),
+        observed={"o@example.com": mailbox("o", "Short")},
+        refusals=(
+            "bot@example.com is already an alias of o@example.com, which jaws doesn't manage",
+        ),
+    )
+    comment = _email_comment(plan)
+    assert "bot@example.com is already an alias of another mailbox" in comment
+    assert "o@example.com" not in comment.replace("bot@example.com", "")
+
+
+def test_email_plan_quotes_a_numeric_selector_in_the_paste() -> None:
+    key = "v=DKIM1; k=rsa; p=MIIBIjANBgkq"
+    comment = _email_comment(
+        _email_plan(missing_dkim=(DkimSelector("900000002", "20240101", key, False, False),))
+    )
+    assert f'      "20240101": "{key}"' in comment

@@ -64,5 +64,6 @@ def test_a_clash_is_one_message_and_an_mx_says_what_it_means() -> None:
     mx = next(m for m in messages if "MX" in m)
     assert "mail for example.com is hosted elsewhere" in mx
     assert "Jaws doesn't move mail between providers" in mx
+    assert all("delete it and re-run" in m for m in messages)
     assert not any("new.example.com" in m for m in messages)
     assert records.conflicts([], present) == []

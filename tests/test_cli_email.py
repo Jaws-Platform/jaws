@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 from typer.testing import CliRunner
 
@@ -250,6 +251,62 @@ def test_plan_masks_every_secret_and_comments_a_provider_error(
     _no_secret(stripped, _log(hub), comment, summary.read_text())
 
 
+def _stranger_holds_admin() -> FakeProvider:
+    return _matching(
+        mailboxes=[
+            mailbox("owner", "Example Owner", "support", administrator=True),
+            mailbox("agent", "Example Agent"),
+            mailbox("bot", "Example Bot"),
+            mailbox("stranger", "Someone Else", "admin"),
+        ]
+    )
+
+
+def test_plan_refusal_names_no_unmanaged_mailbox_anywhere(
+    hub: Path, outputs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _, making = _making(_stranger_holds_admin())
+    with mock_aws(), _as(PLAN_ROLE), making:
+        _store("read")
+        result = runner.invoke(cli.app, ["email", "plan"])
+    assert result.exit_code == 1, result.output
+    assert "admin@example.com is already an alias of another mailbox" in result.output
+    for text in (result.output, _log(hub), _comment(hub)):
+        assert "stranger@example.com" not in text
+
+
+def test_apply_refusal_names_no_unmanaged_mailbox_anywhere(
+    hub: Path, outputs: tuple[Path, Path]
+) -> None:
+    _, summary = outputs
+    _, making = _making(_stranger_holds_admin())
+    with mock_aws(), _as(APPLY_ROLE), making:
+        _store("write")
+        result = runner.invoke(cli.app, ["email", "apply"])
+    assert result.exit_code == 1, result.output
+    for text in (result.output, _log(hub), summary.read_text()):
+        assert "stranger@example.com" not in text
+    assert "already an alias of another mailbox" in result.output
+
+
+class _Broken(FakeProvider):
+    def domain(self, name: str) -> Any:
+        raise KeyError("someone@example.com is not a thing")
+
+
+def test_plan_comment_hides_the_text_of_an_unexpected_error(
+    hub: Path, outputs: tuple[Path, Path]
+) -> None:
+    with mock_aws(), _as(PLAN_ROLE), patch.object(cli, "_email_provider", lambda *a: _Broken()):
+        _store("read")
+        result = runner.invoke(cli.app, ["email", "plan"])
+    assert result.exit_code != 0
+    comment = _comment(hub)
+    assert "unexpected error, see the run log" in comment
+    assert "someone@example.com" not in comment and "KeyError" not in comment
+
+
 def test_plan_masks_nothing_outside_a_runner(hub: Path, outputs: tuple[Path, Path]) -> None:
     _, making = _making(_matching())
     with mock_aws(), _as(PLAN_ROLE), making:
@@ -404,6 +461,19 @@ def test_check_exits_3_when_one_is_missing(hub: Path) -> None:
     assert result.exit_code == 3, result.output
     assert f"read ({READ}): set, works" in result.output
     assert f"write ({WRITE}): missing" in result.output
+
+
+def test_check_exits_3_when_ssm_cannot_be_asked(hub: Path) -> None:
+    denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "DescribeParameters")
+    with (
+        mock_aws(),
+        _as(OWNER),
+        patch("jaws.bot.secret_exists", side_effect=denied),
+    ):
+        result = runner.invoke(cli.app, ["email", "credentials", "check"])
+    assert result.exit_code == 3, result.output
+    assert "AccessDeniedException" in result.output
+    assert "Traceback" not in result.output
 
 
 class _Revoked(FakeProvider):

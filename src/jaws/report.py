@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -675,9 +676,19 @@ def _email_hidden(plan: EmailPlan, section: EmailSection | None) -> list[str]:
 
 
 def _scrub(text: str, hidden: list[str]) -> str:
+    """`text` without the hidden addresses, whole ones only: `jo@d` is not in `bigjo@d`."""
     for address in hidden:
-        text = re.sub(re.escape(address), _UNMANAGED, text, flags=re.IGNORECASE)
+        pattern = rf"(?<![\w.+%-]){re.escape(address)}(?![\w-]|\.\w)"
+        text = re.sub(pattern, _UNMANAGED, text, flags=re.IGNORECASE)
     return text
+
+
+def scrub_email_refusals(
+    plan: EmailPlan, section: EmailSection | None, refusals: Sequence[str]
+) -> list[str]:
+    """The plan's refusals as the comment shows them: no unmanaged mailbox named."""
+    hidden = _email_hidden(plan, section)
+    return [_scrub(refusal, hidden) for refusal in refusals]
 
 
 def _email_alert(plan: EmailPlan, hidden: list[str]) -> list[str]:
@@ -745,7 +756,7 @@ def _email_state(plan: EmailPlan, section: EmailSection | None) -> list[str]:
 def _email_facts(plan: EmailPlan) -> list[str]:
     licenses = plan.licenses
     if licenses is None:
-        seats = "**Licenses:** the provider doesn't sell seats"
+        seats = "**Licenses:** the provider didn't report license counts"
     else:
         free = licenses.total - licenses.used
         seats = f"**Licenses:** {licenses.used} in use, {free} free ({licenses.total} bought)"
@@ -761,7 +772,7 @@ def _email_facts(plan: EmailPlan) -> list[str]:
 def _email_paste(plan: EmailPlan) -> list[str]:
     if not plan.missing_dkim:
         return []
-    lines = [f"    {s.selector}: {json.dumps(s.public_key)}" for s in plan.missing_dkim]
+    lines = [f"    {json.dumps(s.selector)}: {json.dumps(s.public_key)}" for s in plan.missing_dkim]
     return [
         "**DKIM selectors the section lacks.** To publish them, add their lines under "
         "`zoho.dkim` in `config/email.yaml`:",

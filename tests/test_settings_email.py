@@ -186,6 +186,14 @@ def test_the_zone_s_own_txt_records_cannot_take_what_email_owns(
         _load(tmp_path, _email(), dns=raw["dns"])
 
 
+def test_the_apex_cannot_repeat_the_zoho_verification_value(tmp_path: Path) -> None:
+    raw = fixture_config()
+    verification = _email()["zoho"]["verification"]
+    raw["dns"]["txt_records"] = {"@": [verification]}
+    with pytest.raises(ConfigError, match=r"remove it from dns\.txt_records"):
+        _load(tmp_path, _email(), dns=raw["dns"])
+
+
 def test_other_apex_txt_records_stay_allowed(tmp_path: Path) -> None:
     raw = fixture_config()
     raw["dns"]["txt_records"] = {"@": ["google-site-verification=abc"]}

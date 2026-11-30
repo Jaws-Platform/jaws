@@ -1601,6 +1601,11 @@ class Settings(_Section):
                 "dns.txt_records: @ holds an SPF value, which email owns; two SPF records make "
                 "every SPF check fail. Put other senders in email.spf.include"
             )
+        if email.zoho is not None and email.zoho.verification in apex:
+            raise ValueError(
+                "dns.txt_records: @ holds email.zoho.verification, which email publishes "
+                "itself; remove it from dns.txt_records (Route 53 refuses a duplicate value)"
+            )
         owned = ["_dmarc"]
         if email.zoho is not None:
             owned += [f"{selector}._domainkey" for selector in email.zoho.dkim]

@@ -2647,10 +2647,16 @@ def _email_plan(
     return planned
 
 
-def _refusal_error(planned: email_reconcile.EmailPlan) -> RunError:
+def _refusals(planned: email_reconcile.EmailPlan, section: EmailSection) -> list[str]:
+    """The plan's refusals without the unmanaged mailboxes' addresses: a refusal reaches
+    the run log (an artifact), the error annotation and the summary of a public hub."""
+    return report.scrub_email_refusals(planned, section, planned.refusals)
+
+
+def _refusal_error(planned: email_reconcile.EmailPlan, section: EmailSection) -> RunError:
     return RunError(
         "the email plan refuses, so nothing can be applied:\n"
-        + "\n".join(f"- {r}" for r in planned.refusals)
+        + "\n".join(f"- {r}" for r in _refusals(planned, section))
     )
 
 
@@ -2671,8 +2677,10 @@ def email_plan(ctx: typer.Context) -> None:
         except SitesError as exc:
             error = _masked_text(str(exc), secrets)
             raise
-        except Exception as exc:
-            error = _masked_text(f"{type(exc).__name__}: {exc}", secrets)
+        except Exception:
+            # Not one of Jaws's own errors: its text is unredacted, so the public
+            # comment doesn't carry it.
+            error = "unexpected error, see the run log"
             raise
         finally:
             # Always: a run that fails with no comment leaves an earlier run's
@@ -2702,7 +2710,8 @@ def email_plan(ctx: typer.Context) -> None:
             )
         assert planned is not None  # the try raised otherwise
         if planned.refusals:
-            raise _refusal_error(planned)
+            assert section is not None
+            raise _refusal_error(planned, section)
 
     run: Run = ctx.obj
     with databricks.redacting(run.logger, secrets):
@@ -2723,9 +2732,11 @@ def email_apply(ctx: typer.Context) -> None:
             planned = _email_plan(run, section, provider, secrets)
             if planned.refusals:
                 github.append_summary(
-                    report.email_apply_summary(planned.domain, [], planned.refusals)
+                    report.email_apply_summary(
+                        planned.domain, [], tuple(_refusals(planned, section))
+                    )
                 )
-                raise _refusal_error(planned)
+                raise _refusal_error(planned, section)
             with phase("apply"):
                 try:
                     done = email_reconcile.apply(planned, section, provider, run.logger)
@@ -2921,7 +2932,15 @@ def email_credentials_check(ctx: typer.Context) -> None:
         failing: list[str] = []
         for kind in email_credentials.KINDS:
             parameter = email_credentials.parameter(settings.context.name_root, kind)
-            if not botlib.secret_exists(ssm, parameter):
+            try:
+                exists = botlib.secret_exists(ssm, parameter)
+            except ClientError as exc:
+                code = exc.response.get("Error", {}).get("Code", "")
+                raise PreflightError(
+                    f"cannot look up the email credential {parameter} in SSM ({code}); "
+                    "check the AWS credentials"
+                ) from None
+            if not exists:
                 verdict = "missing"
             else:
                 try:

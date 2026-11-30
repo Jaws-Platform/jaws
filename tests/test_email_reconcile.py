@@ -430,9 +430,11 @@ def test_a_failed_record_check_warns_and_the_mailboxes_still_run(
     with caplog.at_level(logging.WARNING):
         _apply(_section(), provider)
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 3
+    assert len(warnings) == 4
     assert "MX record" in warnings[0] and "SPF record" in warnings[1]
     assert "DKIM selector mail1" in warnings[2]
+    assert "not making DKIM selector mail1 the default" in warnings[3]
+    assert ("make_dkim_default", DOMAIN, "mail1") not in provider.writes
     assert ("create_mailbox", "owner@example.com", "Example Owner") in provider.writes
 
 
