@@ -4,12 +4,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
-# One run per PR at a time, and none cancelled once it runs (ruling 20): its
-# plans hold their stacks' state locks, and a plan cancelled mid-run leaves its
-# lock behind, which fails every later plan and apply of that stack until the
-# owner deletes it. A new push or edit waits for the running run instead.
-# GitHub keeps one pending run per group and drops the older, which never
-# started and so holds no lock.
+# One run per PR at a time, and none cancelled once it runs. jaws's own CI
+# takes no state lock (its stack plans run against mock providers), but no
+# workflow here cancels a run in progress (ruling 20, tests/test_workflow_roles.py):
+# a hub's plans, which run jaws's reusable workflows, hold their stacks' state
+# locks. Here it means a new push or edit waits for the running run, whose
+# checks then report on its commit rather than as cancelled. GitHub keeps one
+# pending run per group and drops the older, which never started.
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: false
