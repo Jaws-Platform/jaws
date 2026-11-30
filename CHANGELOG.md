@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.86.0](https://github.com/Jaws-Platform/jaws/compare/v0.85.1...v0.86.0) (2026-11-30)
+
+
+### Features
+
+* **identity:** manage identity center access from aws.access ([#364](https://github.com/Jaws-Platform/jaws/issues/364)) ([b83c720](https://github.com/Jaws-Platform/jaws/commit/b83c7208de92d032e92bb01ea42c7b44791baf45))
+
+
+### Documentation
+
+* **repo:** design and plan mirror projects ([#363](https://github.com/Jaws-Platform/jaws/issues/363)) ([869445c](https://github.com/Jaws-Platform/jaws/commit/869445c1caf44417a3bf34133e3690ad380882cd))
+* **repo:** design identity center access from the hub ([#361](https://github.com/Jaws-Platform/jaws/issues/361)) ([9d88da9](https://github.com/Jaws-Platform/jaws/commit/9d88da91a2d6ee37c63b0f09e1bb62260416aa41))
+
 ## [0.85.1](https://github.com/Jaws-Platform/jaws/compare/v0.85.0...v0.85.1) (2026-11-30)
 
 
