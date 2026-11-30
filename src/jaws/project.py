@@ -28,6 +28,7 @@ from .site import (
     ENVIRONMENT,
     Site,
     SiteConfig,
+    mirror_refusal,
     platform_tag_problems,
     project_organization,
     stamped_tags,
@@ -63,6 +64,8 @@ class Project(BaseModel):
     ) -> Project:
         """`check_guardrails=False` is for the commands that only find and stop
         instances: an instance must stay stoppable after a guardrail change."""
+        if config.kind == "mirror":
+            raise ConfigError(mirror_refusal(config.project))
         if config.kind == "site":
             site = Site.from_config(config, settings)
             return cls(
@@ -111,7 +114,9 @@ class Project(BaseModel):
             for reader in dataset.readers:
                 named = project_reader(reader)
                 reader_project = settings.projects.get(named[0]) if named is not None else None
-                if named is not None and (reader_project is None or reader_project.type == "site"):
+                if named is not None and (
+                    reader_project is None or reader_project.type in ("site", "mirror")
+                ):
                     problems.append(
                         f"dataset {dataset.name}: reader {reader!r} names project "
                         f"{named[0]!r}, which is not a bot, research or databricks project "
@@ -152,7 +157,9 @@ class Project(BaseModel):
 
     @property
     def kind(self) -> Literal["site", "bot", "research", "databricks"]:
-        return self.config.kind
+        kind = self.config.kind
+        assert kind != "mirror"  # from_config refuses a mirror: it has no stack
+        return kind
 
     @property
     def tags(self) -> dict[str, str]:

@@ -41,7 +41,7 @@ locals {
 
 module "access" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/identity-center-access"
-  version = "0.3.0"
+  version = "0.4.0"
 
   instance_arn      = local.instance_arn
   identity_store_id = local.identity_store_id

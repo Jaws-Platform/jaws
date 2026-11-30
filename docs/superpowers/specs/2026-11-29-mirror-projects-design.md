@@ -152,12 +152,13 @@ For each `mirror` project, at the hub's release, in a new `foundation/mirrors.tf
 | The project's `ci-plan`, from its pull requests | nothing | list | nothing |
 | The project's `ci-sync`, from its `main` | add, replace and remove current objects; never read | list | nothing |
 | The platform's plan role, from the hub's pull requests | nothing | can list | read |
-| The platform's apply role, at the hub's release | nothing | can list | write |
+| The platform's apply role, at the hub's release | none through any Jaws workflow; its policy allows it | can list | write |
 | The account's administrators | everything | everything | everything |
 
 - **The platform's roles can list key names, and nothing stops that in IAM.** Terraform refreshes a bucket with `HeadBucket`, which S3 authorizes as `s3:ListBucket`, the action that also lists objects (the comment on `module.records` in `stacks/bot/main.tf`). No condition key separates the two calls. The same holds today for every dataset, records and site bucket.
 - **Who that reaches.** The platform's plan role is assumable from the hub's own pull requests, never a fork's, so by whoever can push a branch to the hub. No Jaws workflow lists a mirror's objects as that role. A workflow written to do so would print key names, never contents, into the hub's public log.
 - **So a file's name is not a secret.** A consumer keeps anything sensitive out of file names, as AWS advises for any object key.
+- **The bucket has no deny fence.** *(Amended 2026-11-30, after the review of the Jaws change; the owner has not yet seen this.)* The table's first draft said the platform's apply role could do nothing with a mirror's files. Its policy says otherwise: `foundation/manage` grants `s3:*` on everything named `<name_root>-*`, objects included, and the mirror's bucket policy is the TLS rule alone, so nothing denies it, or any other principal whose IAM allows S3 broadly. Today that is the account's administrators and that one role, which runs only in the hub's `prod` environment and is already as powerful as an administrator for everything named `<name_root>-*`. A hardened policy that names who may reach the objects is a follow-up (the roadmap lists it): `private-bucket`'s `access` can't express a sync's removals yet.
 - **The owner accepted this on 2026-11-29.** The alternative was to rethink approach A, because the foundation can't plan a bucket it can't refresh.
 
 ### The project's file
@@ -193,6 +194,7 @@ The mirror is every file under the declared paths, at the checked-out commit.
 - **The bucket holds nothing else.** A key outside every declared path is removed like any other file the repository doesn't have. Dropping a folder from `paths` therefore removes its objects, and the plan says so.
 - **Uploads first, deletes last.** A run that fails partway exits non-zero and names what it didn't do. The next run finishes the job, since it compares again.
 - **A symbolic link is refused,** naming it. So is a file that is a Git LFS pointer.
+- *(Amended 2026-11-30.)* **An empty directory is refused too,** at any depth: git tracks none, so in a checkout one is a submodule that was not checked out, and read as "no files" it would empty the mirror with a green run. And a sync stops before it removes anything if S3 answers an upload with an ETag that is not the file's MD5.
 
 ### The commands
 
@@ -208,6 +210,7 @@ Both check that the credentials are the role they expect, as every command does.
 
 - `mirror sync` runs only at the head of `main`. Before it writes, the job compares its commit with `main`'s current head, using its own token.
 - A run that is behind stops as a success, with a notice that names the newer commit: that commit's own run syncs. **(my call)** So a re-run of an old run can never move the mirror backwards.
+- *(Amended 2026-11-30.)* GitHub keeps one waiting run per group, so re-running an old sync while one is running and the head's is waiting cancels the waiting one; the re-run then stops as behind, and the mirror stays behind until the latest run is re-run or the next push. The docs say so.
 - One sync runs at a time for a project, in the group `mirror-sync`, and a run in progress is never cancelled. The group needs no project in its name: GitHub scopes a group to the repository a run is in, and a repository's file names one project. A job's group is also evaluated before any step can read the file. **(my call)**
 - The group sits on the job in Jaws's workflow. A caller holds none: GitHub cancels a caller that holds the group of a job it calls (`docs/platform-workflows.md`).
 

@@ -63,7 +63,7 @@ resource "terraform_data" "admin_role" {
 
 module "state_bucket" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/tfstate-bucket"
-  version = "0.3.0"
+  version = "0.4.0"
 
   name        = var.state_bucket
   owners_only = true

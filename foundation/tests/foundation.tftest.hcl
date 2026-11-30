@@ -1351,3 +1351,100 @@ run "refuses_a_platform_with_no_image" {
 
   expect_failures = [data.aws_iam_openid_connect_provider.github]
 }
+
+# A mirror project (type mirror) has no stack: the foundation builds its bucket
+# and its two roles from the registry entry alone, and nothing else for it.
+run "a_mirror_gets_its_bucket_and_two_roles" {
+  command = plan
+
+  assert {
+    condition     = toset(keys(module.mirror_bucket)) == toset(["field-notes", "handbook"]) && toset(keys(module.mirror_ci_plan)) == toset(keys(local.mirrors)) && toset(keys(module.mirror_ci_sync)) == toset(keys(local.mirrors))
+    error_message = "every registered mirror has its bucket, its plan role and its sync role"
+  }
+
+  assert {
+    condition     = module.mirror_bucket["handbook"].name == "jaws-handbook-mirror" && module.mirror_bucket["field-notes"].name == "jaws-field-notes-mirror"
+    error_message = "a mirror's bucket is <name_root>-<project>-mirror"
+  }
+
+  assert {
+    condition     = module.mirror_ci_plan["handbook"].role_name == "jaws-handbook-ci-plan" && module.mirror_ci_sync["handbook"].role_name == "jaws-handbook-ci-sync"
+    error_message = "a mirror's roles are <name_root>-<project>-ci-plan and -ci-sync"
+  }
+}
+
+run "a_mirror_can_expire_old_versions" {
+  command = plan
+
+  assert {
+    condition     = local.mirrors["handbook"].expire_noncurrent_days == null
+    error_message = "without a mirror entry, every version is kept"
+  }
+
+  assert {
+    condition     = local.mirrors["field-notes"].expire_noncurrent_days == 365
+    error_message = "mirror.expire_noncurrent_days reaches the bucket"
+  }
+}
+
+run "a_mirror_s_plan_role_trusts_its_own_pull_requests" {
+  command = plan
+
+  assert {
+    condition = jsonencode(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == jsonencode([
+      "repo:example-owner/handbook:pull_request",
+      "repo:example-owner@10000002/handbook@20000013:pull_request",
+    ])
+    error_message = "a mirror's plan role trusts its own repository's pull requests, in both subject forms, and nothing else"
+  }
+}
+
+run "a_mirror_s_roles_hold_only_the_mirror_policies" {
+  command = plan
+
+  assert {
+    condition     = jsonencode(keys(module.mirror_ci_plan["handbook"].policy_arns)) == jsonencode(["mirror/read"])
+    error_message = "the plan role lists the bucket and holds nothing else"
+  }
+
+  assert {
+    condition     = jsonencode(keys(module.mirror_ci_sync["handbook"].policy_arns)) == jsonencode(["mirror/sync"])
+    error_message = "the sync role writes the bucket's current objects and holds nothing else"
+  }
+}
+
+# With a hub, a mirror's jobs run the hub's image, so its roles pull it. The hub
+# itself never assumes them: it reads no mirror project's repository.
+run "with_a_hub_a_mirror_s_roles_pull_its_image_and_still_trust_only_the_project" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/hub.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = jsonencode(keys(module.mirror_ci_plan["handbook"].policy_arns)) == jsonencode(["ecr/pull", "mirror/read"]) && jsonencode(keys(module.mirror_ci_sync["handbook"].policy_arns)) == jsonencode(["ecr/pull", "mirror/sync"])
+    error_message = "each mirror role adds the hub image's pull grant, and nothing else"
+  }
+
+  assert {
+    condition     = length(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2
+    error_message = "the hub's repository is never trusted by a mirror's plan role"
+  }
+}
+
+run "a_mirror_has_no_stack_of_its_own" {
+  command = plan
+
+  assert {
+    condition     = length(setintersection(keys(local.mirrors), concat(keys(local.projects), keys(local.bots), keys(local.databricks_projects)))) == 0
+    error_message = "a mirror is no site, bot, research or Databricks project: it gets no apply role and no state prefix"
+  }
+}

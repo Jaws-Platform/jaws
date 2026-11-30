@@ -79,6 +79,35 @@ class DevSection(_Model):
     domain: str = Field(pattern=_FQDN.pattern)
 
 
+class MirrorSection(_Model):
+    """The folders of the repository a mirror project keeps in its bucket.
+
+    A key in the bucket is a file's path in the repository, so a path here is both:
+    `documents/` mirrors that folder to the keys under `documents/`.
+    """
+
+    paths: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("paths")
+    @classmethod
+    def _folders(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for path in value:
+            if path.startswith("/"):
+                raise ValueError(f"{path!r} must be relative to the repository's root")
+            if not path.endswith("/"):
+                raise ValueError(f"{path!r} must end in /: a path is a folder")
+            for segment in path[:-1].split("/"):
+                if segment == "":
+                    raise ValueError(f"{path!r} may not hold an empty segment")
+                if segment in (".", ".."):
+                    raise ValueError(f"{path!r} may not hold a `{segment}` segment")
+        for index, path in enumerate(value):
+            for other in value[index + 1 :]:
+                if path.startswith(other) or other.startswith(path):
+                    raise ValueError(f"{path!r} and {other!r} overlap: name each folder once")
+        return value
+
+
 class SiteConfig(_Model):
     """jaws.yaml, validated on its own.
 
@@ -99,6 +128,8 @@ class SiteConfig(_Model):
     preview: PreviewSection = PreviewSection()
     dev: DevSection | None = None
     components: tuple[Component, ...] = ()
+    #: A mirror project: the only section its file has beside the tags.
+    mirror: MirrorSection | None = None
 
     @model_validator(mode="after")
     def _one_kind(self) -> SiteConfig:
@@ -110,13 +141,27 @@ class SiteConfig(_Model):
             and self.dev is None
             and "preview" not in self.model_fields_set
         )
+        if self.mirror is not None:
+            alone = (
+                self.domain is None
+                and self.site is None
+                and self.dev is None
+                and not self.components
+                and "preview" not in self.model_fields_set
+            )
+            if not alone:
+                raise ValueError(
+                    "a mirror project has only its mirror section: remove domain, site, "
+                    "dev, preview and components"
+                )
+            return self
         if not (is_site or has_components):
             raise ValueError(
                 "a file describes either a site (domain and site, no components), a bot "
                 "project (components: a container-image and a lichess-bot) or a research "
                 "project (components: a dataset and a task-runner) or a Databricks project "
                 "(components: a databricks-workspace), without domain, site, "
-                "dev or preview"
+                "dev or preview, or a mirror project (mirror, and nothing else)"
             )
         if has_components:
             counts = {
@@ -165,7 +210,9 @@ class SiteConfig(_Model):
         return self
 
     @property
-    def kind(self) -> Literal["site", "bot", "research", "databricks"]:
+    def kind(self) -> Literal["site", "bot", "research", "databricks", "mirror"]:
+        if self.mirror is not None:
+            return "mirror"
         if not self.components:
             return "site"
         if any(isinstance(c, DatabricksWorkspace) for c in self.components):
@@ -290,6 +337,14 @@ def platform_tag_problems(tags: Mapping[str, str], settings: Settings) -> list[s
     ]
 
 
+def mirror_refusal(project: str) -> str:
+    """What every stack command says to a mirror project's file."""
+    return (
+        f"{project} is a mirror project: it has no stack, so this command does not apply. "
+        "Use `jaws mirror plan` and `jaws mirror sync`"
+    )
+
+
 def project_organization(config: SiteConfig, settings: Settings) -> str:
     """The Organization tag of a project's resources: the GitHub organization or user
     it is registered under in config/projects.yaml, or, for a project not onboarded
@@ -317,6 +372,8 @@ class Site(_Model):
 
     @classmethod
     def from_config(cls, config: SiteConfig, settings: Settings) -> Site:
+        if config.kind == "mirror":
+            raise ConfigError(mirror_refusal(config.project))
         if config.kind != "site":
             raise ConfigError(
                 f"{config.project} is a {config.kind} project, not a site; "

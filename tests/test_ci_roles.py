@@ -30,6 +30,8 @@ KNOWN_POLICIES = frozenset(
         "ecr/push",
         "foundation/manage",
         "foundation/read",
+        "mirror/read",
+        "mirror/sync",
         "monitoring/backup",
         "monitoring/config",
         "monitoring/functions",

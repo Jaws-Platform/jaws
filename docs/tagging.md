@@ -81,8 +81,9 @@ the keys Databricks reserves for itself.
     (the name root, `jaws`), `Repository` (the first of `platform.repositories`,
     normally the hub),
     `ManagedBy` `JAWS` by default, and the platform's `context.tags`.
-  - The resources it creates for projects (their CI roles, dataset buckets
-    and Databricks objects) are the foundation's and carry its tags.
+  - The resources it creates for projects (their CI roles, dataset buckets,
+    mirror buckets and Databricks objects) are the foundation's and carry its
+    tags. A mirror bucket is told apart by `Component = mirror` and its `Name`.
   - The shared Databricks workspace's `CostCenter` is the name root, `jaws`.
 - **Owner access:**
   - `Organization` is the platform's organization (its hub's

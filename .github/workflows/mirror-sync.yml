@@ -1,0 +1,153 @@
+name: Mirror sync
+
+# Reusable: makes a mirror project's bucket equal the folders its jaws.yaml names,
+# as the sync role: uploads what was added or changed, then removes what the
+# repository no longer has. Call it from the project's workflow for pushes to its
+# default branch. It reads the calling repository with the job's own token, so the
+# repository may be private. A hub's caller passes the platform's identity
+# (`platform-image`, `account-id`, `name-root`) and a `check-prefix`.
+#
+# Only the head of the default branch syncs. A run that is behind it stops as a
+# success: the newer commit's own run syncs, and a re-run of an old run can never
+# move the bucket backwards.
+
+on:
+  workflow_call:
+    inputs:
+      platform-image:
+        description: A platform's image repository in ECR (for example jaws-platform). It names the image the run uses and builds the role's name from the platform's identity.
+        required: true
+        type: string
+      account-id:
+        description: The platform account, 12 digits.
+        required: true
+        type: string
+      name-root:
+        description: The platform's name root (context.name_root).
+        required: true
+        type: string
+      check-prefix:
+        description: The first word of the job's check name.
+        required: false
+        type: string
+        default: jaws
+      debug:
+        description: Console log at debug level.
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  sync:
+    name: ${{ inputs.check-prefix }} mirror sync
+    runs-on: ubuntu-latest
+    # One sync at a time for a repository, and none cancelled mid-write. The group
+    # needs no project in its name: a group is scoped to the repository the run is
+    # in, and a repository's file names one project. A caller holds no group:
+    # GitHub cancels a caller that holds the group of a job it calls.
+    concurrency:
+      group: mirror-sync
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the sync role, through OIDC
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Refuse any event but a push to the default branch
+        id: event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # The sync role trusts the default branch's ref, which other events carry too
+          # (pull_request_target, workflow_run, a dispatch on the branch). This workflow
+          # syncs for one of them only: a push, whose commit is the branch's own.
+          if [[ "$EVENT_NAME" != "push" || -z "$DEFAULT_BRANCH" || "$REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::mirror-sync runs for a push to the default branch only, got '$EVENT_NAME' on '$REF'"
+            exit 1
+          fi
+      - name: Check this commit is the default branch's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+        run: |
+          # By its full ref: a tag named like the branch must never answer for it.
+          if ! head=$(gh api "repos/$REPOSITORY/commits/heads/$DEFAULT_BRANCH" --jq .sha); then
+            echo "::error::could not read the head of $DEFAULT_BRANCH, so this run cannot tell whether it is behind it"
+            exit 1
+          fi
+          if [[ "$head" != "$SHA" ]]; then
+            echo "::notice::$DEFAULT_BRANCH has moved to $head; that commit's own run syncs, and this one stops"
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "stale=false" >> "$GITHUB_OUTPUT"
+      - name: Build the role from the platform's identity
+        id: role
+        if: steps.head.outputs.stale != 'true'
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: sync
+      # No continue-on-error: a sync that skipped would leave every push green while
+      # the bucket stopped following the repository, and nothing reads the copy.
+      - name: Assume the role
+        if: steps.head.outputs.stale != 'true'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-mirror-sync-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Resolve the platform image
+        id: image
+        if: steps.head.outputs.stale != 'true'
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          account-id: ${{ inputs.account-id }}
+          repository: ${{ inputs.platform-image }}
+      - name: mirror sync
+        if: steps.head.outputs.stale != 'true'
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: mirror sync
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+          debug: ${{ inputs.debug }}
+      - name: Upload the run log and artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaws-${{ github.job }}-${{ github.run_attempt }}
+          path: .jaws/
+          include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
+          retention-days: 14
+          if-no-files-found: ignore

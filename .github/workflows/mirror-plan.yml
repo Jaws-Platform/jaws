@@ -1,0 +1,142 @@
+name: Mirror plan
+
+# Reusable: lists what a sync would add, change and remove in a mirror project's
+# bucket, as the plan role, and posts it as a sticky comment. Call it from the
+# project's pull request workflow; skip it on `edited` events. It reads the
+# calling repository with the job's own token, so the repository may be private.
+# Pass `app-client-id` and the `app-private-key` secret to post the comment as the
+# platform's comments App instead of github-actions. A hub's caller passes the
+# platform's identity (`platform-image`, `account-id`, `name-root`) and a `check-prefix`.
+
+on:
+  workflow_call:
+    inputs:
+      app-client-id:
+        description: ID of the platform's comments App that authors the comment. A hub's caller passes it as a literal. Empty posts as github-actions.
+        required: false
+        type: string
+        default: ""
+      platform-image:
+        description: A platform's image repository in ECR (for example jaws-platform). It names the image the run uses and builds the role's name from the platform's identity.
+        required: true
+        type: string
+      account-id:
+        description: The platform account, 12 digits.
+        required: true
+        type: string
+      name-root:
+        description: The platform's name root (context.name_root).
+        required: true
+        type: string
+      check-prefix:
+        description: The first word of the job's check name.
+        required: false
+        type: string
+        default: jaws
+      debug:
+        description: Console log at debug level.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      app-private-key:
+        description: Private key of the platform's comments App (a project's secrets.COMMENTS_APP_PRIVATE_KEY, which its hub's caller passes on). Needed with app-client-id.
+        required: false
+
+permissions: {}
+
+jobs:
+  plan:
+    name: ${{ inputs.check-prefix }} mirror plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the plan role, through OIDC
+      pull-requests: write # the sticky plan comment
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Refuse any event but a pull request
+        id: event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # The plan role trusts the pull_request event alone, and the comment needs a
+          # pull request: any other event stops here, before any AWS call.
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "::error::mirror-plan runs for the pull_request event only, got '$EVENT_NAME'"
+            exit 1
+          fi
+      - name: Build the role from the platform's identity
+        id: role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: plan
+      # No continue-on-error: a plan that cannot run is a failure, not a pass.
+      - name: Assume the role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-mirror-plan-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Resolve the platform image
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          account-id: ${{ inputs.account-id }}
+          repository: ${{ inputs.platform-image }}
+      - name: mirror plan
+        id: plan
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: mirror plan
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+          debug: ${{ inputs.debug }}
+      - name: Mint a comment token for the comments App
+        id: app-token
+        if: always() && steps.plan.outcome != 'skipped' && inputs.app-client-id != ''
+        continue-on-error: true # a misconfigured app falls back to github-actions
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+      - name: Post the plan comment (updated on each push)
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: marocchino/sticky-pull-request-comment@v3
+        with:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          header: mirror-plan
+          path: .jaws/mirror-plan-comment.md
+      - name: Upload the run log and artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaws-${{ github.job }}-${{ github.run_attempt }}
+          path: .jaws/
+          include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
+          retention-days: 14
+          if-no-files-found: ignore

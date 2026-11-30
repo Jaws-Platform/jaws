@@ -64,9 +64,20 @@ SITES = [
 ]
 
 
+MIRRORS = [
+    {"project": "handbook", "repository": "example-owner/handbook", "type": "mirror"},
+    {"project": "field-notes", "repository": "example-owner/field-notes", "type": "mirror"},
+]
+
+
 @pytest.mark.parametrize(
     ("types", "expected"),
-    [(["bot", "research"], BOT_AND_RESEARCH), (["databricks"], DATABRICKS), (["site"], SITES)],
+    [
+        (["bot", "research"], BOT_AND_RESEARCH),
+        (["databricks"], DATABRICKS),
+        (["site"], SITES),
+        (["mirror"], MIRRORS),
+    ],
 )
 def test_config_projects_lists_the_fixture_s_projects_of_the_given_types(
     types: list[str], expected: list[dict[str, str]]
@@ -81,4 +92,4 @@ def test_config_projects_lists_the_fixture_s_projects_of_the_given_types(
 def test_config_projects_refuses_an_unknown_type() -> None:
     result = runner.invoke(cli.app, ["--config", str(CONFIG_DIR), "config", "projects", "app"])
     assert result.exit_code == 2
-    assert "unknown project type: app (site, bot, research or databricks)" in result.output
+    assert "unknown project type: app (site, bot, research, databricks or mirror)" in result.output

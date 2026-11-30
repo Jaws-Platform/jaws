@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Jaws-Platform/jaws/blob/main/LICENSE)
 
 Jaws provisions a platform on AWS for every kind of project: static sites,
-Lichess bots, research projects with remote tasks and datasets, and Databricks
-workspaces. A platform is configured in its hub, a repository of its own: the hub
+Lichess bots, research projects with remote tasks and datasets, Databricks
+workspaces, and mirrors of a repository's files. A platform is configured in its hub, a repository of its own: the hub
 holds the platform's tool configuration (`config/`) and onboarded datasets
 (`datasets/`), builds the platform's image from Jaws's, and plans and applies the
 platform with Jaws's workflows ([docs/platform-workflows.md](docs/platform-workflows.md)).
@@ -21,6 +21,7 @@ For that platform, Jaws builds:
 - the foundation's own plan and apply CI roles, and those of the monitoring and data access stacks
 - bot and research projects: for each one onboarded, CI roles (a research project has no release role), and the bot stack (`stacks/bot`) that runs a repository's GitHub releases as a permanent Lichess bot ([guide](docs/lichess-bot.md))
 - Databricks workspace projects: for each one onboarded, its roles and two stacks ([guide](docs/databricks.md))
+- mirror projects: for each one onboarded, a private, versioned bucket and two CI roles, one that lists it from pull requests and one that writes it from the repository's `main` ([guide](docs/mirrors.md))
 - the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana with cost and host dashboards and Slack alerts, applied by a hub's release after the foundation ([guide](docs/monitoring.md))
 - dataset access (`data-access/`): the reconcile that binds and grants each agreed dataset handshake, applied by a hub's sweep ([guide](docs/databricks.md#datasets-and-access))
 
@@ -35,8 +36,8 @@ Everything is in `us-east-1`, managed with Terraform `>= 1.11` and the AWS provi
 ## Jaws: the `jaws` CLI
 
 Jaws 🦈 started as a static-site tool and now provisions every
-kind of project here: sites, bots, research projects and Databricks
-workspaces. Every name it builds starts with `jaws`.
+kind of project here: sites, bots, research projects, Databricks
+workspaces and mirrors. Every name it builds starts with `jaws`.
 
 `jaws` is the Python CLI (Typer, managed with `uv`) that
 provisions and publishes every site from one YAML file in its repository,
@@ -84,6 +85,9 @@ repository's own carries any. The design is in
 | `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
 | Databricks projects: `validate`, `plan`, `apply`, `destroy --yes`, `outputs` | none, `ci-plan`, `ci-apply`, `ci-apply`, `ci-plan` | Run across the account and workspace stacks: config and live checks, a deferred or stale workspace plan, apply with a readiness wait and after checks, destroy that empties the catalog bucket first, both stacks' outputs merged |
+| Mirror projects: `validate` | none | Check the file against the hub's entry, offline. A mirror has no stack, so every stack command refuses its file |
+| `mirror plan` | `ci-plan` | Mirror projects: list the bucket, compare it with the files under the declared folders, and write the plan comment and `changes=true\|false`. It writes nothing to the bucket ([docs/mirrors.md](docs/mirrors.md)) |
+| `mirror sync` | `ci-sync` | Mirror projects: upload the added and changed files, then remove the keys the repository no longer has, and write the run summary. Only the project repository's `main` can assume the role |
 
 Every command checks that the credentials are the role it expects, that the
 built site and bucket exist, and that the Terraform in the image is the
@@ -123,6 +127,8 @@ image tag, whatever it pinned.)
 | `site-preview.yml` | `preview deploy` on open/synchronize/reopen, `preview remove` on close, and the sticky preview comment | `artifact`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `preview-role-arn`; the same permissions and optional app inputs |
 | `site-release-please.yml` | Release Please with the release bot; outputs `release_created` and `tag` | the `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` secrets, passed by name (`secrets: inherit` only reaches callers in the Jaws-Platform organization) |
 | `site-deploy.yml` | `release` in the caller's `prod` environment at the tag | `artifact`, `tag`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `apply-role-arn`; `id-token: write` |
+| `mirror-plan.yml` | `mirror plan`, and posts the sticky plan comment; pull requests only | `platform-image`, `account-id` and `name-root` (and a `check-prefix`); `id-token: write`, `pull-requests: write`; optionally `app-client-id` and the `app-private-key` secret |
+| `mirror-sync.yml` | `mirror sync`, for a push to the default branch, at its head only | `platform-image`, `account-id` and `name-root` (and a `check-prefix`); `id-token: write` |
 
 **In a hub.** A project calls the hub's copy of each workflow at `@live` and
 names no version. The hub's caller spells the platform's identity
@@ -250,6 +256,18 @@ S3. A hub's pull request plans both stacks (its `Databricks plan` job), and its
 ([docs/platform-workflows.md](docs/platform-workflows.md)). One-time
 setup, the checks and the runbook, costs and known gaps:
 [docs/databricks.md](docs/databricks.md).
+
+### Mirror projects
+
+A repository whose file has a `mirror` section, and nothing else, is a mirror
+project: a private, versioned bucket whose current objects are kept equal to
+folders of the repository. It has no stack. The foundation builds its bucket
+and its two roles from the hub's entry, so no hub run reads the repository, and
+it may be private. The project's own workflows call `mirror-plan.yml` on pull
+requests, which comments what merging would add, change and remove, and
+`mirror-sync.yml` on its default branch, which does it. Neither role can delete
+a version or change the bucket. The file, the entry, who can do what, and how
+to read a prior version: [docs/mirrors.md](docs/mirrors.md).
 
 ### The pull request comments
 
@@ -408,6 +426,7 @@ files](#the-tool-configuration-config)).
 | `docs/lichess-bot.md` | The bot projects guide |
 | `docs/remote-tasks.md`, `docs/datasets.md`, `docs/research-projects.md`, `docs/costs.md` | Task instances, dataset buckets, research projects, and cost reports |
 | `docs/databricks.md` | Databricks workspace projects: setup, checks, apply and destroy, layout, costs, known gaps and the runbook |
+| `mirrors.tf`, `src/jaws/mirror.py`, `docs/mirrors.md` | Mirror projects (type `mirror`): the bucket and the plan and sync roles; the file's model and the sync engine; the guide |
 | `docs/monitoring.md` | The monitoring stack: configuration, applies, the owner's setup, Grafana, the schedule, alerts, recovery, new providers and channels, costs |
 | `monitoring.tf` | The billing bucket, the Databricks billing job and the monitoring stack's CI roles, with `config/monitoring.yaml`'s `monitoring` section |
 | `stacks/databricks-account/`, `stacks/databricks-workspace/`, `foundation/databricks.tf` | The two stacks of a Databricks project; the metastore, audit log delivery and each Databricks project's roles (type `databricks` in `config/projects.yaml`) |
@@ -485,7 +504,7 @@ Every statement is a deny matched on `aws:PrincipalArn`, so it grants nothing: i
 ## Projects registry
 
 `config/projects.yaml` is the one place a project is onboarded: every site, bot,
-research project and Databricks workspace. Projects are grouped by the GitHub
+research project, Databricks workspace and mirror. Projects are grouped by the GitHub
 account that owns their repository, an organization or a user, which states its
 numeric ID once:
 
@@ -496,7 +515,7 @@ projects:
     projects:
       braveheart-trainer:            # the key: kebab-case, unique across owners
         description: The trainer for Braveheart's NNUE nets, with bullet on GPU instances
-        type: research               # site, bot, research or databricks
+        type: research               # site, bot, research, databricks or mirror
         repository: braveheart-trainer
         repository_id: "<repository-id>"  # gh api repos/<owner>/<repo> --jq .id
         instance_types: [c8a.xlarge, g6.xlarge, g6.2xlarge, g6e.xlarge]
@@ -515,6 +534,7 @@ projects:
 | `bot` | the bot stack's roles, a release role included (`bots.tf`) |
 | `research` | the bot stack's roles without a release role, with `compute/*` instead of `container/*` (`bots.tf`) |
 | `databricks` | Databricks plan and apply roles (`databricks.tf`); needs its `databricks` entry |
+| `mirror` | a mirror bucket, a plan role and a sync role, and no stack (`mirrors.tf`); may have a `mirror` entry |
 
 The rest of an entry is the project's central guardrails, reviewed here:
 `instance_types`, `task_profiles`, `datasets` and `max_run_cost_usd` for a bot

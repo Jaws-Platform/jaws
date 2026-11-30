@@ -52,7 +52,7 @@ locals {
 
 module "context" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/context"
-  version = "0.3.0"
+  version = "0.4.0"
 
   organization = "Jaws-Platform"
   project      = "jaws"
@@ -99,7 +99,7 @@ resource "aws_ecrpublic_repository" "jaws" {
 # jaws-* role, and this one is the owner's alone.
 module "publish_role" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/github-oidc-role"
-  version = "0.7.1"
+  version = "0.8.0"
 
   name              = "release-infra-publish"
   description       = "Pushes the Jaws image to the ECR Public repository jaws and prunes its old versions, for Jaws-Platform/jaws release runs (environment publish)"

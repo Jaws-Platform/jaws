@@ -49,6 +49,18 @@ output "projects" {
   }
 }
 
+output "mirrors" {
+  description = "Per-mirror repository, bucket name and CI role ARNs. The workflows derive these from the tool configuration (config/); this output is for reference."
+  value = {
+    for key, mirror in local.mirrors : key => {
+      repository    = mirror.repository
+      bucket_name   = module.mirror_bucket[key].name
+      plan_role_arn = module.mirror_ci_plan[key].role_arn
+      sync_role_arn = module.mirror_ci_sync[key].role_arn
+    }
+  }
+}
+
 output "sites_image_repository_url" {
   description = "ECR repository URL for the old jaws CLI image, for `docker push` and `docker pull`. Null without ecr.repository."
   value       = one(module.sites_image[*].url)

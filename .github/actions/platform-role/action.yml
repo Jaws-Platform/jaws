@@ -23,7 +23,7 @@ inputs:
     description: The platform's name root (`context.name_root`), lowercase kebab-case, for example `jaws`.
     required: true
   role:
-    description: The CI role, one of `plan`, `preview`, `apply`, `release` and `task`.
+    description: The CI role, one of `plan`, `preview`, `apply`, `release`, `task` and `sync`.
     required: true
   project:
     description: The project the role is for. Empty reads it from `project-file`.
@@ -82,9 +82,9 @@ runs:
           exit 1
         fi
         case "$ROLE" in
-          plan | preview | apply | release | task) ;;
+          plan | preview | apply | release | task | sync) ;;
           *)
-            echo "::error::role must be one of plan, preview, apply, release and task, got '$ROLE'"
+            echo "::error::role must be one of plan, preview, apply, release, task and sync, got '$ROLE'"
             exit 1
             ;;
         esac
