@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import boto3
 import typer
@@ -47,6 +47,7 @@ from . import (
     tasks,
 )
 from . import bot as botlib
+from . import mirror as mirrors
 from .checks import render as checks_render
 from .checks.framework import (
     CheckContext,
@@ -74,6 +75,9 @@ from .settings import (
     parse_duration,
 )
 from .site import DEV_PREFIX, ENVIRONMENT, PROD_PREFIX, SITE_FILE, Site, load_site_config
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 app = typer.Typer(
     name="jaws",
@@ -126,6 +130,9 @@ identity_app = typer.Typer(
     "(aws.access). Run only from the owner's shell.",
     no_args_is_help=True,
 )
+mirror_app = typer.Typer(
+    help="Mirror projects: a bucket that follows folders of a repository.", no_args_is_help=True
+)
 platform_app = typer.Typer(
     help="The platform's own stacks (foundation, monitoring and data-access), run from the "
     "image as a hub's workflows run them.",
@@ -145,6 +152,7 @@ app.add_typer(monitoring_app, name="monitoring")
 monitoring_app.add_typer(monitoring_secrets_app, name="secrets")
 app.add_typer(platform_app, name="platform")
 app.add_typer(identity_app, name="identity")
+app.add_typer(mirror_app, name="mirror")
 
 LOG_FILE = "jaws.log"
 
@@ -1008,6 +1016,113 @@ def outputs(ctx: typer.Context) -> None:
             print(json.dumps(terraform.outputs(), indent=2, sort_keys=True))
 
         _with_terraform(run, tf)
+
+    _command(body)(ctx)
+
+
+# -- mirror projects ----------------------------------------------------------
+
+#: The plan comment `mirror-plan.yml` posts, under the artifacts directory.
+MIRROR_COMMENT = "mirror-plan-comment.md"
+
+
+def _mirror_client(run: Run, role: mirrors.MirrorRole) -> S3Client:
+    """An S3 client for the mirror's bucket, once the credentials are the role the
+    command expects: a pull request plans, and only the main branch syncs."""
+    mirror = run.mirror
+    with phase("preflight"):
+        session = boto3.session.Session(region_name=mirror.region)
+        aws.check_role(
+            session.client("sts"),
+            mirror.role_name(role),
+            run.logger,
+            account_id=run.settings.aws.account_id,
+        )
+        run.logger.info("mirror %s: bucket %s", mirror.project, mirror.bucket)
+    return session.client("s3")
+
+
+def _mirror_plan(run: Run, client: S3Client) -> mirrors.MirrorPlan:
+    """The files under the declared folders of the working directory, which the
+    workflow checked out, against a listing of the bucket."""
+    mirror = run.mirror
+    with phase("plan"):
+        local = mirrors.scan(Path.cwd(), mirror.paths)
+        try:
+            remote = sync.list_remote(client, mirror.bucket, "")
+        except Exception as exc:  # boto3 raises several ClientError subclasses
+            raise PreflightError(f"cannot list s3://{mirror.bucket}/: {exc}") from exc
+        planned = mirrors.plan(local, remote)
+        run.logger.info(
+            "mirror plan for s3://%s: %d to add, %d to change, %d to remove, %d unchanged",
+            mirror.bucket,
+            len(planned.add),
+            len(planned.change),
+            len(planned.remove),
+            len(planned.unchanged),
+        )
+    return planned
+
+
+def _mirror_outputs(planned: mirrors.MirrorPlan | None) -> str:
+    result = "failed" if planned is None else "changes" if planned.changes else "no-changes"
+    github.write_output("result", result)
+    github.write_output("changes", "true" if result == "changes" else "false")
+    return result
+
+
+@mirror_app.command("plan")
+def mirror_plan(ctx: typer.Context) -> None:
+    """List what a sync would add, change and remove, and write the plan comment."""
+
+    def body(run: Run) -> None:
+        mirror = (
+            run.mirror
+        )  # a file that is no mirror stops here, with nothing to say about a bucket
+        planned: mirrors.MirrorPlan | None = None
+        error: str | None = None
+        try:
+            planned = _mirror_plan(run, _mirror_client(run, "plan"))
+        except SitesError as exc:
+            error = str(exc)
+            raise
+        finally:
+            comment = report.mirror_plan_comment(
+                planned,
+                mirror.bucket,
+                mirror.project,
+                mirror.retention,
+                PLAN_COMMENT_MAX_BYTES,
+                github.provenance(tool_version()),
+                brand=run.settings.brand,
+                error=error,
+            )
+            (run.artifacts / MIRROR_COMMENT).write_text(comment)
+            result = _mirror_outputs(planned)
+        github.append_summary(
+            report.run_summary(
+                f"Mirror plan: {result}",
+                {"project": mirror.project, "bucket": mirror.bucket, "tool": tool_version()},
+            )
+        )
+
+    _command(body)(ctx)
+
+
+@mirror_app.command("sync")
+def mirror_sync(ctx: typer.Context) -> None:
+    """Make the bucket's current objects equal the declared folders: upload what was
+    added or changed, then remove what the repository no longer has."""
+
+    def body(run: Run) -> None:
+        mirror = run.mirror
+        client = _mirror_client(run, "sync")
+        planned = _mirror_plan(run, client)
+        commit = github.head_sha()
+        with phase("sync"):
+            result = mirrors.execute(client, mirror.bucket, planned, commit, run.logger)
+        _mirror_outputs(planned)
+        github.append_summary(report.mirror_sync_summary(mirror.bucket, planned, result, commit))
 
     _command(body)(ctx)
 
