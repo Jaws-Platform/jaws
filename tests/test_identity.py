@@ -96,18 +96,18 @@ def _admin_set(
     _missing(stub, "get_permissions_boundary_for_permission_set")
 
 
-def _assignments(stub: Stubber, found: list[tuple[str, str]]) -> None:
+def _assignments(stub: Stubber, found: list[tuple[Any, ...]]) -> None:
+    """Entries are (account, set ARN) or (account, set ARN, principal fields)."""
     stub.add_response(
         "list_account_assignments_for_principal",
         {
             "AccountAssignments": [
                 {
-                    "AccountId": account,
-                    "PermissionSetArn": arn,
-                    "PrincipalId": USER_ID,
-                    "PrincipalType": "USER",
+                    "AccountId": entry[0],
+                    "PermissionSetArn": entry[1],
+                    **(entry[2] if len(entry) > 2 else MINE),
                 }
-                for account, arn in found
+                for entry in found
             ]
         },
     )
@@ -248,17 +248,43 @@ def test_discover_warns_on_extra_policies(settings: Settings) -> None:
 def test_discover_warns_on_unlisted_assignments(settings: Settings) -> None:
     found, _, _ = _adopting(
         settings,
-        held=[(a, ADMIN_ARN) for a in ACCOUNTS] + [("123456789012", READ_ARN)],
+        # The managed administrator set in an account with no grant, and a set
+        # the configuration does not name.
+        held=[(a, ADMIN_ARN) for a in ACCOUNTS]
+        + [("123456789012", ADMIN_ARN), ("000000000000", READ_ARN)],
         scan={
             "111111111111": [MINE],
             "222222222222": [MINE, {"PrincipalId": "g-1", "PrincipalType": "GROUP"}],
         },
     )
-    assert len(found.warnings) == 2
-    assert any("123456789012" in w and "owner-one" in w for w in found.warnings)
+    assert len(found.warnings) == 3
+    assert any("administrator in account 123456789012" in w for w in found.warnings)
+    assert any("another permission set in account 000000000000" in w for w in found.warnings)
     assert any("group" in w and "222222222222" in w for w in found.warnings)
     assert len(found.assignments) == 3
-    assert all(a.account_id != "123456789012" for a in found.assignments)
+    assert {a.account_id for a in found.assignments} == set(ACCOUNTS)
+
+
+def test_discover_adopts_only_the_users_direct_assignments(settings: Settings) -> None:
+    group = {"PrincipalId": "g-1", "PrincipalType": "GROUP"}
+    other = {"PrincipalId": "someone-else", "PrincipalType": "USER"}
+    found, _, _ = _adopting(
+        settings,
+        # Production is also held through a group, a duplicate of the direct grant.
+        held=[
+            ("111111111111", ADMIN_ARN),
+            ("222222222222", ADMIN_ARN),
+            ("222222222222", ADMIN_ARN, group),
+            ("333333333333", ADMIN_ARN, group),
+            ("333333333333", ADMIN_ARN, other),
+        ],
+        scan={a: [MINE] for a in ACCOUNTS},
+    )
+    assert found.assignments == [
+        Grant("owner-one", "administrator", "111111111111"),
+        Grant("owner-one", "administrator", "222222222222"),
+    ]
+    assert found.warnings == []
 
 
 def test_render_tfvars(settings: Settings) -> None:

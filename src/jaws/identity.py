@@ -88,7 +88,11 @@ class Instance:
 
 def instance(sso_admin: SSOAdminClient) -> Instance:
     try:
-        found = sso_admin.list_instances().get("Instances", [])
+        found = [
+            item
+            for page in sso_admin.get_paginator("list_instances").paginate()
+            for item in page["Instances"]
+        ]
     except ClientError as exc:
         raise PreflightError(f"cannot list the IAM Identity Center instances: {exc}") from exc
     if len(found) != 1:
@@ -250,6 +254,10 @@ def _find_assignments(
         pages = paginator.paginate(InstanceArn=inst.arn, PrincipalId=user_id, PrincipalType="USER")
         for page in pages:
             for held in page["AccountAssignments"]:
+                # Only the user's own direct assignment is importable; access
+                # inherited through a group is reported by the per-set scan.
+                if held.get("PrincipalType") != "USER" or held.get("PrincipalId") != user_id:
+                    continue
                 kind = kinds.get(held.get("PermissionSetArn", ""))
                 grant = Grant(name, kind or "", held.get("AccountId", ""))
                 if kind is not None and grant in wanted:
