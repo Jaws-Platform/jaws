@@ -12,12 +12,17 @@
 # policy among them) and the stack's outputs.
 #
 # The runs share one state, in order. A mock provider imports an overridden
-# resource from its configuration, and the bucket policy's is unknown at plan
-# while the role lookup waits for grants being created, so the first run
-# adopts the state bucket alone (module.access overridden), as the backend's
-# bucket exists before anything else. The plan runs then start from a state
-# with the bucket and nothing of Identity Center; the apply runs fill it, and
-# the known-null run plans against it.
+# resource from its configuration, and with nothing adopted the bucket policy's
+# is unknown at plan while module.access's role lookup waits for grants being
+# created, so the first run adopts the state bucket alone (module.access
+# overridden), as the backend's bucket exists before anything else. The plan
+# runs then start from a state with the bucket and nothing of Identity Center;
+# the apply runs fill it, and the runs after them plan and apply against it.
+#
+# The administrator role the policy names comes from the stack's own lookup,
+# read at plan, once var.adopt lists the administrator set, and from
+# module.access's otherwise (a new platform). Both lookups default to the same
+# mocked role; a run that tells them apart overrides one.
 
 variables {
   region                = "us-east-1"
@@ -241,6 +246,11 @@ run "plans_both_sets" {
     condition     = local.import_ids == { users = {}, permission_sets = {}, managed_policies = {}, inline_policies = {}, assignments = {} }
     error_message = "with nothing to adopt, nothing of Identity Center is imported"
   }
+
+  assert {
+    condition     = length(data.aws_iam_roles.administrator) == 0
+    error_message = "without an adopted administrator set there is no role to look up at plan: the policy waits for module.access's lookup"
+  }
 }
 
 # The stack refuses a read_only set whose inline policy would let it read a
@@ -432,6 +442,15 @@ run "adopts_what_identity_center_has" {
     target = module.access.aws_ssoadmin_account_assignment.this["owner-one|administrator|333333333333"]
   }
 
+  # The administrator role IAM lists today, distinct from module.access's
+  # mocked one so the policy shows which lookup it names.
+  override_data {
+    target = data.aws_iam_roles.administrator
+    values = {
+      arns = ["arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_00aa11bb22cc33dd"]
+    }
+  }
+
   # Each map's keys are its import blocks' target keys in module.access, and
   # its values the import IDs in the provider's formats (imports.tf).
   assert {
@@ -464,6 +483,33 @@ run "adopts_what_identity_center_has" {
   assert {
     condition     = module.access.user_ids["owner-one"] == "11111111-2222-3333-4444-555555555555" && module.access.permission_sets["administrator"].arn == "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef"
     error_message = "the owner's user and the administrator set are the adopted ones"
+  }
+
+  # Grants are being created, so module.access's lookup is unknown at plan; the
+  # stack's is read at plan, so the plan shows the exact policy. An unknown
+  # policy would fail these assertions rather than pass them.
+  assert {
+    condition = jsondecode(module.state_bucket.policy).Statement[1].Condition == {
+      ArnNotEquals = {
+        "aws:PrincipalArn" = [
+          "arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_00aa11bb22cc33dd",
+          "arn:aws:iam::111111111111:root",
+        ]
+      }
+    }
+    error_message = "with the administrator set adopted, the policy names the role IAM lists at plan, by its exact ARN, beside root"
+  }
+
+  assert {
+    condition = jsondecode(module.state_bucket.policy).Statement[2].Condition == {
+      ArnEquals = {
+        "aws:PrincipalArn" = "arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_00aa11bb22cc33dd"
+      }
+      StringNotLike = {
+        "aws:userid" = ["*:owner-one"]
+      }
+    }
+    error_message = "the person check is on the role IAM lists at plan, for the owners' sessions"
   }
 }
 
@@ -508,6 +554,11 @@ run "state_bucket_is_owners_only" {
   assert {
     condition     = module.state_bucket.name == "jaws-owner-access-state-111111111111"
     error_message = "the state bucket is var.state_bucket, the backend's bucket"
+  }
+
+  assert {
+    condition     = length(data.aws_iam_roles.administrator) == 0
+    error_message = "with nothing adopted (a new platform) the policy names module.access's role, looked up after the grants"
   }
 
   assert {
@@ -590,6 +641,109 @@ run "refuses_before_iam_lists_the_admin_role" {
     target = module.access.data.aws_iam_roles.provisioned["administrator"]
     values = {
       arns = []
+    }
+  }
+
+  expect_failures = [terraform_data.admin_role]
+}
+
+# The runs below adopt the administrator set, which the applies above created.
+
+# Adopted, but IAM lists no role for it here at plan (the set is not
+# provisioned in this account yet): the policy names module.access's role.
+run "falls_back_when_iam_lists_no_role_at_plan" {
+  command = plan
+
+  variables {
+    adopt = {
+      users            = {}
+      permission_sets  = { administrator = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef" }
+      managed_policies = []
+      inline_policies  = []
+      assignments      = []
+    }
+  }
+
+  override_data {
+    target = data.aws_iam_roles.administrator
+    values = {
+      arns = []
+    }
+  }
+
+  assert {
+    condition     = length(data.aws_iam_roles.administrator) == 1
+    error_message = "with the administrator set adopted, the stack looks its role up at plan"
+  }
+
+  assert {
+    condition     = local.admin_role_arn == "arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+    error_message = "when the stack's lookup finds nothing, the policy names module.access's role"
+  }
+
+  assert {
+    condition     = jsondecode(module.state_bucket.policy).Statement[2].Condition.ArnEquals["aws:PrincipalArn"] == local.admin_role_arn
+    error_message = "the person check is on that role"
+  }
+}
+
+# Adopted, and neither lookup finds the role: the plan stops at the gate, as
+# without adoption, rather than write a policy without the administrator role.
+run "refuses_an_adopted_set_whose_role_iam_does_not_list" {
+  command = plan
+
+  variables {
+    adopt = {
+      users            = {}
+      permission_sets  = { administrator = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef" }
+      managed_policies = []
+      inline_policies  = []
+      assignments      = []
+    }
+  }
+
+  override_data {
+    target = data.aws_iam_roles.administrator
+    values = {
+      arns = []
+    }
+  }
+
+  override_data {
+    target = module.access.data.aws_iam_roles.provisioned["administrator"]
+    values = {
+      arns = []
+    }
+  }
+
+  expect_failures = [terraform_data.admin_role]
+}
+
+# The role the plan read is the one the apply writes, or none: if IAM lists
+# another administrator role once the grants are applied, the apply stops at
+# the gate before the policy is written. The gate is a no-op here (the plan
+# reads the role already in its input), and its conditions are checked again
+# during apply all the same.
+run "refuses_an_apply_whose_grants_change_the_admin_role" {
+  command = apply
+
+  variables {
+    adopt = {
+      users            = {}
+      permission_sets  = { administrator = "arn:aws:sso:::permissionSet/ssoins-0123456789abcdef/ps-0123456789abcdef" }
+      managed_policies = []
+      inline_policies  = []
+      assignments      = []
+    }
+    assignments = concat(var.assignments, [
+      { user = "person-two", permission_set = "read_only", account_id = "222222222222" },
+    ])
+  }
+
+  override_data {
+    target = module.access.data.aws_iam_roles.provisioned["administrator"]
+    values = {
+      arns = ["arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_ffeeddccbbaa9988"]
     }
   }
 
