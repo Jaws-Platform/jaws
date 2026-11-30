@@ -155,9 +155,19 @@ def test_user_names_differing_only_in_case(tmp_path: Path) -> None:
 
 
 def test_duplicate_email(tmp_path: Path) -> None:
-    bob = _user(given_name="Bob", owner=False, grants={})
+    bob = _user(given_name="Bob", email="Owner@Example.com", owner=False, grants={})
     access = _access(users={"alice": _user(), "bob": bob})
-    with pytest.raises(ConfigError, match="alice and bob share the email"):
+    with pytest.raises(ConfigError, match="alice and bob share an email") as raised:
+        _load(tmp_path, access)
+    # Jaws never prints an email: the refusal names the users only.
+    assert "@" not in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["yes", "true", 1, "True"])
+def test_owner_is_a_real_boolean(tmp_path: Path, value: object) -> None:
+    """The stack reads `owner` with try(user.owner, false), which takes only a boolean."""
+    access = _access(users={"owner-one": _user(owner=value)})
+    with pytest.raises(ConfigError, match="owner: Input should be a valid boolean"):
         _load(tmp_path, access)
 
 

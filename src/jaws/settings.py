@@ -26,6 +26,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    StrictBool,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -196,7 +197,8 @@ class AccessUser(_Section):
     family_name: str = Field(min_length=1)
     email: str
     display_name: str | None = None
-    owner: bool = False
+    #: Strict, as the stack reads it: `yes`, `1` or `"true"` is refused, not taken as true.
+    owner: StrictBool = False
     #: Account name to the kinds of access held there.
     grants: dict[str, tuple[Literal["administrator", "read_only"], ...]] = {}
 
@@ -249,7 +251,7 @@ class AccessSection(_Section):
             folded[name.lower()] = name
             email = user.email.lower()
             if email in emails:
-                raise ValueError(f"users {emails[email]} and {name} share the email {user.email}")
+                raise ValueError(f"users {emails[email]} and {name} share an email")
             emails[email] = name
         return self
 
