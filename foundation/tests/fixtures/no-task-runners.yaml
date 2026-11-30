@@ -15,6 +15,23 @@ aws:
       type: development
       account_id: '333333333333'
       description: Console and CLI access for the owner, such as asking for EC2 quotas
+  access:
+    users:
+      owner-one:
+        given_name: Owner
+        family_name: One
+        email: owner@example.com
+        owner: true
+        grants:
+          management:
+          - administrator
+          - read_only
+          production:
+          - administrator
+          - read_only
+          development:
+          - administrator
+          - read_only
 bot:
   asset_wait: 30m
   records_prefix: records/
