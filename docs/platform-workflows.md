@@ -495,11 +495,15 @@ job and the rollback stop on an empty key, naming where it belongs.
 
 ### When to release
 
-Merge the release PR while the monitoring node runs. With the schedule in
-[monitoring](monitoring.md#the-schedule), that is between 08:00 and 24:00 MT.
-The node is stopped from 00:00 to 08:00, and a release in that window replaces
-it: its monitoring apply reads the stopped node's released public address as a
-change.
+At any hour. The monitoring node may be stopped for part of the day
+([its schedule](monitoring.md#the-schedule)), and a release then is the same as
+one while it runs: its monitoring apply stores the new configuration, and the
+node picks it up at its next start.
+
+Up to v0.87.0 a release was kept to the node's running hours. A stopped
+instance has released its public address, the AWS provider read that back as a
+change that forces replacement, and so a release while the node was stopped
+replaced it. The monitoring module ignores that read-back from 0.9.2.
 
 ### Re-running a failed job
 
