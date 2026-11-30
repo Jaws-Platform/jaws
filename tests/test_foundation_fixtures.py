@@ -99,6 +99,13 @@ def _email_senders(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _email_duplicate_apex(config: dict[str, Any]) -> dict[str, Any]:
+    """The zone owner's apex already holds Zoho's verification value, which email adds
+    too: the merged apex set must carry it once (the settings check refuses the entry)."""
+    config["dns"]["txt_records"]["@"].append(config["email"]["zoho"]["verification"])
+    return config
+
+
 def _databricks_defaults(config: dict[str, Any]) -> dict[str, Any]:
     """Another name root, and Databricks without the names that follow it: the foundation
     derives them as the CLI does. Moves the root, the dataset bucket keys and the Slack
@@ -198,6 +205,7 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "private-node.yaml": _private_node,
     "no-email.yaml": _no_email,
     "email-senders.yaml": _email_senders,
+    "email-duplicate-apex.yaml": _email_duplicate_apex,
     "databricks-defaults.yaml": _databricks_defaults,
     "two-repositories.yaml": _two_repositories,
     "hub.yaml": _hub,

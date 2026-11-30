@@ -1254,6 +1254,23 @@ run "the_zone_publishes_the_email_records" {
   }
 }
 
+run "a_verification_value_in_the_apex_is_published_once" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/email-duplicate-apex.yaml"
+  }
+
+  assert {
+    condition = jsonencode(local.zone_txt_records["@"]) == jsonencode([
+      "example-site-verification=example-apex-token",
+      "zoho-verification=zb00000000.zmverify.zoho.com",
+      "v=spf1 include:zohomail.com ~all",
+    ])
+    error_message = "the apex is a set: a value the zone owner and email both name is kept once"
+  }
+}
+
 run "an_spf_include_comes_before_all" {
   command = plan
 

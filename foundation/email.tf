@@ -55,7 +55,7 @@ locals {
   # zone owner's apex values come first and email's follow.
   email_txt_records = local.email == null ? {} : merge(
     {
-      "@"      = concat(try(local.txt_records["@"], []), [local.email_spf, local.email.zoho.verification])
+      "@"      = distinct(concat(try(local.txt_records["@"], []), [local.email_spf, local.email.zoho.verification]))
       "_dmarc" = [local.email_dmarc]
     },
     { for selector, value in try(local.email.zoho.dkim, {}) : "${selector}._domainkey" => [value] },
