@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.87.1](https://github.com/Jaws-Platform/jaws/compare/v0.87.0...v0.87.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **monitoring:** stop replacing the monitoring node while it is stopped ([#369](https://github.com/Jaws-Platform/jaws/issues/369)) ([7d9b4a4](https://github.com/Jaws-Platform/jaws/commit/7d9b4a4ea2bbbb7207a80bd0471b9d82e7a0c593))
+
+
+### Documentation
+
+* **repo:** record what the mirror series has shipped ([#367](https://github.com/Jaws-Platform/jaws/issues/367)) ([450a291](https://github.com/Jaws-Platform/jaws/commit/450a29116e9e8cf04fb145ab8d15553e9d09bde8))
+
 ## [0.87.0](https://github.com/Jaws-Platform/jaws/compare/v0.86.0...v0.87.0) (2026-11-30)
 
 
