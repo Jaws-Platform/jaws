@@ -31,6 +31,7 @@ export const SCOPES = {
   databricks: "The Databricks account and workspace stacks",
   access: "data-access/",
   monitoring: "The monitoring/ root and its docs",
+  identity: "The identity/ stack and jaws identity",
   publishing: "release-infra/: Jaws's ECR Public repository and the role that publishes the image to it",
   workflows: "The reusable workflows and composite actions in .github/",
   repo: "README, CONTRIBUTING, AGENTS, commitlint, the PR and issue templates, and repository tooling",
