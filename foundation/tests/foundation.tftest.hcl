@@ -460,6 +460,8 @@ run "a_hub_gets_its_image_repository" {
         [keys(module.data_access_ci_plan.policy_arns), keys(module.data_access_ci_apply.policy_arns)],
         [for r in module.monitoring_ci_plan : keys(r.policy_arns)],
         [for r in module.monitoring_ci_apply : keys(r.policy_arns)],
+        [for r in module.email_ci_plan : keys(r.policy_arns)],
+        [for r in module.email_ci_apply : keys(r.policy_arns)],
         [for k, r in module.bot_ci_plan : keys(r.policy_arns)],
         [for k, r in module.bot_ci_apply : keys(r.policy_arns)],
         [for k, r in module.bot_ci_release : keys(r.policy_arns)],
@@ -1205,6 +1207,171 @@ run "nothing_of_the_platform_without_its_section" {
   assert {
     condition     = jsonencode(local.caa_issuers) == jsonencode(["amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com"])
     error_message = "without the section (no node, no monitoring.domain) the zone's CAA allows only ACM's four Amazon issuers"
+  }
+}
+
+# Organizational email (config/email.yaml): the domain's mail records go into
+# the zone through hosted-zone, and the section builds two roles.
+run "the_zone_publishes_the_email_records" {
+  command = plan
+
+  assert {
+    condition = jsonencode(local.email_mx_records) == jsonencode({ "@" = [
+      { priority = 10, host = "mx.zoho.com" },
+      { priority = 20, host = "mx2.zoho.com" },
+      { priority = 50, host = "mx3.zoho.com" },
+    ] })
+    error_message = "the apex MX records are Zoho's US mail exchangers, with their priorities"
+  }
+
+  assert {
+    condition = jsonencode(local.zone_txt_records["@"]) == jsonencode([
+      "example-site-verification=example-apex-token",
+      "v=spf1 include:zohomail.com ~all",
+      "zoho-verification=zb00000000.zmverify.zoho.com",
+    ])
+    error_message = "the apex is one TXT record set: dns.txt_records[\"@\"], then the SPF value, then Zoho's verification value"
+  }
+
+  assert {
+    condition     = jsonencode(local.zone_txt_records["mail1._domainkey"]) == jsonencode([join("", ["v=DKIM1; k=rsa; p=", join("", [for i in range(392) : "A"])])])
+    error_message = "each DKIM selector is published whole at <selector>._domainkey; hosted-zone splits it"
+  }
+
+  assert {
+    condition     = jsonencode(local.zone_txt_records["_dmarc"]) == jsonencode(["v=DMARC1; p=none; rua=mailto:admin@example.com"])
+    error_message = "_dmarc carries the policy and the reports address on the domain"
+  }
+
+  assert {
+    condition     = local.zone_txt_records["_example-challenge-1"] == local.txt_records["_example-challenge-1"] && length(local.zone_txt_records) == length(local.txt_records) + 2
+    error_message = "the zone owner's other TXT records are kept, and email adds only _dmarc and its selectors"
+  }
+
+  assert {
+    condition     = jsonencode(local.zone_mx_records) == jsonencode(local.email_mx_records)
+    error_message = "the zone's MX records are email's"
+  }
+}
+
+run "a_verification_value_in_the_apex_is_published_once" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/email-duplicate-apex.yaml"
+  }
+
+  assert {
+    condition = jsonencode(local.zone_txt_records["@"]) == jsonencode([
+      "example-site-verification=example-apex-token",
+      "zoho-verification=zb00000000.zmverify.zoho.com",
+      "v=spf1 include:zohomail.com ~all",
+    ])
+    error_message = "the apex is a set: a value the zone owner and email both name is kept once"
+  }
+}
+
+run "an_spf_include_comes_before_all" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/email-senders.yaml"
+  }
+
+  assert {
+    condition     = local.zone_txt_records["@"][1] == "v=spf1 include:zohomail.com include:mail.example.net ~all"
+    error_message = "each spf.include follows the provider's include, before ~all"
+  }
+
+  assert {
+    condition     = jsonencode(local.zone_txt_records["_dmarc"]) == jsonencode(["v=DMARC1; p=quarantine"])
+    error_message = "without dmarc.reports, _dmarc carries the policy alone"
+  }
+}
+
+run "the_email_roles_read_and_manage_its_credentials" {
+  command = plan
+
+  assert {
+    condition     = module.email_ci_plan[0].role_name == "jaws-email-ci-plan" && module.email_ci_apply[0].role_name == "jaws-email-ci-apply"
+    error_message = "the roles are <name_root>-email-ci-plan and <name_root>-email-ci-apply"
+  }
+
+  assert {
+    condition     = toset(keys(module.email_ci_plan[0].policy_arns)) == toset(["email/read"]) && toset(keys(module.email_ci_apply[0].policy_arns)) == toset(["email/manage"])
+    error_message = "the plan role reads the read credential and the apply role the write credential, nothing more (no state: the email commands keep none)"
+  }
+
+  assert {
+    condition = local.email_ci.credentials == {
+      read_parameter_arn  = "arn:aws:ssm:us-east-1:222222222222:parameter/jaws/email/credentials/read"
+      write_parameter_arn = "arn:aws:ssm:us-east-1:222222222222:parameter/jaws/email/credentials/write"
+    }
+    error_message = "the credentials are /<name_root>/email/credentials/read and /write in the account, in us-east-1"
+  }
+
+  assert {
+    condition = jsondecode(module.email_ci_plan[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+      "repo:Jaws-Platform/jaws:pull_request",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
+    ]
+    error_message = "the plan role trusts the platform's pull requests"
+  }
+
+  assert {
+    condition = jsondecode(module.email_ci_apply[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+      "repo:Jaws-Platform/jaws:environment:prod",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod",
+    ]
+    error_message = "the apply role trusts the platform's prod environment only"
+  }
+}
+
+run "a_hub_s_email_roles_pull_its_image" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/hub.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(module.email_ci_plan[0].policy_arns)) == toset(["email/read", "ecr/pull"])
+    error_message = "with a hub the plan role holds email/read and the hub image pull, nothing more"
+  }
+
+  assert {
+    condition     = toset(keys(module.email_ci_apply[0].policy_arns)) == toset(["email/manage", "ecr/pull"])
+    error_message = "with a hub the apply role holds email/manage and the hub image pull, nothing more"
+  }
+
+  assert {
+    condition     = contains(jsondecode(module.email_ci_apply[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], "repo:Example-Hub@10000099/platform@20000099:environment:prod")
+    error_message = "the apply role trusts the hub's prod environment"
+  }
+}
+
+run "no_email_without_its_section" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/no-email.yaml"
+  }
+
+  assert {
+    condition     = length(local.zone_mx_records) == 0 && jsonencode(local.zone_txt_records) == jsonencode(local.txt_records)
+    error_message = "without config/email.yaml's email section the zone has no MX records and only dns.txt_records"
+  }
+
+  assert {
+    condition     = length(module.email_ci_plan) == 0 && length(module.email_ci_apply) == 0
+    error_message = "without the section there are no email roles"
   }
 }
 

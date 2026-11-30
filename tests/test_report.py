@@ -2,15 +2,20 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from jaws.email.provider import DkimSelector, Licenses
+from jaws.email.reconcile import Change, EmailPlan
 from jaws.mirror import MirrorFile, MirrorPlan, MirrorResult
 from jaws.report import (
     MAX_RESOURCE_ROWS,
     PRODUCT,
     Provenance,
     StackSection,
+    email_apply_summary,
+    email_plan_comment,
     mirror_plan_comment,
     mirror_sync_summary,
     parse_plan,
@@ -25,6 +30,8 @@ from jaws.report import (
 from jaws.settings import BrandSection
 from jaws.stack import PLAN_CHANGES, PLAN_ERROR, PLAN_NO_CHANGES
 from jaws.sync import SyncResult
+from tests.conftest import fixture_settings
+from tests.email_fakes import mailbox, verified_domain
 
 JAWS = BrandSection()
 ACME = BrandSection(name="Acme Platform", mark="🔧")
@@ -612,3 +619,182 @@ def test_a_sync_that_changed_nothing_says_so() -> None:
     summary = mirror_sync_summary(MIRROR_BUCKET, MirrorPlan(), result, None)
     assert "already matched" in summary
     assert "| | File |" not in summary
+
+
+# -- email plans --------------------------------------------------------------------
+
+
+def _email_section() -> Any:
+    section = fixture_settings(environ={}).email
+    assert section is not None
+    return section
+
+
+def _email_plan(**over: Any) -> Any:
+    values: dict[str, Any] = {
+        "domain": "example.com",
+        "state": verified_domain(),
+        "changes": (),
+        "refusals": (),
+        "unmanaged": (),
+        "licenses": Licenses(3, 5),
+        "missing_dkim": (),
+        "observed": {},
+    }
+    values.update(over)
+    return EmailPlan(**values)
+
+
+def _email_comment(plan: Any, error: str | None = None) -> str:
+    return email_plan_comment(plan, PROVENANCE, ACME, error, section=_email_section())
+
+
+def test_email_plan_with_no_changes_is_a_note() -> None:
+    comment = _email_comment(_email_plan())
+    assert (
+        "> [!NOTE]\n> **No changes.** The release will change nothing at the provider." in comment
+    )
+    assert "<b>Email plan</b>" in comment
+    assert "<code>example.com</code>" in comment
+    assert "🔧 Acme Platform" in comment
+    assert "| Ownership | ✅ verified |" in comment
+    assert "| DKIM <code>mail1</code> | ✅ verified, default |" in comment
+    assert "| DMARC | <code>p=none</code>, published from the section |" in comment
+    assert "**Licenses:** 3 in use, 2 free (5 bought)" in comment
+    assert "**Not managed:** 0 mailboxes" in comment
+    assert "Built with <b>Jaws</b> v0.9.1" in comment
+    assert "| Address |" not in comment
+
+
+def test_email_plan_that_creates_renames_adds_and_enables_is_a_warning() -> None:
+    changes = (
+        Change("verify-dkim", "example.com", "mail1"),
+        Change("create", "bot@example.com", "Example Bot"),
+        Change("create", "agent@example.com", "Example Agent"),
+        Change("display-name", "owner@example.com", "Example | Owner"),
+        Change("move-alias", "agent@example.com", "support@example.com from owner@example.com"),
+        Change("add-alias", "owner@example.com", "admin@example.com"),
+        Change("enable", "bot@example.com"),
+    )
+    comment = _email_comment(_email_plan(changes=changes))
+    assert "> [!WARNING]" in comment
+    assert (
+        "The release creates 2 mailboxes, renames 1 mailbox, adds 1 alias, moves 1 alias, "
+        "enables 1 mailbox, takes 1 domain step." in comment
+    )
+    assert "| ➕ | <code>bot@example.com</code> | create the mailbox, as Example Bot |" in comment  # noqa: RUF001
+    assert "set the display name to Example &#124; Owner" in comment
+    assert "move alias support@example.com from owner@example.com to it" in comment
+    assert "| 🌐 | <code>example.com</code> | verify DKIM selector mail1 |" in comment
+    assert comment.count("\n| ") == 2 + len(changes) + 8  # the change table, then the state
+
+
+def test_email_plan_that_removes_an_alias_or_disables_is_a_caution_naming_each() -> None:
+    changes = (
+        Change("add-alias", "owner@example.com", "admin@example.com"),
+        Change("disable", "bot@example.com"),
+        Change("remove-alias", "owner@example.com", "old@example.com"),
+    )
+    comment = _email_comment(_email_plan(changes=changes))
+    assert "> [!CAUTION]" in comment
+    assert "> [!WARNING]" not in comment
+    assert "**2 addresses will refuse mail.**" in comment
+    assert "<code>bot@example.com</code>, <code>old@example.com</code>" in comment
+    assert "mail for them will be refused. It also adds 1 alias." in comment
+    assert "remove alias old@example.com: mail for it will be refused" in comment
+
+
+def test_email_plan_with_a_refusal_is_a_caution_with_the_reason() -> None:
+    plan = _email_plan(
+        changes=(Change("create", "bot@example.com", "Example Bot"),),
+        refusals=("1 new mailboxes need 1 free licenses and the organization has 0",),
+    )
+    comment = _email_comment(plan)
+    assert "> [!CAUTION]\n> **This email plan can't be applied.** The check fails" in comment
+    assert "> - 1 new mailboxes need 1 free licenses and the organization has 0" in comment
+    assert "<code>bot@example.com</code>" in comment, "the changes are still shown"
+
+
+def test_email_plan_that_failed_is_a_caution_with_the_error() -> None:
+    comment = email_plan_comment(
+        None, PROVENANCE, JAWS, "Zoho answered 401 to read the domain `example.com`"
+    )
+    assert "> [!CAUTION]\n> **The email plan failed.**" in comment
+    assert "<pre>Zoho answered 401 to read the domain &#96;example.com&#96;</pre>" in comment
+    assert "<code>email</code>" in comment
+
+
+def test_email_plan_prints_the_lines_to_paste_for_a_missing_selector() -> None:
+    key = "v=DKIM1; k=rsa; p=MIIBIjANBgkq"
+    comment = _email_comment(
+        _email_plan(missing_dkim=(DkimSelector("900000002", "mail2", key, False, False),))
+    )
+    assert f'```yaml\n  zoho:\n    dkim:\n      "mail2": "{key}"\n```' in comment
+    assert "`zoho.dkim` in `config/email.yaml`" in comment
+
+
+def test_email_plan_names_no_address_outside_the_section() -> None:
+    stranger = mailbox("stranger", "Someone Else", "admin", "hidden")
+    plan = _email_plan(
+        unmanaged=("stranger@example.com",),
+        observed={"stranger@example.com": stranger},
+        refusals=(
+            "admin@example.com is already an alias of stranger@example.com, "
+            "which jaws doesn't manage",
+        ),
+    )
+    comment = _email_comment(plan)
+    assert "stranger" not in comment.lower()
+    assert "hidden@" not in comment
+    assert "Someone Else" not in comment
+    assert "admin@example.com is already an alias of another mailbox" in comment
+    assert "**Not managed:** 1 mailbox on the domain isn't in the section" in comment
+
+
+def test_email_plan_comment_fits_its_size() -> None:
+    changes = tuple(
+        Change("add-alias", "owner@example.com", f"a{i}@example.com") for i in range(60)
+    )
+    comment = email_plan_comment(
+        _email_plan(changes=changes), PROVENANCE, JAWS, section=_email_section(), max_bytes=3000
+    )
+    assert len(comment.encode()) <= 3000
+    assert "more_ | |" in comment
+
+
+def test_email_apply_summary() -> None:
+    done = [Change("create", "bot@example.com", "Example Bot")]
+    text = email_apply_summary("example.com", done)
+    assert text.startswith("## Email apply: applied\n")
+    assert "- `example.com`: 1 change" in text
+    assert "<code>bot@example.com</code>" in text
+    assert email_apply_summary("example.com", []).startswith("## Email apply: no-changes")
+    refused = email_apply_summary("example.com", [], ("a reason",))
+    assert refused.startswith("## Email apply: refused") and "- a reason" in refused
+
+
+def test_email_plan_says_when_the_provider_reported_no_license_counts() -> None:
+    comment = _email_comment(_email_plan(licenses=None))
+    assert "the provider didn't report license counts" in comment
+    assert "sell seats" not in comment
+
+
+def test_email_plan_scrubs_whole_addresses_only() -> None:
+    plan = _email_plan(
+        unmanaged=("o@example.com",),
+        observed={"o@example.com": mailbox("o", "Short")},
+        refusals=(
+            "bot@example.com is already an alias of o@example.com, which jaws doesn't manage",
+        ),
+    )
+    comment = _email_comment(plan)
+    assert "bot@example.com is already an alias of another mailbox" in comment
+    assert "o@example.com" not in comment.replace("bot@example.com", "")
+
+
+def test_email_plan_quotes_a_numeric_selector_in_the_paste() -> None:
+    key = "v=DKIM1; k=rsa; p=MIIBIjANBgkq"
+    comment = _email_comment(
+        _email_plan(missing_dkim=(DkimSelector("900000002", "20240101", key, False, False),))
+    )
+    assert f'      "20240101": "{key}"' in comment

@@ -3,5 +3,7 @@ dns:
   zone: example.com
   zone_id: Z0000000000EXAMPLE
   txt_records:
+    '@':
+    - example-site-verification=example-apex-token
     _example-challenge-1:
     - example-token-1-1

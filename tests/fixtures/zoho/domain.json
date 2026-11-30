@@ -1,0 +1,42 @@
+{
+  "status": {
+    "code": 200,
+    "description": "success"
+  },
+  "data": {
+    "lastName": "Admin",
+    "firstName": "Example",
+    "isDomainAlias": false,
+    "zoid": 100000002,
+    "verifiedBy": 100000003,
+    "verifiedByAddress": "admin@example.com",
+    "verifiedDate": 1619586519236,
+    "createdTime": 1619586448940,
+    "domainId": "100000001",
+    "domainName": "example.com",
+    "URI": "https://mail.zoho.com/api/organization/100000002/domains/example.com",
+    "HTMLVerificationCode": "94873515",
+    "CNAMEVerificationCode": "zb94873515",
+    "catchAllExcludeAddresses": [],
+    "subDomainStripping": 0,
+    "isRegisteredByZoho": false,
+    "primary": true,
+    "mxstatus": true,
+    "verificationStatus": true,
+    "dkimstatus": true,
+    "spfstatus": true,
+    "mailHostingEnabled": true,
+    "isExpired": false,
+    "dkimDetailList": [
+      {
+        "isDefault": true,
+        "isVerified": true,
+        "selector": "mail1",
+        "publicKey": "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A",
+        "hashType": "sha256",
+        "domainId": "100000001",
+        "dkimId": "900000001"
+      }
+    ]
+  }
+}

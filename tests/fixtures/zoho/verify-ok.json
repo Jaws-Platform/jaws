@@ -1,0 +1,9 @@
+{
+  "status": {
+    "code": 200,
+    "description": "success"
+  },
+  "data": {
+    "status": true
+  }
+}

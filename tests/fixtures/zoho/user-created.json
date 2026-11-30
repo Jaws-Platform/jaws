@@ -1,0 +1,36 @@
+{
+  "status": {
+    "code": 201,
+    "description": "Created"
+  },
+  "data": {
+    "zuid": 100000014,
+    "accountId": "100000024",
+    "firstName": "New",
+    "lastName": "Person",
+    "displayName": "New Person",
+    "accountDisplayName": "new",
+    "primaryEmailAddress": "new@example.com",
+    "mailboxAddress": "new@example.com",
+    "emailAddress": [
+      {
+        "mailId": "new@example.com",
+        "isPrimary": true,
+        "isAlias": false,
+        "isConfirmed": true
+      }
+    ],
+    "role": "member",
+    "iamUserRole": "member",
+    "isCustomAdmin": false,
+    "status": true,
+    "enabled": true,
+    "mailboxStatus": "enabled",
+    "iamStatus": 1,
+    "userExpiry": -1,
+    "usedStorage": 171,
+    "allowedStorage": 104857600,
+    "tfaEnabled": false,
+    "lastClient": "SMTP_IN"
+  }
+}

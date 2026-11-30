@@ -108,6 +108,28 @@ databricks:
         aws_attributes.availability:
           type: fixed
           value: SPOT_WITH_FALLBACK
+email:
+  provider: zoho
+  domain: example.com
+  mailboxes:
+    owner:
+      display_name: Example Owner
+    agent:
+      display_name: Example Agent
+    bot:
+      display_name: Example Bot
+  aliases:
+    admin: owner
+    support: owner
+  dmarc:
+    policy: none
+    reports: admin
+  zoho:
+    datacenter: us
+    organization_id: '10000001'
+    verification: zoho-verification=zb00000000.zmverify.zoho.com
+    dkim:
+      mail1: v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 monitoring:
   instance_type: t9g.medium
   ami: al2023-ami-2023.12.20261026.1-kernel-6.18-arm64

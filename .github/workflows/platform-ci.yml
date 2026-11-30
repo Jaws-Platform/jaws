@@ -13,6 +13,9 @@ name: Platform CI
 #   foundation   Terraform plan, with the infra plan role.
 #   monitoring   Monitoring plan, once the configuration has a monitoring section: the
 #                plan is skipped with a notice until the release that creates its role.
+#   email        Email plan, once the configuration has an email section: `jaws email
+#                plan` as the email plan role, skipped with a notice until the release
+#                that creates the email roles. A hub need not require it.
 #   data-access  Data access plan, rendered with the base branch's registry.
 #   projects     one plan for each site, bot, research and Databricks project the
 #                configuration onboards, as the project's plan role.
@@ -61,6 +64,8 @@ jobs:
       name_root: ${{ steps.env.outputs.name_root }}
       # configured or absent: the monitoring plan's gate.
       monitoring: ${{ steps.env.outputs.monitoring }}
+      # configured or absent: the email plan's gate.
+      email: ${{ steps.env.outputs.email }}
       # ready, awaiting-host or disabled: a Databricks project's plan waits while disabled.
       databricks: ${{ steps.env.outputs.databricks }}
       platform_image: ${{ steps.env.outputs.platform_image }}
@@ -140,7 +145,7 @@ jobs:
           IMAGE_ID: ${{ steps.build.outputs.image-id }}
         run: |
           # Assigned first, so a failing command fails the step (bash -e).
-          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring --databricks --brand --platform)
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring --email --databricks --brand --platform)
           echo "$env" >> "$GITHUB_OUTPUT"
       - name: List the projects to plan (offline, inside the candidate)
         id: projects
@@ -379,6 +384,126 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: jaws-monitoring-${{ github.run_attempt }}
+          path: .jaws/
+          include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
+          retention-days: 14
+          if-no-files-found: ignore
+
+  email:
+    name: Email plan
+    runs-on: ubuntu-latest
+    # The email plan role is created by the foundation once the configuration has an email
+    # section: the hub's first release that has it creates the role, then applies email.
+    # Until the role exists the plan is skipped with a notice instead of failing. Never for
+    # forks. A refusal fails the check, which a hub need not require.
+    needs: candidate
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.candidate.outputs.email == 'configured'
+    permissions:
+      contents: read
+      id-token: write # the email plan role, through OIDC
+      pull-requests: write # the sticky plan comment
+    steps:
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Load the candidate
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          artifact: platform-image
+          image-id: ${{ needs.candidate.outputs.image-id }}
+      - name: Read the platform's account and mask it (offline, inside the candidate)
+        id: account
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Masked before any step names it (ruling 14): from here on, this job's log shows ***
+          # for the account. Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env)
+          account_id=$(sed -n 's/^account_id=//p' <<<"$env")
+          if ! [[ "$account_id" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::the candidate's configuration names no 12-digit account (aws.account_id)"
+            exit 1
+          fi
+          echo "::add-mask::$account_id"
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+      - name: Build the plan role from the platform's identity
+        id: role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ needs.candidate.outputs.platform_image }}
+          account-id: ${{ steps.account.outputs.account_id }}
+          name-root: ${{ needs.candidate.outputs.name_root }}
+          role: plan
+          project: email
+      - name: Assume the role
+        id: assume
+        continue-on-error: true # the role does not exist until the release that creates it
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-email-plan-pr-${{ github.event.pull_request.number }}
+      - name: Skip the plan until the email roles exist
+        id: skip
+        if: steps.assume.outcome != 'success'
+        env:
+          ROLE: ${{ steps.role.outputs.arn }}
+        run: |
+          echo "::notice::could not assume $ROLE; the email plan runs after the release that creates the email roles"
+          {
+            echo "## Email plan skipped"
+            echo
+            echo "$ROLE cannot be assumed yet. The foundation apply of the hub's release creates it, and the same release then applies email."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: email plan
+        id: plan
+        if: steps.assume.outcome == 'success'
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: email plan
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Mint a comment token for the comments App
+        id: app-token
+        if: always() && inputs.app-client-id != '' && hashFiles('.jaws/plan-comment.md') != ''
+        continue-on-error: true # a misconfigured app falls back to github-actions
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+      - name: Post the plan comment (updated on each push)
+        if: always() && hashFiles('.jaws/plan-comment.md') != ''
+        uses: marocchino/sticky-pull-request-comment@v3
+        with:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          header: email-plan
+          path: .jaws/plan-comment.md
+      - name: Upload the run log and artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaws-email-${{ github.run_attempt }}
           path: .jaws/
           include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
           retention-days: 14

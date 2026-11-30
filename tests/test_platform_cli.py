@@ -196,8 +196,10 @@ def test_plan_writes_the_comment_under_the_name_root(
     assert _outputs(work) == ["result=changes", "changes=true"]
     assert "Terraform plan: changes" in _summary(work)
     calls = _calls(fake_terraform)
-    assert [c.split()[0] for c in calls] == ["init", "plan"]
-    init, plan = (c.split() for c in calls)
+    assert [c.split()[0] for c in calls] == ["init", "plan", "show"], (
+        "the foundation reads its plan"
+    )
+    init, plan, _show = (c.split() for c in calls)
     assert "-backend-config=backend.hcl" in init
     assert f"-plugin-dir={plugins}" in init, "init takes providers from the image's mirror"
     assert "-detailed-exitcode" in plan
@@ -555,3 +557,86 @@ def test_a_failed_sweep_says_so_in_its_summary(
     assert "braveheart-databricks" in summary, "the access summary, as the render got that far"
     assert "Applied state" not in summary
     assert not any(line.startswith("result=") for line in _outputs(work))
+
+
+def _creating(name: str, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake terraform's plan has changes, and creates one record `name` of `kind`."""
+    show = tmp_path / "show.json"
+    show.write_text(
+        json.dumps(
+            {
+                "resource_changes": [
+                    {
+                        "type": "aws_route53_record",
+                        "change": {"actions": ["create"], "after": {"name": name, "type": kind}},
+                    }
+                ]
+            }
+        )
+    )
+    monkeypatch.setenv("FAKE_TF_SHOW", str(show))
+    monkeypatch.setenv("FAKE_TF_PLAN_EXIT", "2")
+    monkeypatch.setenv("FAKE_TF_PLAN_SUMMARY", "1 to add, 0 to change, 0 to destroy.")
+
+
+def test_a_foundation_plan_refuses_a_record_the_zone_has(
+    work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _creating("example.com", "MX", tmp_path, monkeypatch)
+    with (
+        _as_role("jaws-infra-ci-plan"),
+        patch("jaws.records.existing", return_value={("example.com", "MX")}) as existing,
+    ):
+        result = _platform(work, "plan", "foundation")
+    assert result.exit_code == 3, result.output
+    assert existing.call_args.args[1] == "Z0000000000EXAMPLE"
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "Changes pending" in comment
+    assert comment.index("Changes pending") < comment.index("> [!CAUTION]")
+    assert "mail for example.com is hosted elsewhere" in comment
+    assert _outputs(work) == ["result=failed", "changes=true"]
+    assert any(c.startswith("show ") for c in _calls(fake_terraform))
+    assert "mail for example.com is hosted elsewhere" in result.output
+
+
+def test_a_foundation_plan_with_no_clash_is_as_before(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _creating("example.com", "MX", tmp_path, monkeypatch)
+    with _as_role("jaws-infra-ci-plan"), patch("jaws.records.existing", return_value=set()):
+        result = _platform(work, "plan", "foundation")
+    assert result.exit_code == 0, result.output
+    assert "[!CAUTION]" not in (work / ".jaws" / "plan-comment.md").read_text()
+    assert _outputs(work) == ["result=changes", "changes=true"]
+
+
+def test_monitoring_plans_never_call_route_53(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _creating("example.com", "MX", tmp_path, monkeypatch)
+    with (
+        _as_role("jaws-monitoring-ci-plan"),
+        patch("jaws.records.existing", side_effect=AssertionError("Route 53")) as existing,
+    ):
+        result = _platform(work, "plan", "monitoring")
+    assert result.exit_code == 0, result.output
+    assert not existing.called
+
+
+def test_a_foundation_plan_fails_clearly_when_the_zone_cannot_be_read(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from botocore.exceptions import ClientError
+
+    _creating("example.com", "MX", tmp_path, monkeypatch)
+    denied = ClientError({"Error": {"Code": "AccessDenied", "Message": "secret-ish"}}, "List")
+    with _as_role("jaws-infra-ci-plan"), patch("jaws.records.existing", side_effect=denied):
+        result = _platform(work, "plan", "foundation")
+    assert result.exit_code == 3, result.output
+    assert "Traceback" not in result.output
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "> [!CAUTION]" in comment
+    assert "zone Z0000000000EXAMPLE" in comment and "AccessDenied" in comment
+    assert "the record check did not run" in comment
+    assert "secret-ish" not in comment + result.output
+    assert _outputs(work) == ["result=failed", "changes=true"]

@@ -122,7 +122,7 @@ def test_the_image_keeps_the_model_of_every_service_the_cli_calls() -> None:
     """The build prunes botocore's models; a client of a pruned service raises
     UnknownServiceError in the image, and in every hub image built FROM it."""
     services = _client_services()
-    assert {"sso-admin", "identitystore", "ce", "s3", "sts"} <= services
+    assert {"sso-admin", "identitystore", "ce", "s3", "sts", "route53"} <= services
     missing = services - UNSHIPPED_MODELS - _kept_models()
     assert not missing, f"the Dockerfile prunes the models of {sorted(missing)}"
     assert not UNSHIPPED_MODELS & _kept_models()

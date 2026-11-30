@@ -16,6 +16,8 @@ name: Platform release
 #                     commit.
 #   monitoring-apply  applies monitoring with the build, once the configuration has a
 #                     monitoring section.
+#   email-apply       runs `jaws email apply` with the build, once the configuration has an
+#                     email section: last, whatever monitoring-apply did.
 #
 # current and live move right after the foundation's apply, and never wait for monitoring's
 # (ruling 7): projects run the new build at the moment the foundation has created any roles
@@ -23,7 +25,9 @@ name: Platform release
 # runs the new build with the old workflow files, never the reverse. Monitoring is applied
 # last, once the foundation's apply has succeeded, whatever the moves did: a failed move
 # doesn't hold it back, and a failed monitoring apply holds back nothing, as it holds back
-# nothing of jaws's own release.
+# nothing of jaws's own release. Email is applied after monitoring, on the same terms: a
+# skipped or failed monitoring apply doesn't hold it back, and a failed email apply holds
+# back nothing.
 #
 # live is moved by the hub's mover App (ruling 8), live's only ruleset bypass actor, through
 # the Git refs API: a release only fast-forwards it, and the first release creates it. The
@@ -36,7 +40,7 @@ name: Platform release
 # rollback's job does, and never cancels one in progress. GitHub runs one job of a group at
 # a time and keeps one pending, so two of the release's jobs ready together would wait on each
 # other, and a third could cancel one. So their needs run them in turn: image, apply,
-# current, live, then monitoring-apply. The workflow sets no group of its own: every push to
+# current, live, monitoring-apply, then email-apply. The workflow sets no group of its own: every push to
 # main runs this workflow for Release Please, so a push could cancel a pending release or
 # rollback.
 #
@@ -44,8 +48,8 @@ name: Platform release
 # job would run Release Please again, which then releases nothing, so the rest would skip.
 # Each later job reads the build by the digest ECR has for sha-<commit>, which the image job
 # outputs, and a re-run of the image job finds the build its first attempt pushed, so every
-# attempt runs and moves the one build. A stale re-run stops: apply, current and
-# monitoring-apply each first compare the release commit with live, and stop before they
+# attempt runs and moves the one build. A stale re-run stops: apply, current,
+# monitoring-apply and email-apply each first compare the release commit with live, and stop before they
 # change anything when live is ahead of it, as it is once a newer release is live. The way
 # back to an older release is the rollback.
 #
@@ -133,6 +137,8 @@ jobs:
       digest: ${{ steps.built.outputs.digest || steps.pushed.outputs.digest }}
       # configured or absent: monitoring-apply's gate, from the build's own configuration.
       monitoring: ${{ steps.env.outputs.monitoring }}
+      # configured or absent: email-apply's gate, from the build's own configuration.
+      email: ${{ steps.env.outputs.email }}
     steps:
       - name: Check out the release
         uses: actions/checkout@v7
@@ -275,13 +281,13 @@ jobs:
           fi
           echo "$REPOSITORY:$tag is $REPOSITORY@$digest (buildx reported ${BUILDX_DIGEST:-no digest})"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Read whether the configuration has monitoring (offline, inside the build)
+      - name: Read whether the configuration has monitoring and email (offline, inside the build)
         id: env
         env:
           IMAGE_ID: ${{ steps.image.outputs.image-id || steps.build.outputs.image-id }}
         run: |
           # Assigned first, so a failing command fails the step (bash -e).
-          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring)
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring --email)
           echo "$env" >> "$GITHUB_OUTPUT"
 
   apply:
@@ -717,6 +723,133 @@ jobs:
         uses: ./.jaws-tool/.github/actions/jaws
         with:
           command: platform apply monitoring
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+
+  # The release's last job, after monitoring's apply whatever it did
+  # (!cancelled()), once the foundation's apply has succeeded: that apply has just created
+  # the email roles. Its condition reads neither monitoring-apply's result nor its gate, so a
+  # skipped or failed monitoring apply doesn't skip it, and nothing waits for it, so a failed
+  # email apply holds back nothing. It holds the group as every job that changes something
+  # does, so a rollback queues behind its wait for the domain's checks. Without the
+  # configuration's email section there are no email roles.
+  email-apply:
+    name: Email apply (${{ needs.image.outputs.tag }})
+    runs-on: ubuntu-latest
+    needs: [image, apply, live, monitoring-apply]
+    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.image.outputs.email == 'configured' }}
+    environment: prod
+    concurrency:
+      group: platform-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the email apply role, through OIDC
+    steps:
+      - name: Check the image job named the release's build
+        id: release-build
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          # platform-image takes current when it is given no digest: an empty one would run
+          # whatever current names now, not this release's build.
+          if [[ -z "$DIGEST" ]]; then
+            echo "::error::needs.image.outputs.digest is empty: the image job named no build, and this job runs the release's own only"
+            exit 1
+          fi
+      - name: Check no newer release is live (a stale re-run stops here)
+        id: newest
+        env:
+          COMMIT: ${{ needs.image.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Once a newer release is live, a re-run of this release's job would apply the older
+          # configuration, or move current back to the older build while live keeps the newer
+          # workflow files: the pair ruling 7 rules out. So the job goes on only while live,
+          # the release commit projects run, is this release's or an older one's.
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::needs.image.outputs.commit must be the release commit, 40 lowercase hex digits, got '$COMMIT'"
+            exit 1
+          fi
+          # live is looked up first: only its own 404 means the hub's first release, whose live
+          # job creates it. gh prints the branch's name, or on a failure GitHub's answer and its
+          # message: both kept.
+          if ! found=$(gh api "repos/$GITHUB_REPOSITORY/branches/live" --jq .name 2>&1); then
+            if [[ "$found" == *"HTTP 404"* ]]; then
+              echo "live doesn't exist yet: this is the hub's first release"
+              exit 0
+            fi
+            echo "$found" >&2
+            echo "::error::could not look the branch live up, to compare this release's commit $COMMIT with it: $(tail -n 1 <<<"$found")"
+            exit 1
+          fi
+          # With live there, any failure of the compare stops the job, a 404 included: a history
+          # with no common ancestor, or a commit GitHub doesn't know, is never a first release.
+          if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...live" --jq .status 2>&1); then
+            echo "$status" >&2
+            echo "::error::could not compare this release's commit $COMMIT with live: $(tail -n 1 <<<"$status")"
+            exit 1
+          fi
+          case "$status" in
+            behind) echo "live is behind $COMMIT: this release is newer" ;;
+            identical) echo "live is at $COMMIT, this release" ;;
+            ahead)
+              echo "::error::a newer release is live: live is ahead of this release's commit $COMMIT, and this job would take the hub back; to go back to this release, run the rollback"
+              exit 1
+              ;;
+            *)
+              echo "::error::GitHub compares live with this release's commit $COMMIT as '$status': this job goes on only while live is behind it or at it"
+              exit 1
+              ;;
+          esac
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Build the apply role from the platform's identity
+        id: role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: apply
+          project: email
+      - name: Assume the role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-email-apply-${{ needs.image.outputs.tag }}
+      - name: Pull the release's build
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          account-id: ${{ inputs.account-id }}
+          repository: ${{ inputs.platform-image }}
+          digest: ${{ needs.image.outputs.digest }}
+      - name: email apply
+        id: apply
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: email apply
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}

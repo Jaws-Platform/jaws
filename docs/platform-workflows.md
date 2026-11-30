@@ -249,6 +249,7 @@ its check as `<caller job> / <check>`:
 | `candidate` | `Platform check` | builds the candidate and checks the hub inside it |
 | `foundation` | `Terraform plan` | plans the foundation, as the `infra` plan role |
 | `monitoring` | `Monitoring plan` | plans monitoring, once the configuration has a monitoring section |
+| `email` | `Email plan` | plans organizational email against the provider, once the configuration has an email section; a hub needn't require it |
 | `data-access` | `Data access plan` | plans data access, rendered with the base branch's registry |
 | `projects` | `Site plan (<project>)`, `Bot plan (<project>)`, `Databricks plan (<project>)` | one plan for each project the configuration onboards |
 
@@ -257,12 +258,14 @@ they are `ci / Platform check`, `ci / Terraform plan`, `ci / Monitoring plan`
 and `ci / Data access plan`. A job skipped by its condition passes, as the
 monitoring plan is before the configuration has a monitoring section, or for a
 fork's pull request. The project plans aren't required, since they come and go
-with the projects.
+with the projects, and neither is the email plan: required, it would make every
+pull request depend on the provider answering. A hub that wants a failing email
+plan to stop a merge adds `ci / Email plan` to its ruleset.
 
 Each plan posts a sticky comment, under the header `terraform-plan`,
-`monitoring-plan`, `data-access-plan` or `<site|bot|databricks>-plan-<project>`,
-and uploads its `.jaws/` run log. The monitoring plan and the project plans are
-skipped while their role doesn't exist yet: monitoring's with a notice, and a
+`monitoring-plan`, `email-plan`, `data-access-plan` or `<site|bot|databricks>-plan-<project>`,
+and uploads its `.jaws/` run log. The monitoring plan, the email plan and the project plans are
+skipped while their role doesn't exist yet: monitoring's and email's with a notice, and a
 project's with a warning. The foundation apply of the hub release that adds the
 monitoring section, or onboards the project, creates the role. A Databricks
 project's plan is also skipped while Databricks is disabled, and so is the plan
@@ -315,7 +318,7 @@ Inside the candidate, offline (`docker run --network none`), the job:
   since a hub's logs are public;
 - runs `jaws platform check`, with the checkout mounted read-only at `/hub`;
 - reads the platform's identity and gates with
-  `config env --monitoring --databricks --brand --platform`, and the projects
+  `config env --monitoring --email --databricks --brand --platform`, and the projects
   with `config projects site bot research databricks`. The `projects` job's
   matrix is that list. Each plan job builds its role from that identity with
   `platform-role`, but for the account: GitHub drops a job output that holds a
@@ -408,6 +411,7 @@ where `<tag>` is the release's tag:
 | `current` | `Move current to <tag>` | `image`, `apply` | moves the hub image's `current` tag to the build, as the `infra` apply role |
 | `live` | `Move live to <tag>` | `image`, `current` | moves the `live` branch to the release commit, with the mover App's token |
 | `monitoring-apply` | `Monitoring apply (<tag>)` | `image`, `apply`, `live` | applies monitoring with the build, after the moves, once the configuration has a monitoring section, as the `monitoring` apply role |
+| `email-apply` | `Email apply (<tag>)` | `image`, `apply`, `live`, `monitoring-apply` | last: reconciles the email provider's mailboxes and aliases with the build, once the configuration has an email section, as the `email` apply role |
 
 Every job but `release-please` runs in the hub's `prod` environment. `live`
 takes no AWS role, but the mover App's key is a secret of `prod` alone, so it
@@ -422,8 +426,8 @@ the labels that name the base and the release commit. The job pushes the build
 as `<account-id>.dkr.ecr.us-east-1.amazonaws.com/<platform-image>:sha-<commit>`,
 a tag that never moves ([the tags](#the-images-tags-and-one-build-per-run)). It
 also loads the build on the runner, to read offline whether its configuration
-has a monitoring section (`config env --monitoring`), which `monitoring-apply`
-waits for.
+has a monitoring section (`config env --monitoring --email`), which `monitoring-apply` and `email-apply`
+wait for.
 
 Before it builds, the job logs in to ECR Public as the `infra` apply role,
 whose `ecr-public/pull` allows the login. So the build pulls its Jaws base
@@ -454,8 +458,14 @@ monitoring's (ruling 7). The spec's reason for the timing is "the moment the
 foundation has created any roles the new configuration names". Monitoring is
 applied last, after `live`, once the foundation's apply has succeeded, whatever
 the moves did: a failed move doesn't hold it back, and a failed monitoring
-apply holds back nothing, as it held back nothing of `jaws`'s own release. A
-failed foundation apply moves nothing: `current`, `live` and `monitoring-apply`
+apply holds back nothing, as it held back nothing of `jaws`'s own release.
+`email-apply` runs after it, whatever the monitoring apply did, on the same
+terms: the foundation's apply succeeded and no newer release is live. Its
+`if` never reads `monitoring-apply`'s result. It waits at most 180 seconds for
+the provider to see the records the release just created, inside the same
+concurrency group, so a rollback queues behind it, and a failed email apply
+holds back nothing. A
+failed foundation apply moves nothing: `current`, `live`, `monitoring-apply` and `email-apply`
 are skipped.
 
 `current` moves first, then `live`. In the seconds between, a project runs the
@@ -518,7 +528,7 @@ skipped.
 Once a newer release is live, re-running an older release's job would apply
 the older configuration, or move `current` back to its build while `live`
 keeps the newer workflow files: the pair ruling 7 rules out. So `apply`,
-`current` and `monitoring-apply` each first look the branch `live` up, then
+`current`, `monitoring-apply` and `email-apply` each first look the branch `live` up, then
 compare the release commit with it, with the job's own token, before they
 change anything. Only `live`'s own 404 means the hub's first release, whose
 `live` job creates it. With `live` there, they go on while it is behind the
@@ -531,7 +541,7 @@ older release, run [the rollback](#rolling-back), which moves both on purpose.
 The check compares with `live`, not `current`. So while `live` lags behind
 two failed releases, as when the newer one failed before its `live` job moved
 `live`, a re-run of any of the older one's three jobs passes the check: its
-`apply` and `monitoring-apply` apply the older configuration over the newer
+`apply`, `monitoring-apply` and `email-apply` apply the older configuration over the newer
 one's, and its `current` job moves `current` back to the older build. So
 re-run failed releases newest first: once the newer one has moved `live`, each
 of the older one's jobs stops at the check. Or skip the re-runs, and roll back
@@ -542,7 +552,7 @@ The jobs that change something each hold the concurrency group
 progress. GitHub runs one job of a group at a time and keeps one pending, so
 two of one release's jobs ready together would wait on each other, and a third
 could cancel one. Their needs run them in turn instead: `image`, `apply`,
-`current`, `live`, then `monitoring-apply`. Across runs the group can still
+`current`, `live`, `monitoring-apply`, then `email-apply`. Across runs the group can still
 cancel: when a release and a rollback, or two releases, overlap, a waiting job
 can be cancelled rather than failed. Re-run it the same way, or run the
 rollback again.

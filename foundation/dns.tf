@@ -1,8 +1,8 @@
 # The platform's hosted zone (config/sites.yaml, dns.zone). The zone itself is
 # owned here; records are owned by the project repos. The only records this stack
-# manages are zone-level ones: CAA and the TXT records that belong to the zone
-# owner (domain verification, dns.txt_records). The module hard-codes
-# prevent_destroy.
+# manages are zone-level ones: CAA, the TXT records that belong to the zone
+# owner (domain verification, dns.txt_records), and, with an email section, the
+# domain's mail records (email.tf). The module hard-codes prevent_destroy.
 
 locals {
   zone_name = local.tool_config.dns.zone
@@ -28,15 +28,21 @@ locals {
   # TXT records that belong to the zone owner, not to a project (config/sites.yaml,
   # dns.txt_records; the reason each is kept is written there).
   txt_records = try(local.tool_config.dns.txt_records, {})
+
+  # What the zone publishes: the zone owner's TXT records with email's merged
+  # over them (email.tf keeps the owner's apex values first), and email's MX.
+  zone_txt_records = merge(local.txt_records, local.email_txt_records)
+  zone_mx_records  = local.email_mx_records
 }
 
 module "zone" {
   source  = "Jaws-Platform/jaws-static-site/aws//modules/hosted-zone"
-  version = "0.1.2"
+  version = "0.2.0"
 
   name        = local.zone_name
   comment     = local.zone_comment
   caa_issuers = local.caa_issuers
-  txt_records = local.txt_records
+  txt_records = local.zone_txt_records
+  mx_records  = local.zone_mx_records
   name_tag    = "${local.name_prefix}-dns-zone"
 }

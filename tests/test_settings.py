@@ -1260,6 +1260,7 @@ def test_the_zone_s_own_txt_records_are_checked(tmp_path: Path, kind: str) -> No
 
 def test_the_zone_apex_takes_a_txt_record(tmp_path: Path) -> None:
     raw = fixture_config()
+    raw.pop("email")  # without email, an SPF value at the apex is the zone owner's
     raw["dns"]["txt_records"] = {"@": ["v=spf1 -all"]}
     assert _load_raw(tmp_path, raw).dns.txt_records == {"@": ("v=spf1 -all",)}
 
@@ -1403,3 +1404,24 @@ def test_a_databricks_name_the_platform_sets_wins(tmp_path: Path) -> None:
     assert section is not None
     assert section.audit_bucket == "acme-audit"
     assert section.secret_parameter == "/acme/databricks/client-secret"
+
+
+def _write_with_repeat(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "config.yaml"
+    path.write_text(text)
+    return path
+
+
+def test_a_repeated_key_is_refused(tmp_path: Path) -> None:
+    path = _write_with_repeat(tmp_path, "tool:\n  log_level: info\nbot:\n  agent: a\n  agent: b\n")
+    with pytest.raises(ConfigError, match=r"(?s)repeated key 'agent'.*line 5") as e:
+        load_settings(path, environ={})
+    assert "config.yaml" in str(e.value)
+
+
+def test_a_repeated_key_in_another_section_is_refused(tmp_path: Path) -> None:
+    path = _write_with_repeat(tmp_path, "dns:\n  zone: a.example.com\n  zone: b.example.com\n")
+    with pytest.raises(ConfigError, match=r"repeated key 'zone'") as e:
+        load_settings(path, environ={})
+    assert "line 3" in str(e.value)
+    assert "config.yaml" in str(e.value)

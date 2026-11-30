@@ -13,16 +13,17 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import boto3
 import typer
+from botocore.exceptions import BotoCoreError, ClientError
 
 from . import (
     access,
@@ -38,6 +39,7 @@ from . import (
     image,
     monitoring,
     platform,
+    records,
     releases,
     report,
     rollout,
@@ -60,6 +62,10 @@ from .checks.framework import (
     run_stage,
 )
 from .components import CPU_PROFILE, TaskRunner
+from .email import credentials as email_credentials
+from .email import reconcile as email_reconcile
+from .email import zoho as email_zoho
+from .email.provider import Provider as EmailProvider
 from .errors import ConfigError, PreflightError, RunError, SitesError
 from .events import EventLog, base_fields
 from .log import annotate_error, artifacts_dir, phase, setup_logging
@@ -68,6 +74,7 @@ from .product import PLAN_COMMENT_MAX_BYTES
 from .project import Project, Role
 from .settings import (
     DatabricksSection,
+    EmailSection,
     MonitoringSection,
     Settings,
     default_config_path,
@@ -133,6 +140,16 @@ identity_app = typer.Typer(
 mirror_app = typer.Typer(
     help="Mirror projects: a bucket that follows folders of a repository.", no_args_is_help=True
 )
+email_app = typer.Typer(
+    help="Organizational email (config/email.yaml): the mailboxes and aliases on the "
+    "platform's domain, reconciled with the email provider.",
+    no_args_is_help=True,
+)
+email_credentials_app = typer.Typer(
+    help="The email provider's credentials in SSM Parameter Store, under "
+    "/<name_root>/email/credentials/ (values are never printed). Run from the owner's shell.",
+    no_args_is_help=True,
+)
 platform_app = typer.Typer(
     help="The platform's own stacks (foundation, monitoring and data-access), run from the "
     "image as a hub's workflows run them.",
@@ -153,6 +170,8 @@ monitoring_app.add_typer(monitoring_secrets_app, name="secrets")
 app.add_typer(platform_app, name="platform")
 app.add_typer(identity_app, name="identity")
 app.add_typer(mirror_app, name="mirror")
+app.add_typer(email_app, name="email")
+email_app.add_typer(email_credentials_app, name="credentials")
 
 LOG_FILE = "jaws.log"
 
@@ -1169,6 +1188,14 @@ def config_env(
             "apply gate: without config/monitoring.yaml's section it has no roles).",
         ),
     ] = False,
+    email: Annotated[
+        bool,
+        typer.Option(
+            "--email",
+            help="Also print `email=configured|absent` (the email plan and apply gate: "
+            "without config/email.yaml's section there are no email roles).",
+        ),
+    ] = False,
     brand: Annotated[
         bool,
         typer.Option(
@@ -1200,6 +1227,8 @@ def config_env(
         lines.append(("databricks", _databricks_state(settings)))
     if monitoring:
         lines.append(("monitoring", "absent" if settings.monitoring is None else "configured"))
+    if email:
+        lines.append(("email", "absent" if settings.email is None else "configured"))
     if brand:
         lines.append(("check_prefix", settings.brand.check_prefix))
     if platform:
@@ -2441,10 +2470,10 @@ def _monitoring_section(run: Run) -> MonitoringSection:
     return section
 
 
-def _owner_session(run: Run) -> boto3.session.Session:
-    """A session in the primary account's region, after checking the credentials
-    are that account's: the owner's shell, as `databricks credentials` runs."""
-    session = boto3.session.Session(region_name=run.settings.state.region)
+def _owner_session(run: Run, region: str | None = None) -> boto3.session.Session:
+    """A session in `region` (the primary account's by default), after checking the
+    credentials are that account's: the owner's shell, as `databricks credentials` runs."""
+    session = boto3.session.Session(region_name=region or run.settings.state.region)
     with phase("preflight"):
         account, arn = aws.caller_identity(session.client("sts"))
         aws.check_account(account, run.settings.aws.account_id, arn)
@@ -2510,6 +2539,438 @@ def monitoring_secrets_check(ctx: typer.Context) -> None:
     _command(body)(ctx)
 
 
+# -- organizational email ---------------------------------------------------------
+
+#: Where the email credentials live and the email roles are checked: the product's region,
+#: where the foundation grants the two parameters.
+EMAIL_REGION = "us-east-1"
+#: The plan comment `platform-ci.yml` posts, under the artifacts directory.
+EMAIL_COMMENT = "plan-comment.md"
+#: How many times an apply retries a throttled access token, 60 s apart; a plan fails at once.
+EMAIL_APPLY_THROTTLE_RETRIES = 3
+
+
+def _email_section(settings: Settings) -> EmailSection:
+    section = settings.email
+    if section is None:
+        raise ConfigError("the tool configuration has no email section (config/email.yaml)")
+    return section
+
+
+def _email_provider(
+    settings: Settings, credential: email_credentials.Credential, throttle_retries: int
+) -> EmailProvider:
+    """The provider the section names, signed in with `credential`. The one place a
+    provider is made, so tests replace it."""
+    section = _email_section(settings)
+    if section.zoho is None:  # the section's validation requires it for zoho
+        raise ConfigError("email.zoho: provider zoho needs its zoho block")
+    return email_zoho.Zoho(section.zoho, credential, throttle_retries=throttle_retries)
+
+
+def _mask(values: list[str] | tuple[str, ...], secrets: list[str]) -> None:
+    """Add each new value to `secrets`, which the logger's redaction reads, and on a
+    GitHub runner to its mask, once: the runner then hides it in every later line."""
+    for value in values:
+        if value and value not in secrets:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                typer.echo(f"::add-mask::{value}")
+            secrets.append(value)
+
+
+def _mask_provider(provider: EmailProvider | None, secrets: list[str]) -> None:
+    """The provider's own secrets, the access token among them once it is minted."""
+    _mask(list(getattr(provider, "secrets", ())), secrets)
+
+
+def _masked_text(text: str, secrets: list[str]) -> str:
+    for secret in sorted((s for s in secrets if s), key=len, reverse=True):
+        text = text.replace(secret, "***")
+    return text
+
+
+def _redacted(body: Callable[[Run], None], secrets: list[str]) -> Callable[[Run], None]:
+    """`body`, with `secrets` masked in the message of the error it fails with: `_command`
+    also prints that message as a workflow annotation, outside the logger's redaction."""
+
+    def wrapped(run: Run) -> None:
+        try:
+            body(run)
+        except SitesError as exc:
+            exc.args = (_masked_text(str(exc), secrets),)
+            raise
+
+    return wrapped
+
+
+def _email_ci_provider(
+    run: Run, role: Literal["plan", "apply"], secrets: list[str]
+) -> EmailProvider:
+    """The provider, once the credentials are the email role `role` expects; the plan
+    reads the read credential, and the apply the write one."""
+    settings = run.settings
+    name_root = settings.context.name_root
+    session = boto3.session.Session(region_name=EMAIL_REGION)
+    with phase("preflight"):
+        aws.check_role(
+            session.client("sts"),
+            f"{name_root}-email-ci-{role}",
+            run.logger,
+            account_id=settings.aws.account_id,
+        )
+        kind = "read" if role == "plan" else "write"
+        credential = email_credentials.load(
+            session.client("ssm"), email_credentials.parameter(name_root, kind)
+        )
+        _mask(email_credentials.secret_values(credential), secrets)
+    retries = EMAIL_APPLY_THROTTLE_RETRIES if role == "apply" else 0
+    provider = _email_provider(settings, credential, retries)
+    _mask_provider(provider, secrets)
+    return provider
+
+
+def _email_plan(
+    run: Run, section: EmailSection, provider: EmailProvider, secrets: list[str]
+) -> email_reconcile.EmailPlan:
+    with phase("plan"):
+        try:
+            planned = email_reconcile.plan(section, provider)
+        finally:
+            _mask_provider(provider, secrets)
+        run.logger.info(
+            "email plan for %s: %d changes, %d refusals, %d mailboxes not managed",
+            planned.domain,
+            len(planned.changes),
+            len(planned.refusals),
+            len(planned.unmanaged),
+        )
+    return planned
+
+
+def _refusals(planned: email_reconcile.EmailPlan, section: EmailSection) -> list[str]:
+    """The plan's refusals without the unmanaged mailboxes' addresses: a refusal reaches
+    the run log (an artifact), the error annotation and the summary of a public hub."""
+    return report.scrub_email_refusals(planned, section, planned.refusals)
+
+
+def _refusal_error(planned: email_reconcile.EmailPlan, section: EmailSection) -> RunError:
+    return RunError(
+        "the email plan refuses, so nothing can be applied:\n"
+        + "\n".join(f"- {r}" for r in _refusals(planned, section))
+    )
+
+
+@email_app.command("plan")
+def email_plan(ctx: typer.Context) -> None:
+    """Compare the section with the provider as the email plan role, and write the plan
+    comment and `changes`. Writes nothing at the provider."""
+    secrets: list[str] = []
+
+    def body(run: Run) -> None:
+        section: EmailSection | None = None
+        planned: email_reconcile.EmailPlan | None = None
+        error: str | None = None
+        try:
+            section = _email_section(run.settings)
+            provider = _email_ci_provider(run, "plan", secrets)
+            planned = _email_plan(run, section, provider, secrets)
+        except SitesError as exc:
+            error = _masked_text(str(exc), secrets)
+            raise
+        except Exception:
+            # Not one of Jaws's own errors: its text is unredacted, so the public
+            # comment doesn't carry it.
+            error = "unexpected error, see the run log"
+            raise
+        finally:
+            # Always: a run that fails with no comment leaves an earlier run's
+            # "no changes" beside a red check.
+            comment = report.email_plan_comment(
+                None if error else planned,
+                github.provenance(tool_version()),
+                run.settings.brand,
+                error,
+                section=section,
+            )
+            (run.artifacts / EMAIL_COMMENT).write_text(_masked_text(comment, secrets))
+            failed = planned is None or error is not None or bool(planned.refusals)
+            changed = planned is not None and planned.has_changes
+            result = "failed" if failed else "changes" if changed else "no-changes"
+            github.write_output("result", result)
+            github.write_output("changes", "true" if changed else "false")
+            github.append_summary(
+                report.run_summary(
+                    f"Email plan: {result}",
+                    {
+                        "domain": section.domain if section else "none",
+                        "changes": str(len(planned.changes)) if planned else "unknown",
+                        "tool": tool_version(),
+                    },
+                )
+            )
+        assert planned is not None  # the try raised otherwise
+        if planned.refusals:
+            assert section is not None
+            raise _refusal_error(planned, section)
+
+    run: Run = ctx.obj
+    with databricks.redacting(run.logger, secrets):
+        _command(_redacted(body, secrets))(ctx)
+
+
+@email_app.command("apply")
+def email_apply(ctx: typer.Context) -> None:
+    """Plan as the email apply role, refuse whatever the plan refuses, then make the
+    changes in order: the domain, mailboxes, display names, aliases, enabled or disabled."""
+    secrets: list[str] = []
+
+    def body(run: Run) -> None:
+        section = _email_section(run.settings)
+        result = "failed"
+        try:
+            provider = _email_ci_provider(run, "apply", secrets)
+            planned = _email_plan(run, section, provider, secrets)
+            if planned.refusals:
+                github.append_summary(
+                    report.email_apply_summary(
+                        planned.domain, [], tuple(_refusals(planned, section))
+                    )
+                )
+                raise _refusal_error(planned, section)
+            with phase("apply"):
+                try:
+                    done = email_reconcile.apply(planned, section, provider, run.logger)
+                finally:
+                    _mask_provider(provider, secrets)
+            result = "applied" if done else "no-changes"
+            run.logger.info("email apply for %s: %d changes made", section.domain, len(done))
+            github.append_summary(report.email_apply_summary(section.domain, done))
+        finally:
+            github.write_output("result", result)
+
+    run: Run = ctx.obj
+    with databricks.redacting(run.logger, secrets):
+        _command(_redacted(body, secrets))(ctx)
+
+
+def _table(header: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> list[str]:
+    widths = [max(len(r[i]) for r in [header, *rows]) for i in range(len(header))]
+    return [
+        "  "
+        + "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        for row in [header, *rows]
+    ]
+
+
+def _email_status_lines(section: EmailSection, planned: email_reconcile.EmailPlan) -> list[str]:
+    """The plan's view for the owner's terminal, naming the mailboxes Jaws doesn't manage."""
+    lines = [f"email: {section.domain} at {section.provider}", ""]
+    state = planned.state
+    if state is not None:
+
+        def check(ok: bool, yes: str = "verified", no: str = "not verified") -> str:
+            return yes if ok else no
+
+        rows = [
+            ("ownership", check(state.ownership_verified)),
+            ("mail hosting", check(state.hosting_enabled, "on", "off")),
+            ("MX", check(state.mx_verified)),
+            ("SPF", check(state.spf_verified)),
+            *(
+                (
+                    f"DKIM {s.selector}",
+                    check(s.verified) + (", default" if s.default else ""),
+                )
+                for s in state.dkim
+            ),
+            ("DMARC", f"p={section.dmarc.policy}, published from the section"),
+        ]
+        lines += [*_table(("DOMAIN", "STATE"), rows), ""]
+    licenses = planned.licenses
+    if licenses is not None:
+        free = licenses.total - licenses.used
+        lines += [f"licenses: {licenses.used} in use, {free} free ({licenses.total} bought)", ""]
+    managed = {section.address(n).lower(): n for n in section.mailboxes}
+
+    def mailbox_row(address: str) -> tuple[str, ...]:
+        mailbox = planned.observed[address]
+        return (
+            address,
+            mailbox.display_name,
+            ("enabled" if mailbox.enabled else "disabled")
+            + (", administrator" if mailbox.administrator else ""),
+            ", ".join(sorted(mailbox.aliases)) or "-",
+        )
+
+    header = ("ADDRESS", "DISPLAY NAME", "STATE", "ALIASES")
+    present = [a for a in managed if a in planned.observed]
+    if present:
+        lines += ["managed mailboxes:", *_table(header, [mailbox_row(a) for a in present]), ""]
+    if planned.unmanaged:
+        lines += [
+            "not managed (Jaws leaves these alone):",
+            *_table(header, [mailbox_row(a) for a in planned.unmanaged]),
+            "",
+        ]
+    if planned.changes:
+        rows = [(c.address, report.email_change_text(c)) for c in planned.changes]
+        lines += ["the next apply:", *_table(("ADDRESS", "CHANGE"), rows), ""]
+    else:
+        lines += ["the next apply changes nothing", ""]
+    if planned.refusals:
+        lines += ["refused:", *(f"  - {r}" for r in planned.refusals), ""]
+    if planned.missing_dkim:
+        lines += [
+            "DKIM selectors the section lacks; add under zoho.dkim in config/email.yaml:",
+            *(f"    {s.selector}: {json.dumps(s.public_key)}" for s in planned.missing_dkim),
+            "",
+        ]
+    return lines
+
+
+@email_app.command("status")
+def email_status(ctx: typer.Context) -> None:
+    """The plan's view as a table, naming the mailboxes Jaws doesn't manage. Read-only;
+    run from the owner's shell (it decrypts the read credential)."""
+    secrets: list[str] = []
+
+    def body(run: Run) -> None:
+        settings = run.settings
+        section = _email_section(settings)
+        session = _owner_session(run, EMAIL_REGION)
+        credential = email_credentials.load(
+            session.client("ssm"),
+            email_credentials.parameter(settings.context.name_root, "read"),
+        )
+        _mask(email_credentials.secret_values(credential), secrets)
+        provider = _email_provider(settings, credential, 0)
+        _mask_provider(provider, secrets)
+        planned = _email_plan(run, section, provider, secrets)
+        typer.echo(_masked_text("\n".join(_email_status_lines(section, planned)), secrets))
+
+    run: Run = ctx.obj
+    with databricks.redacting(run.logger, secrets):
+        _command(_redacted(body, secrets))(ctx)
+
+
+def _email_kind(kind: str) -> str:
+    if kind not in email_credentials.KINDS:
+        raise ConfigError(
+            f"{kind!r} is not an email credential: one of {', '.join(email_credentials.KINDS)}"
+        )
+    return kind
+
+
+@email_credentials_app.command("set")
+def email_credentials_set(
+    ctx: typer.Context,
+    kind: Annotated[str, typer.Argument(metavar="KIND", help="read or write.")],
+) -> None:
+    """Prompt for the Self Client's ID, its secret and a one-time grant code (the last two
+    without echo), exchange the code, and store the credential. Owner's shell."""
+    secrets: list[str] = []
+
+    def body(run: Run) -> None:
+        settings = run.settings
+        _email_kind(kind)
+        section = _email_section(settings)
+        if section.zoho is None:
+            raise ConfigError("email.zoho: provider zoho needs its zoho block")
+        parameter = email_credentials.parameter(settings.context.name_root, kind)
+        session = _owner_session(run, EMAIL_REGION)
+        typer.echo(
+            f"Generate the grant code with exactly these scopes for the {kind} credential:\n"
+            f"  {','.join(email_credentials.SCOPES[kind])}"
+        )
+        client_id = typer.prompt("Client ID").strip()
+        client_secret = typer.prompt("Client secret", hide_input=True).strip()
+        code = typer.prompt("Grant code", hide_input=True).strip()
+        for label, value in (
+            ("client ID", client_id),
+            ("client secret", client_secret),
+            ("grant code", code),
+        ):
+            if not value:
+                raise PreflightError(f"the {label} must not be empty")
+        _mask([client_secret, code], secrets)
+        credential = email_zoho.exchange_code(
+            section.zoho.datacenter, client_id, client_secret, code
+        )
+        _mask(email_credentials.secret_values(credential), secrets)
+        problems = email_credentials.check_scopes(kind, credential.scopes)
+        if problems:
+            raise PreflightError(
+                f"the {kind} credential's scopes are wrong, so it was not stored:\n"
+                + "\n".join(f"- {p}" for p in problems)
+                + "\ngenerate a code with only the scopes above and run this again"
+            )
+        if credential.scopes is None:
+            run.logger.warning(
+                "Zoho didn't say which scopes it granted; check the code was generated "
+                "with exactly the %s scopes above",
+                kind,
+            )
+        email_credentials.store(session.client("ssm"), parameter, credential)
+        run.logger.info("stored the %s email credential at %s", kind, parameter)
+
+    run: Run = ctx.obj
+    with databricks.redacting(run.logger, secrets):
+        _command(_redacted(body, secrets))(ctx)
+
+
+@email_credentials_app.command("check")
+def email_credentials_check(ctx: typer.Context) -> None:
+    """Whether each credential is stored and still works at the provider: exit 0 if both
+    do, 3 if either is missing or fails. Never prints a value. Owner's shell."""
+    secrets: list[str] = []
+
+    def body(run: Run) -> None:
+        settings = run.settings
+        _email_section(settings)
+        session = _owner_session(run, EMAIL_REGION)
+        ssm = session.client("ssm")
+        failing: list[str] = []
+        for kind in email_credentials.KINDS:
+            parameter = email_credentials.parameter(settings.context.name_root, kind)
+            try:
+                exists = botlib.secret_exists(ssm, parameter)
+            except ClientError as exc:
+                code = exc.response.get("Error", {}).get("Code", "")
+                raise PreflightError(
+                    f"cannot look up the email credential {parameter} in SSM ({code}); "
+                    "check the AWS credentials"
+                ) from None
+            if not exists:
+                verdict = "missing"
+            else:
+                try:
+                    credential = email_credentials.load(ssm, parameter)
+                    _mask(email_credentials.secret_values(credential), secrets)
+                    provider = _email_provider(settings, credential, 0)
+                    try:
+                        provider.licenses()  # mints an access token from the refresh token
+                    finally:
+                        _mask_provider(provider, secrets)
+                    verdict = "set, works"
+                except email_zoho.ZohoError as exc:
+                    verdict = f"set, refresh failed ({_masked_text(str(exc), secrets)})"
+                except PreflightError as exc:
+                    verdict = f"set, unreadable ({exc})"
+            if verdict != "set, works":
+                failing.append(kind)
+            typer.echo(f"{kind} ({parameter}): {verdict}")
+        if failing:
+            raise PreflightError(
+                f"the {' and '.join(failing)} email "
+                f"{'credential needs' if len(failing) == 1 else 'credentials need'} setting "
+                "again: `jaws email credentials set <kind>`"
+            )
+
+    run: Run = ctx.obj
+    with databricks.redacting(run.logger, secrets):
+        _command(_redacted(body, secrets))(ctx)
+
+
 # -- the platform's own stacks ----------------------------------------------------
 
 PlatformStackName = Annotated[
@@ -2518,7 +2979,11 @@ PlatformStackName = Annotated[
 
 
 def _platform_terraform(
-    run: Run, name: str, role: Literal["plan", "apply"], secrets: list[str]
+    run: Run,
+    name: str,
+    role: Literal["plan", "apply"],
+    secrets: list[str],
+    session: boto3.session.Session | None = None,
 ) -> platform.PlatformTerraform:
     """Terraform for the platform's stack `name`, once the credentials are its `role` role.
 
@@ -2531,7 +2996,7 @@ def _platform_terraform(
     target = platform.platform_stack(name)
     # The product's region (spec 6.7): the stacks build there, and the foundation grants the
     # secret's parameter there. The state bucket's region is the backend's alone.
-    session = boto3.session.Session(region_name=databricks_names.REGION)
+    session = session or boto3.session.Session(region_name=databricks_names.REGION)
     with phase("preflight"):
         aws.check_role(
             session.client("sts"),
@@ -2598,9 +3063,40 @@ def platform_plan(
         data_access = name == "data-access"
         if data_access and _data_access_waits(run):
             return
-        terraform = _platform_terraform(run, name, "plan", secrets)
+        session = boto3.session.Session(region_name=databricks_names.REGION)
+        terraform = _platform_terraform(run, name, "plan", secrets, session)
         summary = _render_data_access(run, terraform, base_registry) if data_access else ""
-        platform.plan(terraform, run.artifacts, tool_version(), secrets, comment_suffix=summary)
+        record_check = None
+        if name == "foundation":
+            zone_id = run.settings.dns.zone_id
+
+            def record_check(plan_json: Mapping[str, Any]) -> list[str]:
+                planned = records.planned_creates(plan_json)
+                if not planned:
+                    return []
+                try:
+                    present = records.existing(session.client("route53"), zone_id)
+                except ClientError as exc:
+                    code = exc.response.get("Error", {}).get("Code", "unknown error")
+                    raise PreflightError(
+                        f"could not list the records of zone {zone_id} to check for a clash "
+                        f"({code}); the record check did not run"
+                    ) from exc
+                except BotoCoreError as exc:
+                    raise PreflightError(
+                        f"could not list the records of zone {zone_id} to check for a clash "
+                        f"({type(exc).__name__}); the record check did not run"
+                    ) from exc
+                return records.conflicts(planned, present)
+
+        platform.plan(
+            terraform,
+            run.artifacts,
+            tool_version(),
+            secrets,
+            comment_suffix=summary,
+            record_check=record_check,
+        )
 
     run: Run = ctx.obj
     with databricks.redacting(run.logger, secrets):

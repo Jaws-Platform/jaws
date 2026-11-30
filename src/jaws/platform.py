@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from logging import Logger
@@ -25,7 +25,7 @@ import yaml
 
 from . import github, report
 from .diagnose import _redact
-from .errors import ConfigError, RunError
+from .errors import ConfigError, PreflightError, RunError
 from .log import phase
 from .product import PLAN_COMMENT_MAX_BYTES
 from .settings import Settings
@@ -171,22 +171,40 @@ def plan(
     version: str,
     secrets: Sequence[str],
     comment_suffix: str = "",
+    record_check: Callable[[Mapping[str, Any]], list[str]] | None = None,
 ) -> None:
     """Plan the stack, then write .jaws/plan.txt, the plan comment, the outputs `result`
     and `changes`, and the step summary. A failed plan is written and commented, then
     raised. `secrets` are masked in the plan text. `comment_suffix` follows the comment,
-    after a blank line."""
+    after a blank line.
+
+    Given a `record_check`, the plan is saved and, when it has changes, read as JSON for
+    the check, which returns what is wrong with it. Problems go into the comment in a
+    `> [!CAUTION]` block, the result is `failed` (the changes stay what the plan said)
+    and a PreflightError naming them is raised. A check that raises PreflightError (it
+    could not run) counts as one problem, its message."""
     settings = terraform.settings
     subject = platform_subject(settings, terraform.platform_stack)
     exit_code = PLAN_ERROR
     plan_text = ""
+    problems: list[str] = []
     try:
-        with _working_copy(terraform):
+        with _working_copy(terraform) as workdir:
             with phase("init"):
                 terraform.init()
             with phase("plan"):
-                result = terraform.plan(detailed_exitcode=True)
+                planfile = workdir / "tfplan"
+                result = terraform.plan(
+                    out=planfile if record_check else None, detailed_exitcode=True
+                )
             exit_code, plan_text = result.returncode, result.output
+            if record_check is not None and exit_code == PLAN_CHANGES:
+                with phase("records"):
+                    plan_json = terraform.show_json(planfile)
+                    try:
+                        problems = record_check(plan_json)
+                    except PreflightError as exc:  # the check could not run: say so, fail
+                        problems = [str(exc)]
     except RunError as exc:
         plan_text = exc.output or ""  # what Terraform printed as it failed
         raise
@@ -203,8 +221,20 @@ def plan(
         )
         if comment_suffix:
             comment += "\n" + comment_suffix
+        if problems:
+            comment += (
+                "\n"
+                + "\n".join(
+                    [
+                        "> [!CAUTION]",
+                        "> This plan can't be applied as it is:",
+                        *(f"> - {p}" for p in problems),
+                    ]
+                )
+                + "\n"
+            )
         (artifacts / "plan-comment.md").write_text(comment)
-        github.write_output("result", report.plan_result_name(exit_code))
+        github.write_output("result", "failed" if problems else report.plan_result_name(exit_code))
         github.write_output("changes", "true" if exit_code == PLAN_CHANGES else "false")
     github.append_summary(
         report.run_summary(
@@ -212,6 +242,8 @@ def plan(
             {"stack": subject, "tool": version},
         )
     )
+    if problems:
+        raise PreflightError(f"{subject} can't be applied as planned: {'; '.join(problems)}")
 
 
 #: The outputs of data access's applied state that its step summary shows.

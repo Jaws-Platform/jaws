@@ -28,6 +28,8 @@ KNOWN_POLICIES = frozenset(
         "ecr-public/pull",
         "ecr/pull",
         "ecr/push",
+        "email/manage",
+        "email/read",
         "foundation/manage",
         "foundation/read",
         "mirror/read",

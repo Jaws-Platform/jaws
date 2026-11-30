@@ -1,0 +1,17 @@
+{
+  "status": {
+    "code": 200,
+    "description": "success"
+  },
+  "data": {
+    "userList": [
+      {
+        "totalStorage": 5,
+        "mailBox": true,
+        "basicStorage": "free",
+        "usedStorage": 0,
+        "zuid": 100000011
+      }
+    ]
+  }
+}

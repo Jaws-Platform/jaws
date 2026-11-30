@@ -1,0 +1,23 @@
+# A neutral platform configuration for the product's tests: config/'s shape, with every identifying value replaced (tests/test_no_owner_values.py).
+email:
+  provider: zoho
+  domain: example.com
+  mailboxes:
+    owner:
+      display_name: Example Owner
+    agent:
+      display_name: Example Agent
+    bot:
+      display_name: Example Bot
+  aliases:
+    admin: owner
+    support: owner
+  dmarc:
+    policy: none
+    reports: admin
+  zoho:
+    datacenter: us
+    organization_id: "10000001"
+    verification: zoho-verification=zb00000000.zmverify.zoho.com
+    dkim:
+      mail1: "v=DKIM1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
