@@ -9,7 +9,8 @@ description: >-
   checkout in the workspace and platform-base's outputs, and, to push, a registry
   it has logged in to. Without a push it reaches no registry but ECR Public, for
   the base, so a pull request's candidate is built with no credentials and never
-  leaves the run (ruling 5).
+  leaves the run (ruling 5). ECR Public can answer that pull with a 429, so a
+  failed build is tried again, 20 s and then 60 s later: three attempts in all.
 
 inputs:
   load:
@@ -49,7 +50,7 @@ outputs:
     value: ${{ steps.loaded.outputs.image-id }}
   digest:
     description: With `push`, the pushed manifest's digest, for a later job's platform-image `digest`. Empty without a push.
-    value: ${{ inputs.push == 'true' && steps.build.outputs.digest || '' }}
+    value: ${{ inputs.push == 'true' && (steps.build.outcome == 'success' && steps.build.outputs.digest || steps.build-2.outcome == 'success' && steps.build-2.outputs.digest || steps.build-3.outputs.digest) || '' }}
 
 runs:
   using: composite
@@ -57,8 +58,69 @@ runs:
     - name: Set up Docker Buildx
       id: setup-buildx
       uses: docker/setup-buildx-action@v4
+    # Three attempts at one build. buildx's builder runs in its own container and pulls the
+    # Jaws base itself, from ECR Public, which limits anonymous pulls by source address, and
+    # GitHub's hosted runners share theirs: a candidate's pull (ruling 15) can fail with
+    # `429 Too Many Requests`. A pull into the runner's Docker first wouldn't reach the
+    # builder, so the build itself is tried again, after a backoff. An attempt that fails for
+    # another reason fails alike three times, about 80 s later. Only the attempt that
+    # succeeded is read.
     - name: Build the hub's image
       id: build
+      continue-on-error: true
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        platforms: linux/amd64
+        # One manifest, no attestation index: the build's digest and image ID name the image itself.
+        provenance: false
+        load: ${{ inputs.load }}
+        push: ${{ inputs.push }}
+        tags: ${{ inputs.tags }}
+        labels: |
+          org.opencontainers.image.revision=${{ inputs.revision }}
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.base.name=${{ inputs.base-name }}:${{ inputs.base-tag }}
+          org.opencontainers.image.base.digest=${{ inputs.base-digest }}
+    - name: Wait before the second attempt
+      id: backoff-1
+      if: steps.build.outcome == 'failure'
+      shell: bash
+      env:
+        DELAY: "20"
+      run: |
+        echo "::warning::the build failed, perhaps on ECR Public's 429 Too Many Requests for the Jaws base: trying again in $DELAY s"
+        sleep "$DELAY"
+    - name: Build the hub's image (second attempt)
+      id: build-2
+      if: steps.build.outcome == 'failure'
+      continue-on-error: true
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        platforms: linux/amd64
+        # One manifest, no attestation index: the build's digest and image ID name the image itself.
+        provenance: false
+        load: ${{ inputs.load }}
+        push: ${{ inputs.push }}
+        tags: ${{ inputs.tags }}
+        labels: |
+          org.opencontainers.image.revision=${{ inputs.revision }}
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.base.name=${{ inputs.base-name }}:${{ inputs.base-tag }}
+          org.opencontainers.image.base.digest=${{ inputs.base-digest }}
+    - name: Wait before the last attempt
+      id: backoff-2
+      if: steps.build-2.outcome == 'failure'
+      shell: bash
+      env:
+        DELAY: "60"
+      run: |
+        echo "::warning::the build failed, perhaps on ECR Public's 429 Too Many Requests for the Jaws base: trying again in $DELAY s"
+        sleep "$DELAY"
+    - name: Build the hub's image (last attempt)
+      id: build-3
+      if: steps.build-2.outcome == 'failure'
       uses: docker/build-push-action@v7
       with:
         context: .
@@ -78,8 +140,8 @@ runs:
       if: inputs.load == 'true'
       shell: bash
       env:
-        CONFIG_DIGEST: ${{ steps.build.outputs.imageid }}
-        DIGEST: ${{ steps.build.outputs.digest }}
+        CONFIG_DIGEST: ${{ steps.build.outcome == 'success' && steps.build.outputs.imageid || steps.build-2.outcome == 'success' && steps.build-2.outputs.imageid || steps.build-3.outputs.imageid }}
+        DIGEST: ${{ steps.build.outcome == 'success' && steps.build.outputs.digest || steps.build-2.outcome == 'success' && steps.build-2.outputs.digest || steps.build-3.outputs.digest }}
       run: |
         # The ID every later step runs the build by, and platform-image checks a candidate
         # against: the one the runner reports. Docker's classic image store names a build by
