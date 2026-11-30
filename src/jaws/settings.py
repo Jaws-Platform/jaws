@@ -1475,7 +1475,29 @@ class _ConfigLoader(yaml.SafeLoader):
     on, off, yes and no are booleans too, so the schedule's `on:` would be the key
     True; the workflows' yq reads config/ as YAML 1.2, and the CLI reads it as yq
     does. Terraform's yamldecode reads a bare `on:` key as "true", so monitoring/
-    accepts either."""
+    accepts either.
+
+    A repeated key is refused, naming it and its line: PyYAML keeps the last of two
+    equal keys without a word, and so does Terraform's yamldecode."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            if (
+                not isinstance(key_node, yaml.ScalarNode)
+                or key_node.tag == "tag:yaml.org,2002:merge"
+            ):
+                continue
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"found a repeated key {key!r}",
+                    key_node.start_mark,
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
 
 
 _ConfigLoader.yaml_implicit_resolvers = {
