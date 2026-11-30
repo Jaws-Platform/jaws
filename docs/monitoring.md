@@ -277,6 +277,13 @@ shutdown, so every service stops cleanly.
   answers again by about 08:02. If the page still shows after about 08:05, the
   node's boot upsert of the name failed: check the node's bootstrap log.
 - **The watchdog** reads the same schedule ([below](#the-watchdog)).
+- **A plan or a release while it is off** is the same as one while it runs:
+  being stopped does not replace the node
+  ([how a change rolls out](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.9.2/modules/monitoring-node/README.md#how-a-change-rolls-out)).
+  The release stores the new bundle, and the node converges to it at its next
+  start. A change that replaces the instance or changes its type
+  ([above](#configuration)) starts it whatever the hour: it then runs until the
+  next scheduled stop, and the watchdog's "running off-hours" warning says so.
 - **Changing it** is a pull request to `monitoring.schedule`, within the rules
   in [Configuration](#configuration), then a release. Leaving it out runs the
   node all day, for about $9.40 a month more.
