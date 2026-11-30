@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.88.0](https://github.com/Jaws-Platform/jaws/compare/v0.87.1...v0.88.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** add organizational email ([#377](https://github.com/Jaws-Platform/jaws/issues/377)) ([4af602e](https://github.com/Jaws-Platform/jaws/commit/4af602e5f0a99237ab6e017bd217b753900f294e))
+
+
+### Documentation
+
+* **repo:** design and plan organizational email ([#375](https://github.com/Jaws-Platform/jaws/issues/375)) ([e305b2e](https://github.com/Jaws-Platform/jaws/commit/e305b2e1ea4cf70eb2c480d8b902cf5e429f63d7))
+
 ## [0.87.1](https://github.com/Jaws-Platform/jaws/compare/v0.87.0...v0.87.1) (2026-11-30)
 
 
