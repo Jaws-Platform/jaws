@@ -260,6 +260,47 @@ def test_a_declared_folder_that_is_a_symbolic_link_is_refused(tmp_path: Path) ->
         scan(tmp_path, ["documents/"])
 
 
+def test_an_empty_declared_folder_is_refused_never_read_as_no_files(tmp_path: Path) -> None:
+    """Git tracks no empty directory: in a checkout, one is a submodule that was not
+    checked out. Read as empty, it would plan the removal of everything under it."""
+    (tmp_path / "documents").mkdir()
+    with pytest.raises(PreflightError, match=r"documents/ is an empty directory.*submodule"):
+        scan(tmp_path, ["documents/"])
+
+
+def test_an_empty_folder_inside_a_declared_one_is_refused(tmp_path: Path) -> None:
+    _tree(tmp_path, {"documents/a.pdf": b"a"})
+    (tmp_path / "documents" / "vendor").mkdir()
+    with pytest.raises(PreflightError, match=r"documents/vendor/ is an empty directory"):
+        scan(tmp_path, ["documents/"])
+
+
+def test_a_symbolic_link_above_a_declared_folder_is_refused(tmp_path: Path) -> None:
+    _tree(tmp_path, {"real/docs/a.pdf": b"a"})
+    (tmp_path / "shared").symlink_to(tmp_path / "real", target_is_directory=True)
+    with pytest.raises(PreflightError, match="shared is a symbolic link"):
+        scan(tmp_path, ["shared/docs/"])
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("a.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("a.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("a.odt", "application/vnd.oasis.opendocument.text"),
+        ("a.yaml", "application/yaml"),
+        ("A.PDF", "application/pdf"),
+        ("a.unknown-type", "application/octet-stream"),
+    ],
+)
+def test_document_types_are_known_without_the_system_s_mime_table(
+    tmp_path: Path, name: str, expected: str
+) -> None:
+    _tree(tmp_path, {f"documents/{name}": b"x"})
+    assert scan(tmp_path, ["documents/"])[0].content_type == expected
+
+
 def test_a_git_lfs_pointer_is_refused(tmp_path: Path) -> None:
     _tree(tmp_path, {"documents/scan.pdf": LFS_POINTER})
     with pytest.raises(PreflightError, match=r"documents/scan\.pdf is a Git LFS pointer"):
@@ -328,16 +369,23 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 class _Recorder:
     """An S3 client that records its calls, and fails where a test tells it to."""
 
-    def __init__(self, fail_put: str | None = None, delete_errors: list[str] | None = None):
+    def __init__(
+        self,
+        fail_put: str | None = None,
+        delete_errors: list[str] | None = None,
+        etag: str | None = None,
+    ):
         self.calls: list[tuple[str, Any]] = []
         self.fail_put = fail_put
         self.delete_errors = delete_errors or []
+        #: What every put answers as the object's ETag; None answers none.
+        self.etag = etag
 
     def put_object(self, **kwargs: Any) -> dict[str, Any]:
         if kwargs["Key"] == self.fail_put:
             raise RuntimeError("AccessDenied")
         self.calls.append(("put", kwargs))
-        return {}
+        return {"ETag": self.etag} if self.etag else {}
 
     def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
         keys = [o["Key"] for o in kwargs["Delete"]["Objects"]]
@@ -440,3 +488,15 @@ def test_removals_go_in_batches_of_a_thousand(tmp_path: Path, logger: logging.Lo
     result = execute(client, BUCKET, planned, COMMIT, logger)  # type: ignore[arg-type]
     assert [len(keys) for kind, keys in client.calls if kind == "delete"] == [1000, 1000, 500]
     assert result.removed == 2500
+
+
+def test_an_etag_that_is_not_the_upload_s_md5_stops_the_sync_before_it_removes(
+    tmp_path: Path, logger: logging.Logger
+) -> None:
+    """A bucket whose ETags are not MD5s (default encryption other than SSE-S3) would
+    have every sync upload every file again, a new version each time. It must be loud."""
+    client = _Recorder(etag='"0123456789abcdef0123456789abcdef-1"')
+    planned = _planned(tmp_path, {"documents/a.pdf": b"a"}, [_remote("documents/old.pdf")])
+    with pytest.raises(RunError, match=r"ETag.*not the file's MD5.*SSE-S3"):
+        execute(client, BUCKET, planned, COMMIT, logger)  # type: ignore[arg-type]
+    assert [kind for kind, _ in client.calls] == ["put"], "nothing is removed"

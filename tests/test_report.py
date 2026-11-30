@@ -537,6 +537,42 @@ def test_a_file_name_cannot_break_the_table() -> None:
     assert "<script>" not in comment
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "documents/__init__.py",
+        "documents/*starred*.pdf",
+        "documents/[x](https://example.com).pdf",
+        "documents/![image](https://example.com/i.png)",
+        "documents/~~struck~~.pdf",
+        "documents/trailing\\",
+    ],
+)
+def test_a_file_name_is_shown_as_it_is_never_as_markdown(name: str) -> None:
+    comment = _mirror_comment(MirrorPlan(add=[_mirror_file(name)]))
+    row = next(line for line in comment.splitlines() if "<code>documents/" in line)
+    cell = row.split("<code>", 1)[1].split("</code>", 1)[0]
+    for mark in "*_[]()!~\\":
+        assert mark not in cell, f"{mark!r} is escaped, so no Markdown is live in a name"
+    assert row.endswith("| 1 KB |"), "the code span is closed, whatever the name ends with"
+
+
+def test_a_failed_plan_s_error_cannot_break_out_of_its_block() -> None:
+    error = "documents/a\n```\n# a heading\n<img src=x> is a symbolic link"
+    comment = _mirror_comment(None, error=error)
+    assert "```" not in comment
+    assert "<img" not in comment and "&lt;img src=x&gt;" in comment
+    assert "<pre>" in comment and "</pre>" in comment
+
+
+def test_a_failed_plan_without_a_bucket_says_nothing_about_one() -> None:
+    comment = mirror_plan_comment(
+        None, "", "handbook", None, MAX_BYTES, PROVENANCE, brand=JAWS, error="not onboarded"
+    )
+    assert "**The mirror plan failed.**" in comment and "not onboarded" in comment
+    assert "**Bucket:**" not in comment
+
+
 def test_a_mirror_plan_of_thousands_of_long_names_stays_within_the_limit() -> None:
     plan = MirrorPlan(
         add=[_mirror_file("documents/" + "x" * 900 + f"{n}.pdf") for n in range(5000)]

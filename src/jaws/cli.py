@@ -1047,7 +1047,8 @@ def _mirror_plan(run: Run, client: S3Client) -> mirrors.MirrorPlan:
     workflow checked out, against a listing of the bucket."""
     mirror = run.mirror
     with phase("plan"):
-        local = mirrors.scan(Path.cwd(), mirror.paths)
+        # The folders are the repository's: beside the project file, wherever the run is.
+        local = mirrors.scan(run.site_file.resolve().parent, mirror.paths)
         try:
             remote = sync.list_remote(client, mirror.bucket, "")
         except Exception as exc:  # boto3 raises several ClientError subclasses
@@ -1064,6 +1065,14 @@ def _mirror_plan(run: Run, client: S3Client) -> mirrors.MirrorPlan:
     return planned
 
 
+def _mirror_subject(run: Run) -> str:
+    """What a failed plan's comment is about when the file is no valid mirror's."""
+    try:
+        return load_site_config(run.site_file).project
+    except SitesError:
+        return "mirror"
+
+
 def _mirror_outputs(planned: mirrors.MirrorPlan | None) -> str:
     result = "failed" if planned is None else "changes" if planned.changes else "no-changes"
     github.write_output("result", result)
@@ -1076,22 +1085,27 @@ def mirror_plan(ctx: typer.Context) -> None:
     """List what a sync would add, change and remove, and write the plan comment."""
 
     def body(run: Run) -> None:
-        mirror = (
-            run.mirror
-        )  # a file that is no mirror stops here, with nothing to say about a bucket
+        mirror: Mirror | None = None
         planned: mirrors.MirrorPlan | None = None
         error: str | None = None
         try:
+            mirror = run.mirror
             planned = _mirror_plan(run, _mirror_client(run, "plan"))
         except SitesError as exc:
             error = str(exc)
             raise
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
+            # Always: a run that fails with no comment leaves an earlier run's
+            # "no changes" beside a red check. A file that could not be read has no
+            # bucket to speak of, so the comment then says nothing of one.
             comment = report.mirror_plan_comment(
                 planned,
-                mirror.bucket,
-                mirror.project,
-                mirror.retention,
+                mirror.bucket if mirror else "",
+                mirror.project if mirror else _mirror_subject(run),
+                mirror.retention if mirror else None,
                 PLAN_COMMENT_MAX_BYTES,
                 github.provenance(tool_version()),
                 brand=run.settings.brand,
@@ -1099,6 +1113,7 @@ def mirror_plan(ctx: typer.Context) -> None:
             )
             (run.artifacts / MIRROR_COMMENT).write_text(comment)
             result = _mirror_outputs(planned)
+        assert mirror is not None  # the try raised otherwise
         github.append_summary(
             report.run_summary(
                 f"Mirror plan: {result}",

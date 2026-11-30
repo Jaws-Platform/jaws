@@ -452,10 +452,30 @@ def _size(count: int) -> str:
     return f"{count / 1024**3:.1f} GB"
 
 
+#: Markdown stays live inside an HTML code span, so a name such as `__init__.py`
+#: would show as bold `init.py`, and a name could draw a link or an image. Each mark
+#: becomes its character reference (none of them holds `&`, `#` or `;`).
+_MARKDOWN_MARKS = {
+    "\\": "&#92;",
+    "|": "&#124;",
+    "`": "&#96;",
+    "*": "&#42;",
+    "_": "&#95;",
+    "[": "&#91;",
+    "]": "&#93;",
+    "(": "&#40;",
+    ")": "&#41;",
+    "!": "&#33;",
+    "~": "&#126;",
+}
+
+
 def _key_cell(key: str) -> str:
     """An object key as one table cell. A key is any bytes a repository's path can
     hold, so nothing in it may end the cell, the code span or the row."""
-    escaped = html.escape(key).replace("|", "&#124;").replace("`", "&#96;")
+    escaped = html.escape(key)
+    for mark, entity in _MARKDOWN_MARKS.items():
+        escaped = escaped.replace(mark, entity)
     return f"<code>{' '.join(escaped.split())}</code>"
 
 
@@ -497,7 +517,7 @@ def mirror_plan_comment(
     plan: MirrorPlan | None,
     bucket: str,
     subject: str,
-    retention: str,
+    retention: str | None,
     max_bytes: int,
     provenance: Provenance,
     *,
@@ -505,17 +525,17 @@ def mirror_plan_comment(
     error: str | None = None,
 ) -> str:
     """The sticky comment of a mirror project's pull request: what merging would do
-    to the bucket. `error` (with no plan) is a plan that could not be made.
-    `max_bytes` bounds the whole comment: rows are dropped, and counted, to fit."""
+    to the bucket. `error` (with no plan) is a plan that could not be made; with no
+    `retention` either, the file itself could not be read, and nothing is said of a
+    bucket. `max_bytes` bounds the whole comment: rows are dropped, and counted, to fit."""
     head = _header("Mirror plan", subject, brand)
-    tail = [
-        f"**Bucket:** versioned · {retention}",
-        "",
-        *_footer(provenance, brand, "Updated on every push"),
-        "",
-    ]
+    bucket_line = [f"**Bucket:** versioned · {retention}", ""] if retention is not None else []
+    tail = [*bucket_line, *_footer(provenance, brand, "Updated on every push"), ""]
     if plan is None:
-        body = [*_alert("CAUTION", "**The mirror plan failed.**"), "```", error or "", "```", ""]
+        # An error can quote a file's name, which is any text: in a <pre> block, escaped,
+        # it can end neither the block nor the comment's layout.
+        message = html.escape(error or "no error message").replace("`", "&#96;")
+        body = [*_alert("CAUTION", "**The mirror plan failed.**"), f"<pre>{message}</pre>", ""]
         return "\n".join([*head, *body, *tail])
     head += _mirror_alert(plan, bucket)
     if not plan.changes:

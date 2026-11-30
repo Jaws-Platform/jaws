@@ -1317,6 +1317,29 @@ class Settings(_Section):
         self._project_owners = owners
         return self
 
+    @model_validator(mode="after")
+    def _mirror_buckets_are_free(self) -> Settings:
+        """A mirror's bucket is <name_root>-<key>-mirror, a site's <name_root>-<key>, and
+        a dataset's whatever its project approves: no two may be one bucket."""
+        name_root = self.context.name_root
+        for key, project in self._projects.items():
+            if project.type != "mirror":
+                continue
+            bucket = f"{name_root}-{key}-mirror"
+            site = self._projects.get(f"{key}-mirror")
+            if site is not None and site.type == "site":
+                raise ValueError(
+                    f"the bucket {bucket} is the mirror {key}'s and the site {key}-mirror's: "
+                    "rename one of the two projects"
+                )
+            for other, entry in self._projects.items():
+                if bucket in entry.datasets:
+                    raise ValueError(
+                        f"the bucket {bucket} is the mirror {key}'s and a dataset of {other}: "
+                        "rename the dataset or the mirror"
+                    )
+        return self
+
     @property
     def projects(self) -> dict[str, OnboardedProject]:
         """Every onboarded project by its key, whichever owner it is under."""

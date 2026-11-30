@@ -218,3 +218,66 @@ def test_mirror_sync_stops_on_a_missing_folder_and_removes_nothing(
         assert _keys(s3) == [CALENDAR, ARTICLES]
     assert result.exit_code == 3
     assert "documents/ is not a directory" in result.output
+
+
+def test_mirror_sync_stops_on_an_empty_folder_and_removes_nothing(
+    mirror_workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a submodule that was not checked out looks like: the folder is there, empty."""
+    _outputs(tmp_path, monkeypatch)
+    (mirror_workspace / "documents").rename(mirror_workspace / "renamed")
+    (mirror_workspace / "documents").mkdir()
+    with mock_aws(), _as_role(SYNC_ROLE):
+        s3 = _bucket({ARTICLES: b"x", CALENDAR: b"y"})
+        result = runner.invoke(cli.app, ["mirror", "sync"])
+        assert _keys(s3) == [CALENDAR, ARTICLES]
+    assert result.exit_code == 3
+    assert "documents/ is an empty directory" in result.output
+
+
+def test_a_mirror_plan_that_cannot_read_its_file_still_writes_its_comment(
+    mirror_workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise a red check would sit beside an earlier run's "no changes" comment."""
+    output, _ = _outputs(tmp_path, monkeypatch)
+    file = mirror_workspace / "jaws.yaml"
+    file.write_text(file.read_text().replace("example-owner/handbook", "intruder/handbook"))
+    result = runner.invoke(cli.app, ["mirror", "plan"])
+    assert result.exit_code == 2
+    assert output.read_text() == "result=failed\nchanges=false\n"
+    comment = (mirror_workspace / ".jaws" / "mirror-plan-comment.md").read_text()
+    assert "**The mirror plan failed.**" in comment
+    assert "repository must be" in comment
+    assert "**Bucket:**" not in comment
+
+
+def test_an_unexpected_error_is_named_in_the_comment(
+    mirror_workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _outputs(tmp_path, monkeypatch)
+    with (
+        mock_aws(),
+        _as_role(PLAN_ROLE),
+        patch("jaws.mirror.scan", side_effect=PermissionError("documents/locked.pdf")),
+    ):
+        _bucket({})
+        result = runner.invoke(cli.app, ["mirror", "plan"])
+    assert result.exit_code != 0
+    comment = (mirror_workspace / ".jaws" / "mirror-plan-comment.md").read_text()
+    assert "PermissionError: documents/locked.pdf" in comment
+
+
+def test_the_folders_are_the_project_file_s_not_the_working_directory_s(
+    mirror_workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _outputs(tmp_path, monkeypatch)
+    repository = mirror_workspace / "checkout"
+    repository.mkdir()
+    (mirror_workspace / "jaws.yaml").rename(repository / "jaws.yaml")
+    (mirror_workspace / "documents").rename(repository / "documents")
+    with mock_aws(), _as_role(PLAN_ROLE):
+        _bucket({})
+        result = runner.invoke(cli.app, ["--file", "checkout/jaws.yaml", "mirror", "plan"])
+    assert result.exit_code == 0, result.output
+    comment = (mirror_workspace / ".jaws" / "mirror-plan-comment.md").read_text()
+    assert f"<code>{ARTICLES}</code>" in comment, "a key is the path under the file's folder"

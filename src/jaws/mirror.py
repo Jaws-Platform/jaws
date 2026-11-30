@@ -35,11 +35,26 @@ LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
 
 #: Document types `mimetypes` does not know on a slim image, or gives no charset. A
 #: browser opens an object by its content type, so a PDF must not be a download.
+#: The type is set when an object is put and a file is unchanged by its bytes alone,
+#: so a type added here later never reaches an object already in a bucket: the table
+#: names the document types up front.
 CONTENT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".ics": "text/calendar; charset=utf-8",
     ".md": "text/markdown; charset=utf-8",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".odt": "application/vnd.oasis.opendocument.text",
     ".pdf": "application/pdf",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".rtf": "application/rtf",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
 }
 
 #: The most keys one DeleteObjects call takes.
@@ -175,26 +190,44 @@ def _content_type(key: PurePosixPath) -> str:
     return CONTENT_TYPES.get(key.suffix.lower()) or content_type_for(key)
 
 
+def _refuse_empty(folder: Path, name: str) -> None:
+    if not any(folder.iterdir()):
+        raise PreflightError(
+            f"{name} is an empty directory. Git tracks none, so in a checkout it is a "
+            "submodule that was not checked out, and a mirror does not support submodules; "
+            "nothing is planned, since it would read as a folder whose files were removed"
+        )
+
+
 def scan(root: Path, paths: Sequence[str]) -> list[MirrorFile]:
     """Every file under the declared folders of the checkout at `root`, by key.
 
-    A declared folder that is not there stops the run: read as empty, it would
-    plan the removal of everything the bucket holds under it. A symbolic link is
-    refused, never followed, since it could point outside the folder; and so is a
-    Git LFS pointer, which is not the file it stands for.
+    A declared folder that is not there stops the run, and so does an empty one,
+    at any depth: read as "no files", either would plan the removal of everything
+    the bucket holds under it. Git tracks no empty directory, so in a checkout an
+    empty one is a submodule that was not checked out. A symbolic link is refused,
+    never followed, at or above a declared folder and below it, since it could
+    point outside the repository; and so is a Git LFS pointer, which is not the
+    file it stands for.
     """
     files: list[MirrorFile] = []
     for declared in paths:
+        above = root
+        segments = declared.rstrip("/").split("/")
+        for depth, segment in enumerate(segments, start=1):
+            above = above / segment
+            if above.is_symlink():
+                name = "/".join(segments[:depth]) + ("/" if depth == len(segments) else "")
+                raise PreflightError(
+                    f"{name} is a symbolic link; a mirror follows real folders only"
+                )
         folder = root / declared
-        if folder.is_symlink():
-            raise PreflightError(
-                f"{declared} is a symbolic link; a mirror follows real folders only"
-            )
         if not folder.is_dir():
             raise PreflightError(
                 f"{declared} is not a directory in the repository at this commit; "
                 "nothing is planned, since an unreadable folder would read as an empty one"
             )
+        _refuse_empty(folder, declared)
         for path in sorted(folder.rglob("*")):
             key = path.relative_to(root).as_posix()
             if path.is_symlink():
@@ -203,6 +236,7 @@ def scan(root: Path, paths: Sequence[str]) -> list[MirrorFile]:
                     "replace it with the file itself, or remove it"
                 )
             if path.is_dir():
+                _refuse_empty(path, f"{key}/")
                 continue
             if not path.is_file():
                 raise PreflightError(f"{key} is not a regular file")
@@ -262,7 +296,7 @@ def execute(
     for item in planned.upload:
         logger.debug("put %s (%s, %d bytes)", item.key, item.content_type, item.size)
         try:
-            s3.put_object(
+            response = s3.put_object(
                 Bucket=bucket,
                 Key=item.key,
                 Body=item.path.read_bytes(),
@@ -274,18 +308,28 @@ def execute(
                 f"upload of s3://{bucket}/{item.key} failed: {exc}. Nothing was removed; "
                 "the next sync compares again and finishes the job"
             ) from exc
+        # Unchanged is decided by ETag against MD5. If the bucket stopped answering
+        # MD5s, every sync would upload every file again, a new version each time.
+        etag = str(response.get("ETag") or "").strip('"')
+        if etag and etag != item.md5:
+            raise RunError(
+                f"s3://{bucket}/{item.key} was stored with the ETag {etag}, which is not the "
+                "file's MD5. A mirror compares the two, so its bucket's default encryption "
+                "must be SSE-S3: otherwise every sync uploads every file again. Nothing "
+                "was removed"
+            )
     refused: list[str] = []
     for start in range(0, len(planned.remove), DELETE_BATCH):
         batch = planned.remove[start : start + DELETE_BATCH]
         logger.debug("remove %d objects", len(batch))
         try:
-            response = s3.delete_objects(
+            removed = s3.delete_objects(
                 Bucket=bucket,
                 Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
             )
         except Exception as exc:
             raise RunError(f"removing objects from s3://{bucket} failed: {exc}") from exc
-        refused += [f"{e.get('Key')} ({e.get('Code')})" for e in response.get("Errors", [])]
+        refused += [f"{e.get('Key')} ({e.get('Code')})" for e in removed.get("Errors", [])]
     if refused:
         shown = ", ".join(refused[:20]) + (
             f" and {len(refused) - 20} more" if len(refused) > 20 else ""

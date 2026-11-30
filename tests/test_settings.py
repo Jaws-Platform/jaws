@@ -464,6 +464,27 @@ def test_a_mirror_entry_loads(tmp_path: Path) -> None:
     assert loaded.repository("field-notes") == f"{TEST_OWNER}/notes"
 
 
+def test_no_site_may_take_a_mirror_s_bucket(tmp_path: Path) -> None:
+    """A site's bucket is <name_root>-<key>, and a mirror's <name_root>-<key>-mirror."""
+    projects: dict[str, object] = {
+        "handbook": _entry({}, type="mirror"),
+        "handbook-mirror": _entry({}, type="site", domain="handbook.example.com", repository="x"),
+    }
+    with pytest.raises(ConfigError, match=r"jaws-handbook-mirror.*handbook.*handbook-mirror"):
+        load_settings(_with_projects(tmp_path, projects), environ={})
+
+
+def test_no_dataset_may_take_a_mirror_s_bucket(tmp_path: Path) -> None:
+    projects: dict[str, object] = {
+        "handbook": _entry({}, type="mirror"),
+        "other": _entry(
+            {"datasets": {"jaws-handbook-mirror": {"prefix": "data/"}}}, repository="other"
+        ),
+    }
+    with pytest.raises(ConfigError, match=r"jaws-handbook-mirror.*handbook.*other"):
+        load_settings(_with_projects(tmp_path, projects), environ={})
+
+
 @pytest.mark.parametrize(
     ("entry", "message"),
     [
