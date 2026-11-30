@@ -10,16 +10,20 @@ only what its Markdown keeps: `align`, alerts, tables, `<details>` and `<sub>`.
 from __future__ import annotations
 
 import html
+import json
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .product import PLAN_COMMENT_MAX_BYTES
 from .settings import BrandSection
 from .stack import PLAN_CHANGES, PLAN_NO_CHANGES
 from .sync import SyncResult
 
 if TYPE_CHECKING:
+    from .email.reconcile import Change, EmailPlan
     from .mirror import MirrorPlan, MirrorResult
+    from .settings import EmailSection
 
 PRODUCT = "Jaws"
 MARK_HEIGHT = 28
@@ -574,6 +578,271 @@ def mirror_sync_summary(
     lines += ["", "| | File | Size |", "| :---: | --- | ---: |", *rows[:MAX_SUMMARY_ROWS]]
     if len(rows) > MAX_SUMMARY_ROWS:
         lines.append(f"| … | _and {len(rows) - MAX_SUMMARY_ROWS} more_ | |")
+    return "\n".join(lines) + "\n"
+
+
+# -- email plans --------------------------------------------------------------
+
+#: What each kind of change does, as a reviewer reads it; `{detail}` is the change's.
+_EMAIL_TEXT = {
+    "verify-ownership": "verify the domain's ownership",
+    "enable-hosting": "turn on mail hosting for the domain",
+    "verify-mx": "verify the MX records",
+    "verify-spf": "verify the SPF record",
+    "verify-dkim": "verify DKIM selector {detail}",
+    "default-dkim": "make DKIM selector {detail} the default",
+    "create": "create the mailbox, as {detail}",
+    "display-name": "set the display name to {detail}",
+    "move-alias": "move alias {detail} to it",
+    "add-alias": "add alias {detail}",
+    "enable": "enable the mailbox",
+    "disable": "disable the mailbox: it refuses new mail, and keeps its mail and aliases",
+    "remove-alias": "remove alias {detail}: mail for it will be refused",
+}
+_EMAIL_ICONS = {
+    "create": _ADD_ICON,
+    "add-alias": _ADD_ICON,
+    "display-name": "🔄",
+    "move-alias": "🔄",
+    "enable": "🔄",
+    "disable": "⛔",
+    "remove-alias": "🗑️",
+}
+_EMAIL_DOMAIN_ICON = "🌐"
+#: What the counts in a WARNING say, per kind: (verb, noun).
+_EMAIL_COUNTS = (
+    ("create", "creates", "mailbox"),
+    ("display-name", "renames", "mailbox"),
+    ("add-alias", "adds", "alias"),
+    ("move-alias", "moves", "alias"),
+    ("enable", "enables", "mailbox"),
+)
+_EMAIL_DOMAIN_KINDS = frozenset(
+    {
+        "verify-ownership",
+        "enable-hosting",
+        "verify-mx",
+        "verify-spf",
+        "verify-dkim",
+        "default-dkim",
+    }
+)
+#: What an address the comment must not name becomes (an unmanaged mailbox's).
+_UNMANAGED = "another mailbox"
+
+
+def _email_plural(count: int, noun: str) -> str:
+    if count == 1:
+        return f"1 {noun}"
+    return f"{count} {'mailboxes' if noun == 'mailbox' else noun + 'es'}"
+
+
+def email_change_text(change: Change) -> str:
+    """One change as plain text, for a table row or the owner's terminal."""
+    return _EMAIL_TEXT[change.kind].format(detail=change.detail)
+
+
+def _escape(text: str) -> str:
+    """Free text (a display name, a message) as Markdown that stays text."""
+    escaped = html.escape(text)
+    for mark, entity in _MARKDOWN_MARKS.items():
+        escaped = escaped.replace(mark, entity)
+    return " ".join(escaped.split())
+
+
+def _email_rows(changes: tuple[Change, ...] | list[Change]) -> list[str]:
+    rows = []
+    for change in changes:
+        icon = _EMAIL_ICONS.get(change.kind, _EMAIL_DOMAIN_ICON)
+        rows.append(
+            f"| {icon} | {_key_cell(change.address)} | {_escape(email_change_text(change))} |"
+        )
+    return rows
+
+
+def _email_hidden(plan: EmailPlan, section: EmailSection | None) -> list[str]:
+    """The addresses the comment must not name: the unmanaged mailboxes, and their
+    aliases that aren't the section's own. Longest first, so none hides in another."""
+    own: set[str] = set()
+    if section is not None:
+        own = {section.address(n).lower() for n in [*section.mailboxes, *section.aliases]}
+    hidden = set(plan.unmanaged)
+    for address in plan.unmanaged:
+        mailbox = plan.observed.get(address)
+        if mailbox is not None:
+            hidden |= {a.lower() for a in mailbox.aliases} - own
+    return sorted(hidden - own, key=len, reverse=True)
+
+
+def _scrub(text: str, hidden: list[str]) -> str:
+    for address in hidden:
+        text = re.sub(re.escape(address), _UNMANAGED, text, flags=re.IGNORECASE)
+    return text
+
+
+def _email_alert(plan: EmailPlan, hidden: list[str]) -> list[str]:
+    if plan.refusals:
+        return _alert(
+            "CAUTION",
+            "**This email plan can't be applied.** The check fails until each is fixed:",
+            *(f"- {_escape(_scrub(refusal, hidden))}" for refusal in plan.refusals),
+        )
+    if not plan.changes:
+        return _alert("NOTE", "**No changes.** The release will change nothing at the provider.")
+    counts = []
+    for kind, verb, noun in _EMAIL_COUNTS:
+        count = sum(1 for c in plan.changes if c.kind == kind)
+        if count:
+            counts.append(f"{verb} {_email_plural(count, noun)}")
+    steps = sum(1 for c in plan.changes if c.kind in _EMAIL_DOMAIN_KINDS)
+    if steps:
+        counts.append(f"takes {steps} domain {'step' if steps == 1 else 'steps'}")
+    refused = [
+        c.detail if c.kind == "remove-alias" else c.address
+        for c in plan.changes
+        if c.kind in {"remove-alias", "disable"}
+    ]
+    if not refused:
+        return _alert("WARNING", f"**Changes pending.** The release {', '.join(counts)}.")
+    names = ", ".join(_key_cell(r) for r in refused)
+    also = f" It also {', '.join(counts)}." if counts else ""
+    return _alert(
+        "CAUTION",
+        f"**{_email_plural(len(refused), 'address')} will refuse mail.** The release removes "
+        f"or disables {names}: mail for {'it' if len(refused) == 1 else 'them'} will be "
+        f"refused.{also}",
+    )
+
+
+def _check(ok: bool, yes: str = "verified", no: str = "not verified") -> str:
+    return f"✅ {yes}" if ok else f"❌ {no}"
+
+
+def _email_state(plan: EmailPlan, section: EmailSection | None) -> list[str]:
+    state = plan.state
+    if state is None:
+        return []
+    rows = [
+        f"| Ownership | {_check(state.ownership_verified)} |",
+        f"| Mail hosting | {_check(state.hosting_enabled, 'on', 'off')} |",
+        f"| MX | {_check(state.mx_verified)} |",
+        f"| SPF | {_check(state.spf_verified)} |",
+    ]
+    for selector in state.dkim:
+        default = ", default" if selector.default else ""
+        rows.append(
+            f"| DKIM {_key_cell(selector.selector)} | {_check(selector.verified)}{default} |"
+        )
+    if not state.dkim:
+        rows.append("| DKIM | ❌ no selector: mail isn't signed |")
+    if section is not None:
+        rows.append(
+            f"| DMARC | <code>p={section.dmarc.policy}</code>, published from the section |"
+        )
+    return ["| Domain | State |", "| --- | --- |", *rows, ""]
+
+
+def _email_facts(plan: EmailPlan) -> list[str]:
+    licenses = plan.licenses
+    if licenses is None:
+        seats = "**Licenses:** the provider doesn't sell seats"
+    else:
+        free = licenses.total - licenses.used
+        seats = f"**Licenses:** {licenses.used} in use, {free} free ({licenses.total} bought)"
+    count = len(plan.unmanaged)
+    left = (
+        f"**Not managed:** {_email_plural(count, 'mailbox')} on the domain "
+        f"{'isn' if count == 1 else 'aren'}'t in the section; Jaws leaves "
+        f"{'it' if count == 1 else 'them'} alone"
+    )
+    return [f"{seats}<br>", left, ""]
+
+
+def _email_paste(plan: EmailPlan) -> list[str]:
+    if not plan.missing_dkim:
+        return []
+    lines = [f"    {s.selector}: {json.dumps(s.public_key)}" for s in plan.missing_dkim]
+    return [
+        "**DKIM selectors the section lacks.** To publish them, add their lines under "
+        "`zoho.dkim` in `config/email.yaml`:",
+        "",
+        "```yaml",
+        "  zoho:",
+        "    dkim:",
+        *(f"  {line}" for line in lines),
+        "```",
+        "",
+    ]
+
+
+def email_plan_comment(
+    plan: EmailPlan | None,
+    provenance: Provenance,
+    brand: BrandSection,
+    error: str | None = None,
+    *,
+    section: EmailSection | None = None,
+    max_bytes: int = PLAN_COMMENT_MAX_BYTES,
+) -> str:
+    """The sticky comment of a hub pull request's email plan: what the release will do
+    at the provider. `error` (with no plan) is a plan that could not be made. The
+    comment names only the section's own addresses: the mailboxes it leaves alone are
+    counted. `section` gives the subject and the DMARC row. `max_bytes` bounds it: change
+    rows are dropped, and counted, to fit."""
+    subject = section.domain if section is not None else plan.domain if plan else "email"
+    head = _header("Email plan", subject, brand)
+    tail = _footer(provenance, brand, "Updated on every push")
+    if plan is None:
+        message = html.escape(error or "no error message").replace("`", "&#96;")
+        body = [*_alert("CAUTION", "**The email plan failed.**"), f"<pre>{message}</pre>", ""]
+        return "\n".join([*head, *body, *tail, ""])
+    hidden = _email_hidden(plan, section)
+    head += _email_alert(plan, hidden)
+    after = [*_email_state(plan, section), *_email_facts(plan), *_email_paste(plan), *tail, ""]
+    rows = _email_rows(plan.changes)
+    if not rows:
+        return "\n".join([*head, *after])
+    table = ["| | Address | Change |", "| :---: | --- | --- |"]
+
+    def render(visible: list[str]) -> str:
+        hidden_rows = len(rows) - len(visible)
+        more = [f"| … | _and {hidden_rows} more_ | |"] if hidden_rows else []
+        return "\n".join([*head, *table, *visible, *more, "", *after])
+
+    shown = rows[:MAX_RESOURCE_ROWS]
+    comment = render(shown)
+    while shown and len(comment.encode("utf-8")) > max_bytes:
+        shown = shown[:-1]
+        comment = render(shown)
+    return comment
+
+
+def email_apply_summary(
+    domain: str,
+    changes: list[Change] | tuple[Change, ...],
+    refusals: tuple[str, ...] = (),
+) -> str:
+    """The run summary of an email apply: what it changed, or why it refused to."""
+    if refusals:
+        lines = [
+            "## Email apply: refused",
+            "",
+            f"Nothing was changed at the provider for `{domain}`; the plan refuses:",
+            "",
+            *(f"- {_escape(r)}" for r in refusals),
+        ]
+        return "\n".join(lines) + "\n"
+    if not changes:
+        return f"## Email apply: no-changes\n\n- `{domain}` already matched the section\n"
+    lines = [
+        "## Email apply: applied",
+        "",
+        f"- `{domain}`: {len(changes)} {'change' if len(changes) == 1 else 'changes'}",
+        "",
+        "| | Address | Change |",
+        "| :---: | --- | --- |",
+        *_email_rows(list(changes))[:MAX_SUMMARY_ROWS],
+    ]
     return "\n".join(lines) + "\n"
 
 
