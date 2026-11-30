@@ -332,3 +332,36 @@ def test_apply_names_nobody_when_no_user_is_deleted(fakes: list[str]) -> None:
     FakeTerraform.plan_json = {"resource_changes": [_change("x.y.z", ["create"])]}
     result = _invoke("apply", "no\n")
     assert "This deletes: nobody; replaces: " in result.output
+
+
+def test_apply_counts_the_other_deletions_in_the_prompt(fakes: list[str]) -> None:
+    FakeTerraform.plan_json = {
+        "resource_changes": [
+            _change('module.access.aws_ssoadmin_account_assignment.this["a"]', ["delete"]),
+            _change('module.access.aws_ssoadmin_account_assignment.this["b"]', ["delete"]),
+        ]
+    }
+    result = _invoke("apply", "no\n")
+    assert "This deletes: nobody (and 2 other resources); replaces: nothing. Type yes" in (
+        result.output
+    )
+
+
+def test_apply_names_the_deleted_user_and_counts_the_rest(fakes: list[str]) -> None:
+    FakeTerraform.plan_json = {
+        "resource_changes": [
+            _change(BOB, ["delete"]),
+            _change('module.access.aws_ssoadmin_account_assignment.this["a"]', ["delete"]),
+            _change(
+                'module.access.aws_ssoadmin_account_assignment.this["c"]', ["create", "delete"]
+            ),
+        ]
+    }
+    result = _invoke("apply", "no\n")
+    assert "This deletes: bob (and 1 other resource); replaces: " in result.output
+
+
+def test_summarize_counts_deletions_other_than_users() -> None:
+    summary = summarize(PLAN)
+    assert summary.deleted_others == []
+    assert summary.deletes_text == "bob"

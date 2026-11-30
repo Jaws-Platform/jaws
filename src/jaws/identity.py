@@ -503,6 +503,17 @@ class Summary:
     replaces: list[str] = field(default_factory=list)
     #: Users the apply removes from Identity Center, by deletion or replacement.
     deleted_users: list[str] = field(default_factory=list)
+    #: Every other resource the apply deletes (not replaces): assignments, policies.
+    deleted_others: list[str] = field(default_factory=list)
+
+    @property
+    def deletes_text(self) -> str:
+        """What the apply deletes, for its prompt: the users by name, the rest counted."""
+        text = ", ".join(self.deleted_users) or "nobody"
+        others = len(self.deleted_others)
+        if others:
+            text += f" (and {others} other resource{'' if others == 1 else 's'})"
+        return text
 
     @property
     def has_changes(self) -> bool:
@@ -531,6 +542,8 @@ def summarize(plan: dict[str, Any]) -> Summary:
             summary.updates.append(address)
         elif actions == ["delete"]:
             summary.deletes.append(address)
+            if change.get("type") != USER_TYPE:
+                summary.deleted_others.append(address)
     return summary
 
 

@@ -2530,10 +2530,9 @@ def _identity(run: Run, apply: bool) -> None:
         typer.echo(identity.render_summary(summary, found.warnings))
         proceed = False
         if summary.has_changes and apply:
-            users = ", ".join(summary.deleted_users) or "nobody"
             replaced = ", ".join(summary.replaces) or "nothing"
             answer = typer.prompt(
-                f"Apply these changes to Identity Center? This deletes: {users}; "
+                f"Apply these changes to Identity Center? This deletes: {summary.deletes_text}; "
                 f"replaces: {replaced}. Type yes",
                 default="",
                 show_default=False,
