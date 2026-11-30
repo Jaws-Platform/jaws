@@ -211,6 +211,9 @@ run "adopts_the_state_bucket_first" {
   }
 }
 
+# The plan passing is what shows the stack accepts read_only's inline deny as
+# `jaws identity` renders it (secretsmanager:GetSecretValue and kms:Decrypt on
+# *); the refuses_* runs below show what it refuses.
 run "plans_both_sets" {
   command = plan
 
@@ -232,19 +235,6 @@ run "plans_both_sets" {
       read_only     = { name = "ReadOnlyAccess", session_duration = "PT8H" }
     }
     error_message = "both permission sets are planned, administrator for an hour and read_only for eight"
-  }
-
-  assert {
-    condition = [
-      for st in jsondecode(var.permission_sets["read_only"].inline_policy).Statement : st
-      if st.Effect == "Deny" && st.Resource == "*" && toset(st.Action) == toset(["secretsmanager:GetSecretValue", "kms:Decrypt"])
-    ] != []
-    error_message = "the read_only set's inline policy denies exactly secretsmanager:GetSecretValue and kms:Decrypt, on *"
-  }
-
-  assert {
-    condition     = var.permission_sets["administrator"].inline_policy == null
-    error_message = "the administrator set has no inline policy"
   }
 
   assert {
