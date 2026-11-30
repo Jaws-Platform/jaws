@@ -179,6 +179,53 @@ cancel signal and terminate the instance, and `container-release` needs Docker
 on the runner for its build. The configuration comes from the image; the code,
 from the checkout.
 
+### `mirror-plan.yml` and `mirror-sync.yml`
+
+Both take the identity, all three required, and `check-prefix`. They take no
+role input: the role always comes from the identity. `mirror-plan.yml` also
+takes the comments App, `app-client-id` and the `app-private-key` secret.
+
+Each job checks the calling repository out with the run's own token, which is
+what lets a mirror project's repository be private, builds its role with
+`platform-role` (`plan` or `sync`), assumes it, resolves the image once with
+`platform-image`, and runs `jaws mirror plan` or `jaws mirror sync` by that
+image's ID.
+
+- `mirror-plan.yml` runs for the `pull_request` event only, and
+  `mirror-sync.yml` for a push to the default branch only. Each refuses any
+  other event before it assumes a role.
+- `mirror-sync.yml` first compares its commit with the default branch's head.
+  A run that is behind stops as a success, with a notice: the newer commit's
+  own run syncs.
+- Its job holds the group `mirror-sync` and is never cancelled. A caller holds
+  no group, as for [the by-hand applies](#by-hand-applies-and-the-sweep).
+- A role that can't be assumed fails the job. Neither workflow skips.
+
+A hub's caller for `mirror-sync`, with placeholder values:
+
+```yaml
+name: sync
+on:
+  workflow_call: {}
+jobs:
+  sync:
+    permissions:
+      contents: read
+      id-token: write
+    uses: Jaws-Platform/jaws/.github/workflows/mirror-sync.yml@vX.Y.Z
+    with:
+      platform-image: jaws-platform
+      account-id: "123456789012"
+      name-root: jaws
+      check-prefix: example
+```
+
+Its caller for `mirror-plan` adds `pull-requests: write`, `app-client-id` and
+the `app-private-key` secret, as the `site-plan` caller above does. The hub
+plans nothing for a mirror project itself: `platform-ci.yml`'s project plans
+leave mirrors out, since a mirror has no stack and the hub reads no mirror
+project's repository ([mirrors.md](mirrors.md#a-private-repository)).
+
 ### The check names
 
 A job's check name is `<caller job> / <check-prefix> <job>`: `jaws plan`,
@@ -187,7 +234,8 @@ project that requires `plan / jaws plan` is unchanged. A project that calls a
 hub's copy has one more level: its own job's name, then the hub's caller's, then
 the prefix and the job, for example `plan / plan / example plan` for the caller
 above. So when a project switches to calling the hub, its required checks must
-name that longer form.
+name that longer form. A mirror project's checks are `<prefix> mirror plan` and
+`<prefix> mirror sync`: `plan / plan / example mirror plan` through a hub.
 
 ## The hub's pull requests
 

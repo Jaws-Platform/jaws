@@ -9,9 +9,9 @@ plan cuts.
 
 | # | Plan | Repository | Depends on | Spec sections | Status |
 |---|---|---|---|---|---|
-| 01 | [CI policies and the sync role](2026-11-29-mirror-01-ci-policies.md): `mirror/read`, `mirror/sync`, the `sync` class, `ci-sync-role` | `terraform-aws-jaws-ci` | none | What the foundation builds; Who can do what | written |
-| 02 | [`private-bucket` keeps every version](2026-11-29-mirror-02-private-bucket.md): a null noncurrent expiry | `terraform-aws-jaws-foundation` | none | What the foundation builds (the bucket) | written |
-| 03 | [Jaws integration](2026-11-30-mirror-03-jaws-integration.md): the registry type, `foundation/mirrors.tf`, the project file's kind, `mirror plan` and `mirror sync`, the two workflows, `platform-role`'s `sync`, the docs and the tests | `jaws` | 01 and 02 published | everything else under Decided | written |
+| 01 | [CI policies and the sync role](2026-11-29-mirror-01-ci-policies.md): `mirror/read`, `mirror/sync`, the `sync` class, `ci-sync-role` | `terraform-aws-jaws-ci` | none | What the foundation builds; Who can do what | released jaws-ci v0.8.0 (2026-11-30) |
+| 02 | [`private-bucket` keeps every version](2026-11-29-mirror-02-private-bucket.md): a null noncurrent expiry | `terraform-aws-jaws-foundation` | none | What the foundation builds (the bucket) | released jaws-foundation v0.4.0 (2026-11-30) |
+| 03 | [Jaws integration](2026-11-30-mirror-03-jaws-integration.md): the registry type, `foundation/mirrors.tf`, the project file's kind, `mirror plan` and `mirror sync`, the two workflows, `platform-role`'s `sync`, the docs and the tests | `jaws` | 01 and 02 published | everything else under Decided | built (2026-11-30) |
 | 04 | The hub: the upgrade, the two callers, "For project teams", the counts its AGENTS.md and tests hold, and the first mirror's entry | the platform's hub | 03 released | The workflows; The order of work, step 4 | to write |
 | 05 | The first consumer: the owner's private repository of business documents | a new repository | 04 released | its own design | to design |
 
