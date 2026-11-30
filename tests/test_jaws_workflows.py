@@ -35,6 +35,22 @@ def test_they_reach_aws_only_to_publish() -> None:
             assert roles == expected, f"{name}: {job_name}"
 
 
+def test_only_the_public_image_job_can_ask_for_an_oidc_token() -> None:
+    """A composite action or a called workflow can assume a role as well as
+    `configure-aws-credentials` can, and each needs the job's OIDC token. So the public image
+    job is the only job of jaws's own that holds `id-token: write`, and each workflow and job
+    spells its permissions as a mapping: no `write-all`, and nothing a job inherits but the
+    workflow's empty grant."""
+    for name in OWN:
+        parsed = workflow_document(name)
+        assert parsed.get("permissions") == {}, f"{name}: the workflow grants nothing"
+        for job_name, job in parsed["jobs"].items():
+            permissions = job.get("permissions")
+            assert isinstance(permissions, dict), f"{name}: {job_name} spells its permissions"
+            expected = "write" if job_name == "public-image" else None
+            assert permissions.get("id-token") == expected, f"{name}: {job_name}"
+
+
 def test_every_required_check_is_a_ci_job() -> None:
     names = {job["name"] for job in workflow_document("ci.yml")["jobs"].values()}
     assert required_checks() <= names

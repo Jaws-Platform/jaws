@@ -6,7 +6,8 @@ description: >-
   refuses anything else with the check's message. It then asks ECR Public,
   anonymously, whether that digest is still published: ECR Public keeps only the
   newest Jaws versions until v1, so a pin can be pruned while the hub still names
-  it, and the job then stops saying what to do. From the job it needs the hub's
+  it, and the job then stops saying what to do. It asks up to three times, 20 s
+  then 60 s apart, while ECR Public answers 429. From the job it needs the hub's
   checkout in the workspace, and no credentials. A job that builds the hub's image
   runs it first. The upgrade runs it with require-published "false", since it
   replaces the pin.
@@ -84,10 +85,30 @@ runs:
           exit 0
         fi
         repository=${NAME#public.ecr.aws/}
-        token=$(curl -fsS "https://public.ecr.aws/token/?service=public.ecr.aws&scope=repository:$repository:pull" | jq -r .token)
-        # curl prints 000 when it gets no answer at all: that is a status too.
-        code=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" "https://public.ecr.aws/v2/$repository/manifests/$DIGEST") || true
+        # ECR Public limits anonymous requests by source address, which GitHub's hosted runners
+        # share, and answers 429 Too Many Requests over the limit. So a 429, or a failed token
+        # request (curl -f hides its status), is asked again: three attempts, 20 s then 60 s apart.
+        for delay in 20 60 ""; do
+          code=token
+          if token=$(curl -fsS "https://public.ecr.aws/token/?service=public.ecr.aws&scope=repository:$repository:pull" | jq -r .token); then
+            # curl prints 000 when it gets no answer at all: that is a status too.
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $token" -H "Accept: $MANIFEST_TYPES" "https://public.ecr.aws/v2/$repository/manifests/$DIGEST") || true
+          fi
+          if [[ -z "$delay" || ( "$code" != 429 && "$code" != token ) ]]; then
+            break
+          fi
+          what="public.ecr.aws answered HTTP 429 Too Many Requests"
+          if [[ "$code" == token ]]; then
+            what="the anonymous token request to public.ecr.aws failed"
+          fi
+          echo "::warning::$what, perhaps on the limit the hosted runners' shared address meets: asking again in $delay s"
+          sleep "$delay"
+        done
         case "$code" in
+          token)
+            echo "::error::could not get an anonymous pull token from public.ecr.aws"
+            exit 1
+            ;;
           200) echo "the Jaws base $NAME:$TAG@$DIGEST is published" ;;
           404)
             echo "::error::the Dockerfile's Jaws base $NAME:$TAG@$DIGEST is no longer in ECR Public, which keeps only the newest versions until v1: merge the open upgrade PR, or move the FROM line to a recent Jaws release"

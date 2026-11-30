@@ -427,12 +427,13 @@ worst-case cost: $11.17 (g6e.xlarge on-demand $1.861/h x 6 h); ceiling $50.00
 - **Price unavailable:** after three attempts, exit 3 with `outcome =
   no-price`, and nothing is launched. The check fails closed. Before the
   ceiling existed, a spot launch went ahead without a price cap when the
-  Pricing API failed, so braveheart sees this change at its next pin bump,
-  as it does the ceiling itself.
+  Pricing API failed. A project sees this change, as it does the ceiling
+  itself, at its hub's first release on a Jaws version that has it.
 - **The allow-list is the hard limit on hourly cost.** The ceiling is a CLI
   check, and the launch role can be used to call AWS directly, so review a new
   instance type's price when adding it. Raising a ceiling or adding a type is
-  a config change in the hub, its release, then a pin bump in the consumer.
+  one config change in the hub, and it takes effect at the hub's release, from
+  each project's next run.
 
 At $50 and six hours the threshold is $8.33 an hour. See
 [research projects](research-projects.md#cost-controls) for the `g6e` prices.

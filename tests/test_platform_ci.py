@@ -32,7 +32,6 @@ from jaws.settings import Settings
 from tests.conftest import fixture_config
 from tests.test_databricks_workflows import needs_yq
 from tests.test_foundation_fixtures import HUB, HUB_REPOSITORY
-from tests.test_public_image import FAKE_CURL
 from tests.workflow_steps import (
     ACTIONS,
     WORKFLOWS,
@@ -782,13 +781,50 @@ PRUNED = (
 )
 
 
+#: Stands in for curl as ECR Public answers platform-base's `present`, logging each call. The
+#: first FAKE_TOKEN_FAILURES token requests fail as `curl -f` fails on an HTTP error; each
+#: manifest request answers the next of FAKE_HTTP_CODES, and the last one from then on.
+FAKE_ECR_PUBLIC = """#!/usr/bin/env bash
+echo "curl $*" >> "$FAKE_LOG"
+count() {
+  local file="$FAKE_LOG.$1" n=0
+  if [[ -f "$file" ]]; then n=$(<"$file"); fi
+  echo $((n + 1)) > "$file"
+  echo "$n"
+}
+case "$*" in
+  */token/*)
+    n=$(count token)
+    if (( n < ${FAKE_TOKEN_FAILURES:-0} )); then
+      echo "curl: (22) The requested URL returned error: 429" >&2
+      exit 22
+    fi
+    echo '{"token": "anonymous"}'
+    ;;
+  *)
+    n=$(count head)
+    read -ra codes <<<"$FAKE_HTTP_CODES"
+    if (( n >= ${#codes[@]} )); then n=$(( ${#codes[@]} - 1 )); fi
+    printf '%s' "${codes[n]}"
+    ;;
+esac
+"""
+#: Stands in for sleep: logs how long it was asked to wait, and doesn't.
+FAKE_SLEEP = """#!/usr/bin/env bash
+echo "sleep $*" >> "$FAKE_SLEEP_LOG"
+"""
+
+
 def _present(
-    tmp_path: Path, code: str, name: str = BASE_NAME
+    tmp_path: Path, code: str, name: str = BASE_NAME, token_failures: int = 0
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Run platform-base's `present` for the pinned base, with a stand-in curl whose
-    manifest request answers `code`; the result and the curl calls."""
+    manifest requests answer `code`, one status per request, and whose first
+    `token_failures` token requests fail; the result and the curl and sleep calls."""
     log = tmp_path / "curl.log"
     log.write_text("")
+    slept = tmp_path / "sleep.log"
+    slept.write_text("")
     result, _ = run_action_step(
         "platform-base",
         "present",
@@ -799,11 +835,13 @@ def _present(
             "DIGEST": BASE_DIGEST,
             "MANIFEST_TYPES": action_step("platform-base", "present")["env"]["MANIFEST_TYPES"],
             "FAKE_LOG": str(log),
-            "FAKE_HTTP_CODE": code,
+            "FAKE_HTTP_CODES": code,
+            "FAKE_TOKEN_FAILURES": str(token_failures),
+            "FAKE_SLEEP_LOG": str(slept),
         },
-        fakes={"curl": FAKE_CURL},
+        fakes={"curl": FAKE_ECR_PUBLIC, "sleep": FAKE_SLEEP},
     )
-    return result, log.read_text().splitlines()
+    return result, log.read_text().splitlines() + slept.read_text().splitlines()
 
 
 @needs_yq
@@ -843,12 +881,63 @@ def test_a_published_base_passes(tmp_path: Path) -> None:
 
 @needs_yq
 def test_a_registry_error_names_the_status(tmp_path: Path) -> None:
-    result, _ = _present(tmp_path, "503")
+    result, calls = _present(tmp_path, "503")
     assert result.returncode != 0
     assert result.stdout.splitlines() == [
         "::error::could not tell whether the Jaws base is still published "
         "(HTTP 503 from public.ecr.aws)"
     ]
+    assert len(calls) == 2, "asked once: only a 429 is asked again"
+
+
+#: The backoff before each further attempt, in seconds: three attempts in all.
+BACKOFF = ["sleep 20", "sleep 60"]
+
+
+@needs_yq
+def test_a_429_from_ecr_public_is_asked_again_after_a_backoff(tmp_path: Path) -> None:
+    """ECR Public limits anonymous requests by source address, which GitHub's hosted
+    runners share, and answers 429 Too Many Requests over the limit: the check asks again,
+    20 s later, then 60 s later, before it fails."""
+    result, calls = _present(tmp_path, "429 200")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [c for c in calls if c.startswith("sleep ")] == BACKOFF[:1]
+    assert len([c for c in calls if " -I " in f" {c} "]) == 2
+    (warning, published) = result.stdout.splitlines()
+    assert warning.startswith("::warning::") and "429" in warning and "20 s" in warning
+    assert published == f"the Jaws base {BASE_NAME}:v0.81.0@{BASE_DIGEST} is published"
+
+
+@needs_yq
+def test_three_429s_fail_naming_the_status(tmp_path: Path) -> None:
+    result, calls = _present(tmp_path, "429")
+    assert result.returncode != 0
+    assert [c for c in calls if c.startswith("sleep ")] == BACKOFF
+    assert len([c for c in calls if " -I " in f" {c} "]) == 3, "three attempts, no more"
+    assert result.stdout.splitlines()[-1] == (
+        "::error::could not tell whether the Jaws base is still published "
+        "(HTTP 429 from public.ecr.aws)"
+    )
+
+
+@needs_yq
+def test_a_failed_token_request_is_asked_again(tmp_path: Path) -> None:
+    """The anonymous token comes from ECR Public too: `curl -f` fails on its 429."""
+    result, calls = _present(tmp_path, "200", token_failures=1)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [c for c in calls if c.startswith("sleep ")] == BACKOFF[:1]
+    assert len([c for c in calls if " -I " in f" {c} "]) == 1
+
+
+@needs_yq
+def test_a_token_that_never_comes_fails_saying_so(tmp_path: Path) -> None:
+    result, calls = _present(tmp_path, "200", token_failures=3)
+    assert result.returncode != 0
+    assert [c for c in calls if c.startswith("sleep ")] == BACKOFF
+    assert not [c for c in calls if " -I " in f" {c} "], "no token, no manifest request"
+    assert result.stdout.splitlines()[-1] == (
+        "::error::could not get an anonymous pull token from public.ecr.aws"
+    )
 
 
 def test_the_upgrade_can_skip_asking_whether_the_base_is_published() -> None:
@@ -876,6 +965,21 @@ LABELS = {
     "org.opencontainers.image.base.name=${{ inputs.base-name }}:${{ inputs.base-tag }}",
     "org.opencontainers.image.base.digest=${{ inputs.base-digest }}",
 }
+
+
+#: The build's attempts, in order: ECR Public can answer the base's pull with a 429.
+ATTEMPTS = ["build", "build-2", "build-3"]
+
+
+def _attempt_s(output: str) -> str:
+    """The expression that reads `output` from the attempt that succeeded: a failed attempt's
+    outputs are never read."""
+    first, second, last = ATTEMPTS
+    return (
+        f"steps.{first}.outcome == 'success' && steps.{first}.outputs.{output} || "
+        f"steps.{second}.outcome == 'success' && steps.{second}.outputs.{output} || "
+        f"steps.{last}.outputs.{output}"
+    )
 
 
 def test_the_build_records_its_jaws_release_and_hub_commit() -> None:
@@ -907,7 +1011,7 @@ def test_the_build_records_its_jaws_release_and_hub_commit() -> None:
     }
     assert {name: spec["value"] for name, spec in action["outputs"].items()} == {
         "image-id": "${{ steps.loaded.outputs.image-id }}",
-        "digest": "${{ inputs.push == 'true' && steps.build.outputs.digest || '' }}",
+        "digest": f"${{{{ inputs.push == 'true' && ({_attempt_s('digest')}) || '' }}}}",
     }
 
 
@@ -956,8 +1060,8 @@ def test_the_build_s_image_id_is_the_one_the_runner_reports(tmp_path: Path, stor
     loaded = action_step("platform-build", "loaded")
     assert loaded["if"] == "inputs.load == 'true'"
     assert loaded["env"] == {
-        "CONFIG_DIGEST": "${{ steps.build.outputs.imageid }}",
-        "DIGEST": "${{ steps.build.outputs.digest }}",
+        "CONFIG_DIGEST": f"${{{{ {_attempt_s('imageid')} }}}}",
+        "DIGEST": f"${{{{ {_attempt_s('digest')} }}}}",
     }
     result, output = _loaded(tmp_path, store_id)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -969,6 +1073,67 @@ def test_a_build_the_runner_does_not_hold_stops_the_job(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert result.stdout.startswith("::error::"), result.stdout
     assert output == ""
+
+
+def test_the_build_is_tried_three_times_backing_off_between() -> None:
+    """The build pulls the Jaws base from ECR Public, anonymously for a candidate (ruling 15),
+    and ECR Public answers 429 Too Many Requests over its limit on the runners' shared
+    address. buildx's builder runs in its own container and pulls the base itself, so a
+    pull into the runner's Docker first wouldn't spare it: the build itself is tried again,
+    20 s after the first attempt fails and 60 s after the second, three attempts in all.
+    Each attempt is the same build, and the last one's failure fails the action."""
+    action = _action("platform-build")
+    steps = action["runs"]["steps"]
+    assert [s.get("id") for s in steps] == [
+        "setup-buildx",
+        "build",
+        "backoff-1",
+        "build-2",
+        "backoff-2",
+        "build-3",
+        "loaded",
+    ]
+    first, second, last = (action_step("platform-build", a) for a in ATTEMPTS)
+    for attempt in (second, last):
+        assert attempt["uses"] == first["uses"]
+        assert attempt["with"] == first["with"]
+    assert first.get("if") is None
+    assert first["continue-on-error"] is True
+    assert second["continue-on-error"] is True
+    assert "continue-on-error" not in last, "the last attempt's failure fails the action"
+    one, two = (action_step("platform-build", b) for b in ("backoff-1", "backoff-2"))
+    assert one["if"] == second["if"] == "steps.build.outcome == 'failure'"
+    assert two["if"] == last["if"] == "steps.build-2.outcome == 'failure'"
+    assert one["env"] == {"DELAY": "20"}
+    assert two["env"] == {"DELAY": "60"}
+    assert one["run"] == two["run"]
+
+
+@pytest.mark.parametrize(("backoff", "delay"), [("backoff-1", "20"), ("backoff-2", "60")])
+def test_a_backoff_waits_and_says_why(tmp_path: Path, backoff: str, delay: str) -> None:
+    slept = tmp_path / "sleep.log"
+    slept.write_text("")
+    result, output = run_action_step(
+        "platform-build",
+        backoff,
+        cwd=tmp_path,
+        env={"DELAY": delay, "FAKE_SLEEP_LOG": str(slept)},
+        fakes={"sleep": FAKE_SLEEP},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert slept.read_text().splitlines() == [f"sleep {delay}"]
+    (warning,) = result.stdout.splitlines()
+    assert warning.startswith("::warning::")
+    assert "429" in warning and f"{delay} s" in warning
+    assert output == ""
+
+
+def test_the_candidate_still_pulls_its_base_anonymously() -> None:
+    """The retry doesn't log in (ruling 15): a pull request's candidate holds no credentials."""
+    assert job(CI, "candidate")["permissions"] == {"contents": "read"}
+    for step in _steps("candidate"):
+        assert "amazon-ecr-login" not in str(step.get("uses", ""))
+        assert CREDENTIALS not in str(step.get("uses", ""))
 
 
 # -- platform-project-file ------------------------------------------------------------

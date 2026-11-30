@@ -79,7 +79,7 @@ The `commit-msg` hook runs commitlint on every commit; the `pre-commit` hook run
 | `PR title` | Conventional Commit check on the title |
 | `Terraform fmt, validate, tflint` | `terraform fmt -check`, `terraform validate`, `tflint --recursive` |
 
-A plan that touches the imported hosted zone with anything other than tags needs a clear explanation in the PR.
+These checks plan no real stack: a hub's pull request plans the platform ([docs/platform-workflows.md](docs/platform-workflows.md)). When a change here makes a hub's plan touch the imported hosted zone with anything other than tags, that hub's PR needs a clear explanation.
 
 ## Updating the shared modules
 

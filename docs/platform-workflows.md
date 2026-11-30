@@ -241,10 +241,14 @@ the candidate.
 
 The job holds no credentials, so the build pulls the Jaws base from ECR Public
 anonymously. ECR Public limits anonymous pulls by source address, and GitHub's
-hosted runners share theirs, so a build can fail with `429 Too Many Requests`
-(`Data limit exceeded`). Re-run the failed job: it lands on another runner,
-with another address. A release's build logs in to ECR Public first
-([The build and its tags](#the-build-and-its-tags)).
+hosted runners share theirs, so a pull can fail with `429 Too Many Requests`
+(`Data limit exceeded`). So `platform-base` asks again while ECR Public answers
+429, and `platform-build` tries a failed build again: three attempts each, 20 s
+and then 60 s apart. buildx's builder pulls the base itself, so the whole build
+is tried again, and a build that fails for another reason fails three times,
+about 80 s later. If the last attempt fails too, re-run the failed job: it
+usually lands on another runner, with another address. A release's build logs
+in to ECR Public first ([The build and its tags](#the-build-and-its-tags)).
 
 The candidate is never pushed (ruling 5). An ECR push grant can't be limited by
 tag, so a pull request role that could push a candidate could also move
@@ -375,11 +379,13 @@ waits for.
 
 Before it builds, the job logs in to ECR Public as the `infra` apply role,
 whose `ecr-public/pull` allows the login. So the build pulls its Jaws base
-logged in, never anonymously, as a candidate does
+logged in, where a candidate's build pulls it anonymously
 ([The candidate](#the-candidate)), and ECR Public's limit on anonymous pulls,
-which GitHub's hosted runners share, can't fail a release. An account's pulls
-are free up to 5 TB a month. A re-run that reuses its build pulls nothing, and
-doesn't log in.
+which GitHub's hosted runners share, doesn't apply to the build. An account's
+pulls are free up to 5 TB a month. `platform-base`'s check that the base is
+still published stays anonymous, as it is everywhere, so it can still meet a
+429, and asks again as a candidate's does. A re-run that reuses its build pulls
+nothing, and doesn't log in.
 
 Every later job takes the build by the digest the `image` job outputs, never
 by a tag. That digest is the one ECR has for `sha-<commit>`: a re-run's lookup
@@ -470,13 +476,14 @@ diverged, a 404 from the compare, for a commit GitHub doesn't know or
 histories with no common ancestor, or an error from GitHub. To go back to an
 older release, run [the rollback](#rolling-back), which moves both on purpose.
 
-The check compares with `live`, not `current`, so a re-run can still move
-`current` back. While `live` lags behind two failed releases, as when the newer
-one failed after moving `current` and before moving `live`, a re-run of the
-older one passes the check, and its `current` job moves `current` back to the
-older build. So re-run failed releases newest first: once the newer one has
-moved `live`, a re-run of the older one stops at the check. Or skip the
-re-runs, and roll back to the release you want.
+The check compares with `live`, not `current`. So while `live` lags behind
+two failed releases, as when the newer one failed before its `live` job moved
+`live`, a re-run of any of the older one's three jobs passes the check: its
+`apply` and `monitoring-apply` apply the older configuration over the newer
+one's, and its `current` job moves `current` back to the older build. So
+re-run failed releases newest first: once the newer one has moved `live`, each
+of the older one's jobs stops at the check. Or skip the re-runs, and roll back
+to the release you want.
 
 The jobs that change something each hold the concurrency group
 `platform-release`, as the rollback's job does, and never cancel one in

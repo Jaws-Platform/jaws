@@ -2,13 +2,13 @@ name: platform-project-file
 description: >-
   Checks out a project's file, its jaws.yaml (with lichess/, a bot's engine
   settings), from the project's repository into .consumer, at its default branch
-  or a given ref, as bot-apply.yml does, and checks that it names the project. Two
-  registry entries can share one repository while a project is being renamed, and
-  its file names only one of them. The other entry's run is skipped, loudly
-  (on-mismatch skip, for a pull request's plan), or stopped (on-mismatch refuse,
-  for an apply, which must never apply one project's file as another's). From the
-  job it needs a token that can read the repository: the job's own reads a public
-  one.
+  or a given ref, as platform-bot-apply.yml does, and checks that it names the
+  project. Two registry entries can share one repository while a project is being
+  renamed, and its file names only one of them. The other entry's run is skipped,
+  loudly (on-mismatch skip, for a pull request's plan), or stopped (on-mismatch
+  refuse, for an apply, which must never apply one project's file as another's).
+  From the job it needs a token that can read the repository: the job's own reads
+  a public one.
 
 inputs:
   project:
