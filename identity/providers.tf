@@ -21,5 +21,5 @@ module "context" {
   owner        = var.context.owner
   organization = var.context.organization
   name_root    = var.context.name_root
-  managed_by   = "JAWS"
+  managed_by   = var.context.managed_by
 }

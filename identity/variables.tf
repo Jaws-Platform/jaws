@@ -29,12 +29,13 @@ variable "state_bucket" {
 }
 
 variable "context" {
-  description = "The configuration's context (config/tool.yaml) and the hub repository, for the tags: the name root (also the Project tag), the organization, the owner and the repository."
+  description = "The configuration's context (config/tool.yaml) and the hub repository, for the tags: the name root (also the Project tag), the organization, the owner, the repository and the ManagedBy tag (context.managed_by)."
   type = object({
     name_root    = string
     organization = string
     owner        = string
     repository   = string
+    managed_by   = string
   })
 }
 

@@ -29,6 +29,7 @@ variables {
     organization = "Example-Platform"
     owner        = "example-owner"
     repository   = "Example-Platform/platform"
+    managed_by   = "Example-Tool"
   }
 
   users = {
@@ -211,6 +212,11 @@ run "adopts_the_state_bucket_first" {
 
 run "plans_both_sets" {
   command = plan
+
+  assert {
+    condition     = module.context.tags.ManagedBy == "Example-Tool" && module.context.tags.Project == "jaws" && module.context.tags.Repository == "Example-Platform/platform"
+    error_message = "the tags follow the configuration's context, ManagedBy included (white-labelling)"
+  }
 
   assert {
     condition = {
