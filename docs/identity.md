@@ -17,6 +17,8 @@ A person signing in to the AWS access portal sees exactly the accounts and roles
 
 The stack itself is `identity/` in this repository, shipped in the image at `/opt/jaws/stacks/identity`. It keeps its state in an owner-only bucket in the management account, `<name_root>-owner-access-state-<management account ID>`, at `project=identity/env=prod/identity-prod.tfstate`.
 
+That bucket must already exist, with a bucket policy: the backend can't create its own bucket, and the stack imports the bucket and every part of its configuration, the policy included, so a bare bucket fails the plan's imports. Jaws doesn't create it yet (a later `jaws bootstrap` will), so until then `jaws identity` supports only a platform whose owner-only bucket already exists with its policy, such as one migrating off `owner/owner-access/` (below).
+
 ## One-time console setup
 
 As root of the management account, in the region of `aws.access.region` (by default the state's region, `us-east-1` on most platforms):
@@ -98,36 +100,50 @@ Jaws refuses a configuration, before it touches AWS, that:
 
 The commands run where the other owner-shell commands run. `plan` and `apply` accept only an owner's administrator session of the management account, or its root user. `profiles` accepts any session in the management account that isn't CI, including the read-only profile. All of them refuse when `GITHUB_ACTIONS` or `CI` is set, and when the credentials are a CI role's. There is no override.
 
-**From a checkout** of this repository, with the hub's configuration:
+Both ways below use the owner's admin profile of the management account, `<management>-admin` once `jaws identity profiles` has set it up. Until then, as in the migration, use your current admin profile of that account.
+
+**From a checkout** of this repository, at its root, with the hub's configuration:
 
 ```sh
 export JAWS_CONFIG=<hub>/config
-export JAWS_STACKS_ROOT=$PWD        # the stack is identity/ in the repository root
 export AWS_PROFILE=<management>-admin
 aws sso login --profile "$AWS_PROFILE"
-uv run jaws identity plan
-uv run jaws identity apply
+JAWS_STACK_DIR=$PWD/identity uv run jaws identity plan
+JAWS_STACK_DIR=$PWD/identity uv run jaws identity apply
 ```
 
-`JAWS_STACKS_ROOT` matters: without it Jaws looks for the stack in `./stacks/identity`.
+`JAWS_STACK_DIR` points these two commands at the stack, `identity/` in the repository root: without it Jaws looks for `./stacks/identity`. Set it on each command rather than exporting it, which would point every other jaws command in that shell at the identity stack too. The `terraform` on your `PATH` must be the version in `src/jaws/product.yaml` (`terraform.version`): Jaws refuses any other.
 
-**In the hub's image**, where the stack is at `/opt/jaws/stacks/identity`, pass the owner's credentials as environment variables:
+**In the hub's image**, where the stack is at `/opt/jaws/stacks/identity`, pass the owner's credentials as environment variables, from a temporary file outside any checkout:
 
 ```sh
-aws configure export-credentials --profile <management>-admin --format env > jaws.env
-docker run --rm --env-file jaws.env <hub image> jaws identity plan
-docker run --rm -it --env-file jaws.env <hub image> jaws identity apply
-rm jaws.env
+creds=$(mktemp)    # in your temporary directory, readable only by you
+aws configure export-credentials --profile <management>-admin --format env-no-export > "$creds"
+docker run --rm --env-file "$creds" <hub image> identity plan
+docker run --rm -it --env-file "$creds" <hub image> identity apply
+rm -f "$creds"
 ```
 
-`apply` needs `-it`: it refuses without a terminal, because it asks you to type `yes`. The credentials last at most the administrator role's session, so run the commands soon after exporting. Mount the hub's configuration at `/etc/jaws/config` if the image doesn't hold it.
+- The image's entrypoint is `jaws`, so name only the command: `identity plan`, not `jaws identity plan`.
+- `--format env-no-export` writes the `KEY=VALUE` lines that `--env-file` reads. `--format env` adds `export` to each, which Docker rejects.
+- Keep the credentials out of the current directory: a hub checkout doesn't ignore such a file, so it could be committed. Remove the file when you're done.
+- `apply` needs `-it`: it refuses without a terminal, because it asks you to type `yes`.
+- The credentials last at most the administrator role's session, so run the commands soon after exporting.
 
-A plan lists every user, assignment and permission set it imports, creates, updates, deletes or replaces. The prompt of `apply` names every user it deletes and everything it replaces. It applies exactly the plan you saw.
+The hub's image already holds the hub's configuration. Jaws's generic image holds none, so mount it read-only at `/etc/jaws/config` (`<hub>` is the hub checkout's absolute path):
+
+```sh
+docker run --rm --env-file "$creds" -v <hub>/config:/etc/jaws/config:ro public.ecr.aws/<alias>/jaws:<version> identity plan
+```
+
+A plan lists every user, assignment and permission set it imports, creates, updates, deletes or replaces. The prompt of `apply` names every user it deletes and everything it replaces, and counts the other resources it deletes, such as `This deletes: nobody (and 2 other resources); replaces: nothing.` It applies exactly the plan you saw.
+
+**The state bucket's policy** names the administrator role by its exact ARN. Once the administrator permission set exists, every plan reads that role from IAM, so a plan that only adds or removes people and grants leaves the policy and `terraform_data.admin_role`, the gate that holds the ARN, unchanged. A change to who is an owner updates the policy's person check, and the plan shows the whole new policy. On a new platform, where Identity Center provisions the role during the first apply, that plan shows the policy as `(known after apply)`. The apply never writes the policy without the role: it stops before the policy if IAM doesn't list the role yet (run `jaws identity apply` again in a minute), or if, after the grants, IAM lists another administrator role than the one the plan read (run it again).
 
 ## Onboarding a person
 
 1. The owner adds the person under `aws.access.users` in the hub's `config/aws.yaml`, with their grants (a read-only grant in one account is the usual start), in a hub pull request.
-2. The owner merges it, then runs `jaws identity plan` and reads it: it should create the user and one assignment per grant, and nothing else.
+2. The owner merges it, then runs `jaws identity plan` and reads it: it should create the user and one assignment per grant, and nothing else. Nothing on the state bucket changes.
 3. The owner runs `jaws identity apply` and types `yes`. Identity Center emails the person a one-time password.
 4. The person opens the access portal URL the apply prints, signs in with the one-time password, sets a password, and registers two MFA devices (a passkey and an authenticator app), so that losing one isn't a lockout.
 5. The owner runs `jaws identity profiles <user name>` and sends the output (it holds no secret). A person can run `jaws identity profiles` themselves only with a session in the management account. They add the blocks to `~/.aws/config`. Then `aws sso login --sso-session <name root>` signs them in to every account at once.
@@ -136,7 +152,7 @@ Add only the blocks you need to an existing `~/.aws/config`: appending the whole
 
 ## Offboarding
 
-Remove the user from `aws.access.users` in a hub pull request, merge it, and run `jaws identity plan`. It names the user under "Deletes the Identity Center user". `jaws identity apply` names them again in its prompt; type `yes`. That deletes their Identity Center user, their passkeys and all their assignments. To end only some of their access, remove the grants and leave the user.
+Remove the user from `aws.access.users` in a hub pull request, merge it, and run `jaws identity plan`. It names the user under "Deletes the Identity Center user" and lists their assignments under "Deletes". Nothing on the state bucket changes, unless the user was an owner: then the policy's person check drops their name. `jaws identity apply` names the user again in its prompt and counts the assignments; type `yes`. That deletes their Identity Center user, their passkeys and all their assignments. To end only some of their access, remove the grants and leave the user.
 
 ## Daily use
 
@@ -173,7 +189,14 @@ Jaws adopts what exists instead of recreating it, so a platform that set Identit
 
   Users and permission sets Jaws doesn't manage at all, such as an application's, aren't reported. Review the warnings before you apply: they are the difference between what the configuration says and what a person can actually reach.
 
-The first plan of an existing platform should import the user, the administrator permission set, its policy attachment and its assignments, and the state bucket's resources; create the read-only set, its policies and its assignments; update in place only the bucket policy, descriptions and tags; and delete or replace nothing. The bucket policy shows as `(known after apply)` because the role lookup waits for the new assignments. Stop and ask if a plan replaces or deletes anything you didn't mean to.
+The first plan of an existing platform should:
+
+- import the user, the administrator permission set, its policy attachment and its assignments, and the state bucket's resources;
+- create the read-only set, its policies and its assignments, and `terraform_data.admin_role`, the gate that holds the administrator role's ARN for the bucket policy;
+- update in place only the bucket policy, descriptions and tags;
+- delete or replace nothing.
+
+The bucket policy shows in full, before you type `yes`: the TLS deny; `DenyAllButTheAdmins`, which exempts only the administrator role, by its exact ARN (`arn:aws:iam::<management account ID>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<administrator name>_<suffix>`), and root; and the person check, which denies that role's sessions unless `aws:userid` is like `*:<user name>` of an owner. Check that the ARN's role is the one you're signed in with (`aws sts get-caller-identity` shows `assumed-role/AWSReservedSSO_<administrator name>_<suffix>/<your user name>`) and that every owner is listed. Stop and ask if a plan replaces or deletes anything you didn't mean to.
 
 ## The emergency path
 
@@ -201,7 +224,9 @@ A platform that managed its access with a hand-written `owner/owner-access/` roo
 
 1. Release the Jaws version with `aws.access` and `jaws identity`, and upgrade the hub to it. With no `aws.access` in the hub, every plan shows no changes.
 2. Add `aws.access` to the hub's `config/aws.yaml`: the owner's user name (its current Identity Center user name), the same given and family names and email, `owner: true`, and `grants` of `[administrator, read_only]` in each account. Merge it. Its foundation plan changes only the production state bucket's policy, which gains the person check. Check by hand that the owner can still read the state with the admin profile.
-3. Run `jaws identity plan` and read it against the first-plan description above. Then run `jaws identity apply`. Run `jaws identity profiles` and replace the old blocks in `~/.aws/config`.
+
+   If that check fails, the person check has locked the owner's sessions out of the production state bucket. Revert the hub pull request: the foundation's CI apply role is exempt from the person check, so the revert's release restores the policy. Or fix the policy as root (the emergency path above).
+3. With your current admin profile of the management account (`<management>-admin` doesn't exist until `jaws identity profiles` sets it up at the end of this step), run `jaws identity plan` and read it against the first-plan description above. Then run `jaws identity apply`. Run `jaws identity profiles` and replace the old blocks in `~/.aws/config`.
 4. Retire the old root. From the hub's root, initialize it and take everything out of its state, so that nothing can destroy the real resources:
 
    ```sh
