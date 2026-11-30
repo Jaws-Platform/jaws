@@ -12,17 +12,24 @@ access the configuration does not describe, which the stack leaves alone.
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import ClientError
 
+from . import aws
 from .errors import ConfigError, PreflightError
+from .platform import PlatformStack, PlatformTerraform
 from .settings import ROLE_KINDS, AccessSection, Settings
 
 if TYPE_CHECKING:
+    from logging import Logger
+
     from mypy_boto3_identitystore import IdentityStoreClient
     from mypy_boto3_sso_admin import SSOAdminClient
+    from mypy_boto3_sts import STSClient
 
 STACK = "identity"
 STATE_KEY = "project=identity/env=prod/identity-prod.tfstate"
@@ -369,3 +376,140 @@ def render_tfvars(settings: Settings, inst: Instance, found: Discovery) -> dict[
             "assignments": [row(g) for g in found.assignments],
         },
     }
+
+
+# -- the owner's shell ----------------------------------------------------------------
+
+_ASSUMED_ROLE = re.compile(
+    r"^arn:aws[a-z-]*:sts::\d{12}:assumed-role/(?P<role>[^/]+)/(?P<session>.+)$"
+)
+
+
+def check_owner_shell(
+    sts: STSClient, settings: Settings, environ: Mapping[str, str], require_owner: bool = True
+) -> str:
+    """The caller's ARN, once it is the owner's shell: not CI, the management account,
+    not a CI role and, unless `require_owner` is false, root or an owner's session of
+    the administrator permission set."""
+    if environ.get("GITHUB_ACTIONS") or environ.get("CI"):
+        raise PreflightError("jaws identity runs only from the owner's shell, never in CI")
+    management_name = (settings.aws.management or ("management",))[0]
+    account, arn = aws.caller_identity(sts)
+    expected = management_account_id(settings)
+    if account != expected:
+        raise PreflightError(
+            f"the credentials ({arn}) belong to account {account}, but Identity Center lives in "
+            f"the management account {expected}: use the {management_name}-admin profile"
+        )
+    name_root = settings.context.name_root
+    match = _ASSUMED_ROLE.match(arn)
+    role = match["role"] if match else ""
+    if re.fullmatch(rf"{re.escape(name_root)}-[^/]*-ci-[^/]*", role):
+        raise PreflightError(
+            f"{arn} is a CI role; jaws identity runs from the owner's shell: "
+            f"use the {management_name}-admin profile"
+        )
+    if not require_owner:
+        return arn
+    if arn == f"arn:aws:iam::{account}:root":
+        return arn
+    admin = access(settings).roles.administrator.name
+    if (
+        match is None
+        or not re.fullmatch(rf"AWSReservedSSO_{re.escape(admin)}_[^/]+", role)
+        or match["session"] not in access(settings).owners
+    ):
+        raise PreflightError(
+            f"{arn} is not an owner's administrator session: "
+            f"use the {management_name}-admin profile (an owner signed in with {admin})"
+        )
+    return arn
+
+
+# -- the runner -----------------------------------------------------------------------
+
+
+class IdentityTerraform(PlatformTerraform):
+    """Terraform for the `identity/` stack, in the management account and its own state."""
+
+    def __init__(self, settings: Settings, logger: Logger, tfvars: Mapping[str, Any]) -> None:
+        super().__init__(
+            PlatformStack(STACK, state_project="identity", databricks=False),
+            settings,
+            logger,
+            tfvars=tfvars,
+        )
+
+    def backend(self) -> str:
+        return backend(self.settings)
+
+    def _environment(self) -> Mapping[str, str]:
+        env = dict(super()._environment())
+        env["AWS_REGION"] = env["AWS_DEFAULT_REGION"] = region(self.settings)
+        return env
+
+
+# -- the plan's summary ---------------------------------------------------------------
+
+_USER = re.compile(r'^module\.access\.aws_identitystore_user\.this\["(?P<name>.+)"\]$')
+
+
+@dataclass
+class Summary:
+    imports: list[str] = field(default_factory=list)
+    creates: list[str] = field(default_factory=list)
+    updates: list[str] = field(default_factory=list)
+    deletes: list[str] = field(default_factory=list)
+    replaces: list[str] = field(default_factory=list)
+
+    @property
+    def deleted_users(self) -> list[str]:
+        """Users the apply removes from Identity Center, by deletion or replacement."""
+        found = (_USER.match(address) for address in (*self.deletes, *self.replaces))
+        return [m["name"] for m in found if m]
+
+    @property
+    def has_changes(self) -> bool:
+        return bool(self.imports or self.creates or self.updates or self.deletes or self.replaces)
+
+
+def summarize(plan: dict[str, Any]) -> Summary:
+    summary = Summary()
+    for change in plan.get("resource_changes") or []:
+        address = change["address"]
+        body = change.get("change", {})
+        actions = list(body.get("actions", []))
+        if body.get("importing"):
+            summary.imports.append(address)
+        if "delete" in actions and "create" in actions:
+            summary.replaces.append(address)
+        elif actions == ["create"]:
+            summary.creates.append(address)
+        elif actions == ["update"]:
+            summary.updates.append(address)
+        elif actions == ["delete"]:
+            summary.deletes.append(address)
+    return summary
+
+
+def render_summary(summary: Summary, warnings: list[str]) -> str:
+    lines: list[str] = []
+    if summary.deleted_users:
+        lines.append("Deletes the Identity Center user:")
+        lines += [f"  {name}" for name in summary.deleted_users]
+    for title, addresses in (
+        ("Imports", summary.imports),
+        ("Creates", summary.creates),
+        ("Updates", summary.updates),
+        ("Deletes", summary.deletes),
+        ("Replaces", summary.replaces),
+    ):
+        if addresses:
+            lines.append(f"{title} ({len(addresses)}):")
+            lines += [f"  {address}" for address in addresses]
+    if not summary.has_changes:
+        lines.append("No changes.")
+    if warnings:
+        lines.append("Not managed by Jaws (left alone):")
+        lines += [f"  {warning}" for warning in warnings]
+    return "\n".join(lines)

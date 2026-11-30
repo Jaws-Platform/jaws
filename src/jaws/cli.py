@@ -34,6 +34,7 @@ from . import (
     databricks_destroy,
     databricks_names,
     github,
+    identity,
     image,
     monitoring,
     platform,
@@ -119,6 +120,11 @@ monitoring_secrets_app = typer.Typer(
     "(values are never printed).",
     no_args_is_help=True,
 )
+identity_app = typer.Typer(
+    help="IAM Identity Center access: who can sign in to which accounts, as which role "
+    "(aws.access). Run only from the owner's shell.",
+    no_args_is_help=True,
+)
 platform_app = typer.Typer(
     help="The platform's own stacks (foundation, monitoring and data-access), run from the "
     "image as a hub's workflows run them.",
@@ -137,6 +143,7 @@ databricks_app.add_typer(credentials_app, name="credentials")
 app.add_typer(monitoring_app, name="monitoring")
 monitoring_app.add_typer(monitoring_secrets_app, name="secrets")
 app.add_typer(platform_app, name="platform")
+app.add_typer(identity_app, name="identity")
 
 LOG_FILE = "jaws.log"
 
@@ -2487,3 +2494,71 @@ def platform_check(
     if problems:
         raise typer.Exit(1)
     typer.echo(f"the hub's pins and identity agree: Jaws v{version}")
+
+
+# -- identity -----------------------------------------------------------------------
+
+
+def _stdin_is_tty() -> bool:
+    return sys.stdin.isatty()
+
+
+def _identity(run: Run, apply: bool) -> None:
+    """Plan the identity stack from what Identity Center has, show the summary and, when
+    `apply` and the owner types yes, apply that same planfile."""
+    settings = run.settings
+    identity.access(settings)
+    session = boto3.session.Session(region_name=identity.region(settings))
+    with phase("preflight"):
+        arn = identity.check_owner_shell(session.client("sts"), settings, os.environ)
+        run.logger.info("running as %s", arn)
+    with phase("discover"):
+        inst = identity.instance(session.client("sso-admin"))
+        found = identity.discover(
+            settings, inst, session.client("sso-admin"), session.client("identitystore")
+        )
+    terraform = identity.IdentityTerraform(
+        settings, run.logger, identity.render_tfvars(settings, inst, found)
+    )
+    with platform._working_copy(terraform) as workdir:
+        with phase("init"):
+            terraform.init()
+        planfile = workdir / "tfplan"
+        with phase("plan"):
+            terraform.plan(out=planfile, detailed_exitcode=True)
+        summary = identity.summarize(terraform.show_json(planfile))
+        typer.echo(identity.render_summary(summary, found.warnings))
+        if not summary.has_changes:
+            return
+        if not apply:
+            raise typer.Exit(stack.PLAN_CHANGES)
+        users = ", ".join(summary.deleted_users) or "nobody"
+        answer = typer.prompt(
+            f"Apply these changes to Identity Center? This deletes: {users}. Type yes",
+            default="",
+            show_default=False,
+        )
+        if answer != "yes":
+            typer.echo("Not applied.")
+            raise typer.Exit(1)
+        with phase("apply"):
+            terraform.apply(planfile)
+        typer.echo(f"Applied. Sign in at {inst.portal_url}")
+
+
+@identity_app.command("plan")
+def identity_plan(ctx: typer.Context) -> None:
+    """Show what the configuration would change in Identity Center (exit 2 if anything)."""
+    _command(lambda run: _identity(run, apply=False))(ctx)
+
+
+@identity_app.command("apply")
+def identity_apply(ctx: typer.Context) -> None:
+    """Plan, show the changes and, once you type yes, apply that plan. Needs a terminal."""
+
+    def body(run: Run) -> None:
+        if not _stdin_is_tty():
+            raise PreflightError("apply needs an interactive terminal to confirm")
+        _identity(run, apply=True)
+
+    _command(body)(ctx)

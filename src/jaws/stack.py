@@ -714,6 +714,14 @@ class Terraform:
             timeout=120,
         )
 
+    def show_json(self, planfile: Path) -> dict[str, Any]:
+        """The saved plan as `terraform show -json` prints it."""
+        result = self._run(
+            ["show", "-no-color", "-json", str(planfile)], allowed=(0,), timeout=120, stream=False
+        )
+        plan: dict[str, Any] = json.loads(result.output or "{}")
+        return plan
+
     def outputs(self) -> dict[str, Any]:
         result = self._run(
             ["output", "-no-color", "-json"], allowed=(0,), timeout=120, stream=False
