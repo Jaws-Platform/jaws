@@ -26,7 +26,7 @@
 **Conventions (AGENTS.md)**
 - Never push to `main`. One pull request, squash merged.
 - Commits are one line, at most 100 characters, `type(scope): subject`, scoped to the module touched, ending with a blank line and `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
-- This plan adds one commit scope, `ci-sync-role`, with its module, as every module has one. The owner approved it with this plan.
+- This plan adds one commit scope, `ci-sync-role`, with its module, as every module has one. A new scope is the owner's to approve (AGENTS.md): Task 3 doesn't start without it.
 - No organisation's names: examples and tests use `acme`.
 - No cloud calls, and never `terraform apply`.
 - Each module's README is regenerated with `terraform-docs --config .terraform-docs.yml modules/<name>` after any input or output change.
