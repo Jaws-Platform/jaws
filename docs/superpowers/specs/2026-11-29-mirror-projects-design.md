@@ -127,7 +127,7 @@ For each `mirror` project, at the hub's release, in a new `foundation/mirrors.tf
 - Private: all public access blocked, `BucketOwnerEnforced`, SSE-S3 with a bucket key, and a policy that denies requests without TLS.
 - Versioned, always.
 - Kept: `prevent_destroy`, and no expiry of current objects. Noncurrent versions expire only when the entry sets `expire_noncurrent_days`.
-- Tagged `Component = mirror` and `Purpose = mirror`. It also carries the project's own tag values: `Project` is the project's key, `Repository` its `<owner>/<repository>`, and `Organization` its GitHub owner, so cost reports group it under the project and not under the platform.
+- Tagged `Component = mirror`, with its name as `Name`. Its other tags are the foundation's, as every resource the foundation creates for a project carries (`docs/tagging.md`). So its cost shows under the platform, by `Component` and `Name`, not under the project. *(Amended 2026-11-29, while planning. The first draft gave it the project's tags, which no foundation-built resource has, and which `private-bucket` can't set.)*
 
 **The plan role, `ci-plan`.**
 - Trusted for the project repository's `pull_request` events.
@@ -143,7 +143,7 @@ For each `mirror` project, at the hub's release, in a new `foundation/mirrors.tf
 
 **Nothing else.** A mirror project has no stack, no state prefix and no apply role.
 
-**The platform's own roles.** The foundation's plan and apply roles must be able to read and manage these buckets and roles. If `foundation/read` and `foundation/manage` don't already cover a bucket named `<name_root>-*-mirror`, they are widened to, and to nothing more. Neither reads or writes an object.
+**The platform's own roles.** The foundation's plan and apply roles must be able to read and manage these buckets and roles. They already can: `foundation/read` and `foundation/manage` default to buckets named `<name_root>-*`, and Jaws passes no narrower pattern. Neither reads or writes an object.
 
 ### Who can do what
 
@@ -316,8 +316,8 @@ By hand, and documented, not built. **(my call)**
 
 ### The order of work
 
-1. **`terraform-aws-jaws-ci`:** the policies `mirror/read` and `mirror/sync`, a `ci-sync-role` module that trusts `ref:refs/heads/main` only, and `foundation/*` widened if needed. Release.
-2. **The bucket's module,** only if no existing one meets [What the foundation builds](#what-the-foundation-builds). Release.
+1. **`terraform-aws-jaws-ci`:** the policies `mirror/read` and `mirror/sync`, and a `ci-sync-role` module that trusts `ref:refs/heads/main` only. Release.
+2. **`terraform-aws-jaws-foundation`:** `private-bucket` keeps every version when its noncurrent expiry is null. Release.
 3. **`jaws`:** the registry type, `foundation/mirrors.tf`, the project file's kind, the two commands, the workflows, `platform-role`'s `sync`, the docs and the tests. Release.
 4. **The hub:** take that release through its upgrade pull request, add the two callers and their row in "For project teams", and update the counts its AGENTS.md and tests hold. The owner adds the first mirror's entry. The hub's release then builds the bucket and the roles.
 5. **The consumer:** its file and two workflows, in its own project.
@@ -334,7 +334,7 @@ None of this is built now. Each is possible without renaming the bucket or movin
 
 ## Left to the builder
 
-- **Which module builds the bucket.** The foundation family's `private-bucket` (it builds the records and task results buckets) with `component = "mirror"`, the research family's `dataset-bucket`, or a new one. The requirements in [What the foundation builds](#what-the-foundation-builds) decide. Prefer the one that needs no new module, and keep the resources in one module so a later state move is a single block.
+- ~~Which module builds the bucket.~~ Decided while planning, 2026-11-29: the foundation family's `private-bucket`, with `component = "mirror"` and `access` left unset, so its policy is the TLS rule and IAM alone decides who reaches it. It needs one change first: `noncurrent_version_expiration_days = null` must keep every version (plan 02). `access` can't be used yet, because under it only administrators delete, and a sync removes current objects.
 - **How the stale-run check reads `main`'s head.**
 - **The comment's exact wording, and the exit codes,** which follow the CLI's existing ones (1 for AWS, 2 for configuration, 3 for preflight).
 - **The tests' layout.**
@@ -344,5 +344,4 @@ None of this is built now. Each is possible without renaming the bucket or movin
 
 - **GitHub's immutable subject form on a private Free repository.** The roles trust it through the numeric IDs, as every role here does. The first consumer's first plan proves it.
 - **A plan on a Dependabot pull request.** The hub's own Terraform plan already runs on Dependabot's pull requests with an OIDC role, so a mirror's should too. It is unproven for a private repository.
-- **`private-bucket` with no noncurrent expiry.** Its variable reads as a number of days. Keeping every version may need a change to the module.
 - **The Actions allowance.** GitHub's Free plan includes a monthly allowance for private repositories. Each run here is a minute or two.
