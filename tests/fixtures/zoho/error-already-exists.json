@@ -1,0 +1,10 @@
+{
+  "status": {
+    "code": 500,
+    "description": "Internal Error"
+  },
+  "data": {
+    "errorCode": "EMAIL_ALREADY_EXISTS",
+    "moreInfo": "The email address already exists"
+  }
+}

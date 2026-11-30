@@ -1,0 +1,12 @@
+{
+  "status": {
+    "code": 200,
+    "description": "success"
+  },
+  "data": {
+    "status": false,
+    "error": "TXT_RECORD_HOST_UNKNOWN",
+    "message": "Verification failed due to host not found",
+    "txtRecord": []
+  }
+}

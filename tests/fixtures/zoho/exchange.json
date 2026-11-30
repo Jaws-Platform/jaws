@@ -1,0 +1,8 @@
+{
+  "access_token": "1000.access-token-sample",
+  "refresh_token": "1000.refresh-token-sample",
+  "scope": "ZohoMail.organization.accounts.READ ZohoMail.organization.domains.READ ZohoMail.organization.subscriptions.READ",
+  "api_domain": "https://www.zohoapis.com",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}

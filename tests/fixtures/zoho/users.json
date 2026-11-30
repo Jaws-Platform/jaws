@@ -1,0 +1,116 @@
+{
+  "status": {
+    "code": 200,
+    "description": "success"
+  },
+  "data": [
+    {
+      "zuid": 100000011,
+      "accountId": "100000021",
+      "firstName": "Example",
+      "lastName": "Admin",
+      "displayName": "Example Admin",
+      "accountDisplayName": "admin",
+      "primaryEmailAddress": "admin@example.com",
+      "mailboxAddress": "admin@example.com",
+      "emailAddress": [
+        {
+          "mailId": "admin@example.com",
+          "isPrimary": true,
+          "isAlias": false,
+          "isConfirmed": true
+        },
+        {
+          "mailId": "Support@example.com",
+          "isPrimary": false,
+          "isAlias": true,
+          "isConfirmed": true
+        }
+      ],
+      "role": "super_admin",
+      "iamUserRole": "super_admin",
+      "isCustomAdmin": false,
+      "status": true,
+      "enabled": true,
+      "mailboxStatus": "enabled",
+      "iamStatus": 1,
+      "userExpiry": -1,
+      "usedStorage": 171,
+      "allowedStorage": 104857600,
+      "tfaEnabled": false,
+      "lastClient": "SMTP_IN"
+    },
+    {
+      "zuid": 100000012,
+      "accountId": "100000022",
+      "firstName": "Example",
+      "lastName": "Agent",
+      "displayName": "Example Agent",
+      "accountDisplayName": "agent",
+      "primaryEmailAddress": "agent@example.com",
+      "mailboxAddress": "agent@example.com",
+      "emailAddress": [
+        {
+          "mailId": "agent@example.com",
+          "isPrimary": true,
+          "isAlias": false,
+          "isConfirmed": true
+        },
+        {
+          "mailId": "hello@example.com",
+          "isPrimary": false,
+          "isAlias": true,
+          "isConfirmed": true
+        },
+        {
+          "mailId": "agent@example.com",
+          "isPrimary": false,
+          "isAlias": true,
+          "isConfirmed": true
+        }
+      ],
+      "role": "member",
+      "iamUserRole": "member",
+      "isCustomAdmin": false,
+      "status": false,
+      "enabled": false,
+      "mailboxStatus": "disabled",
+      "iamStatus": 1,
+      "userExpiry": -1,
+      "usedStorage": 171,
+      "allowedStorage": 104857600,
+      "tfaEnabled": false,
+      "lastClient": "SMTP_IN"
+    },
+    {
+      "zuid": 100000013,
+      "accountId": "100000023",
+      "firstName": "Other",
+      "lastName": "User",
+      "displayName": "Other User",
+      "accountDisplayName": "other",
+      "primaryEmailAddress": "other@example.org",
+      "mailboxAddress": "other@example.org",
+      "emailAddress": [
+        {
+          "mailId": "other@example.org",
+          "isPrimary": true,
+          "isAlias": false,
+          "isConfirmed": true
+        }
+      ],
+      "role": "member",
+      "iamUserRole": "member",
+      "isCustomAdmin": false,
+      "status": true,
+      "enabled": true,
+      "mailboxStatus": "enabled",
+      "iamStatus": 1,
+      "userExpiry": -1,
+      "usedStorage": 171,
+      "allowedStorage": 104857600,
+      "tfaEnabled": false,
+      "lastClient": "SMTP_IN"
+    }
+  ]
+}

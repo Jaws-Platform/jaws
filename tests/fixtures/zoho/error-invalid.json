@@ -1,0 +1,9 @@
+{
+  "status": {
+    "code": 400,
+    "description": "Invalid Input"
+  },
+  "data": {
+    "moreInfo": "PLANTED"
+  }
+}
