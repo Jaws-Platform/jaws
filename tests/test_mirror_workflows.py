@@ -207,7 +207,9 @@ def test_the_head_of_the_default_branch_syncs(tmp_path: Path) -> None:
     code, output, _ = _head(tmp_path, SHA)
     assert code == 0
     assert output == "stale=false\n"
-    assert "repos/example-owner/handbook/commits/main" in (tmp_path / "gh.log").read_text()
+    assert "repos/example-owner/handbook/commits/heads/main" in (tmp_path / "gh.log").read_text(), (
+        "by its full ref: a tag named main must never answer for the branch"
+    )
 
 
 def test_a_run_behind_the_head_stops_as_a_success_with_a_notice(tmp_path: Path) -> None:
