@@ -14,6 +14,7 @@ a request body, a header or a URL's query.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.parse
@@ -73,8 +74,19 @@ def _token_throttled(error: str) -> bool:
     return "too many requests" in error.lower() or error == "Access Denied"
 
 
-def _token_answer(response: Response, action: str, secrets: Iterable[str]) -> dict[str, Any]:
-    """The token endpoint's JSON, or the error it names. Only the `error` code is quoted."""
+def _ok_status(status: int) -> bool:
+    return 200 <= status < 300
+
+
+#: What the transport raises when Zoho can't be reached or answers something that isn't HTTP.
+_UNREACHABLE = (OSError, http.client.HTTPException)
+
+
+def _token_answer(
+    response: Response, action: str, secrets: Iterable[str], hint: str
+) -> dict[str, Any]:
+    """The token endpoint's JSON, or the error it names. Only the `error` code is quoted,
+    followed by `hint`, which only an error Zoho names earns."""
     document = _json(response)
     if not isinstance(document, dict):
         raise ZohoError(f"Zoho's accounts server answered {response.status} to {action}")
@@ -85,8 +97,8 @@ def _token_answer(response: Response, action: str, secrets: Iterable[str]) -> di
             raise ZohoThrottled(
                 f"Zoho is limiting token requests ({action}); wait a few minutes and re-run"
             )
-        raise ZohoError(_redact(f"Zoho refused {action}: {error}", secrets))
-    if response.status >= 400:
+        raise ZohoError(_redact(f"Zoho refused {action}: {error}; {hint}", secrets))
+    if not _ok_status(response.status):
         raise ZohoError(f"Zoho's accounts server answered {response.status} to {action}")
     return document
 
@@ -129,9 +141,11 @@ def exchange_code(
     )
     try:
         response = transport(Request("POST", url, _FORM_HEADERS, body))
-    except OSError as exc:
+    except _UNREACHABLE as exc:
         raise ZohoError(f"could not reach Zoho's accounts server ({type(exc).__name__})") from None
-    document = _token_answer(response, "the grant code", secrets)
+    document = _token_answer(
+        response, "the grant code", secrets, "generate a new code and run this again"
+    )
     refresh_token = document.get("refresh_token")
     if not isinstance(refresh_token, str) or not refresh_token:
         raise ZohoError(
@@ -156,11 +170,11 @@ def _data(document: Any) -> Any:
     return document.get("data") if isinstance(document, dict) else None
 
 
-def _parse_domain(name: str, document: Any) -> DomainState | None:
+def _parse_domain(name: str, document: Any) -> DomainState:
     """`GET .../domains/{domain}`."""
     data = _data(document)
     if not isinstance(data, dict) or not data:
-        return None
+        raise ZohoError(f"Zoho's answer for the domain {name} has no domain in it")
     code = str(data.get("CNAMEVerificationCode", ""))
     selectors = data.get("dkimDetailList") or []
     return DomainState(
@@ -276,6 +290,27 @@ def _error_parts(document: Any) -> tuple[str, str]:
     return str(description or ""), str(more or "")
 
 
+def _body_code(document: Any) -> int | None:
+    status = document.get("status") if isinstance(document, dict) else None
+    code = status.get("code") if isinstance(status, dict) else None
+    return code if type(code) is int else None
+
+
+def _body_failed(document: Any) -> bool:
+    """A failure Zoho reports inside a 2xx: `status.code` of 400 or more, or
+    `data.status: false`."""
+    code = _body_code(document)
+    if code is not None and code >= 400:
+        return True
+    data = _data(document)
+    return isinstance(data, dict) and data.get("status") is False
+
+
+def _throttled(document: Any) -> bool:
+    text = " ".join(_error_parts(document)).lower()
+    return "too many requests" in text or "access denied" in text
+
+
 def _already_exists(document: Any) -> bool:
     return any("already exists" in part.lower() for part in _error_parts(document))
 
@@ -324,7 +359,7 @@ class Zoho:
         self._last = self._clock()
         try:
             return self._transport(request)
-        except OSError as exc:
+        except _UNREACHABLE as exc:
             raise ZohoError(f"could not reach Zoho to {action} ({type(exc).__name__})") from None
 
     def _access_token(self) -> str:
@@ -345,15 +380,13 @@ class Zoho:
         while True:
             response = self._send(request, "mint an access token")
             try:
-                document = _token_answer(response, "the refresh token", self.secrets)
+                document = _token_answer(response, "the refresh token", self.secrets, _REVOKED)
                 break
             except ZohoThrottled:
                 if attempt >= self._throttle_retries:
                     raise
                 attempt += 1
                 self._sleep(THROTTLE_WAIT_SECONDS)
-            except ZohoError as exc:
-                raise ZohoError(f"{exc}; {_REVOKED}") from None
         token = document.get("access_token")
         if not isinstance(token, str) or not token:
             raise ZohoError("Zoho's answer to the refresh token held no access token")
@@ -371,7 +404,7 @@ class Zoho:
         host: str | None = None,
         query: Mapping[str, str] | None = None,
     ) -> tuple[int, Any]:
-        """The status and JSON of an API call; a status of 400 or more is the caller's."""
+        """The status and JSON of an API call; a failure other than a throttle is the caller's."""
         token = self._access_token()
         url = f"{host or self._datacenter.api}{path}"
         if query:
@@ -383,12 +416,16 @@ class Zoho:
             payload = json.dumps(body).encode()
         response = self._send(Request(method, url, headers, payload), action)
         document = _json(response)
-        if response.status == 429:
+        failed = not _ok_status(response.status) or _body_failed(document)
+        if response.status == 429 or (failed and _throttled(document)):
             raise ZohoThrottled(f"Zoho is limiting requests ({action}); wait a minute and re-run")
         return response.status, document
 
     def _fail(self, status: int, document: Any, action: str) -> ZohoError:
         description, more = _error_parts(document)
+        code = _body_code(document)
+        if _ok_status(status) and code is not None:
+            status = code  # a failure reported inside a 2xx
         message = f"Zoho answered {status} to {action}"
         if description:
             message += f": {description}"
@@ -399,10 +436,19 @@ class Zoho:
         return ZohoError(_redact(message, self.secrets))
 
     def _ok(
-        self, method: str, path: str, action: str, body: Mapping[str, Any] | None = None, **kw: Any
+        self,
+        method: str,
+        path: str,
+        action: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        check_body: bool = True,
+        **kw: Any,
     ) -> Any:
+        """The JSON of a call that succeeded. Any status outside 2xx (a redirect included) is a
+        failure, and so, unless `check_body` is False (the verify calls), is one in the body."""
         status, document = self._call(method, path, action, body, **kw)
-        if status >= 400:
+        if not _ok_status(status) or (check_body and _body_failed(document)):
             raise self._fail(status, document, action)
         return document
 
@@ -415,16 +461,20 @@ class Zoho:
     def domain(self, name: str) -> DomainState | None:
         action = f"read the domain {name}"
         status, document = self._call("GET", f"{self._org}/domains/{name}", action)
-        if status == 404 or (status >= 400 and _not_found(document)):
+        failed = not _ok_status(status) or _body_failed(document)
+        if failed and (status == 404 or _body_code(document) == 404 or _not_found(document)):
             return None
-        if status >= 400:
+        if failed:
             raise self._fail(status, document, action)
         return _parse_domain(name, document)
 
     def mailboxes(self, domain: str) -> list[Mailbox]:
         suffix = f"@{domain.lower()}"
         found: list[Mailbox] = []
+        seen: set[str] = set()
         start = 0
+        # Until an empty page, moving on by what each page held: a limit Zoho caps
+        # silently below PAGE_SIZE still lists everyone.
         while True:
             document = self._ok(
                 "GET",
@@ -432,15 +482,15 @@ class Zoho:
                 "list the users",
                 query={"start": str(start), "limit": str(PAGE_SIZE)},
             )
-            page = _parse_users(document)
-            found.extend(
-                mailbox
-                for mailbox in map(_parse_user, page)
-                if mailbox.address.lower().endswith(suffix)
-            )
-            if len(page) < PAGE_SIZE:
+            page = [_parse_user(user) for user in _parse_users(document)]
+            if not page:
                 return found
-            start += PAGE_SIZE
+            ids = {mailbox.id for mailbox in page}
+            if ids <= seen:
+                raise ZohoError(f"Zoho listed the same users again from {start}; re-run the job")
+            seen |= ids
+            found.extend(m for m in page if m.address.lower().endswith(suffix))
+            start += len(page)
 
     def licenses(self) -> Licenses | None:
         return _parse_licenses(self._ok("GET", f"{self._org}/storage", "read the licenses"))
@@ -449,9 +499,10 @@ class Zoho:
 
     def _write(self, path: str, action: str, body: Mapping[str, Any], method: str = "PUT") -> Any:
         status, document = self._call(method, path, action, body)
-        if status >= 400 and _already_exists(document):
+        failed = not _ok_status(status) or _body_failed(document)
+        if failed and _already_exists(document):
             raise AlreadyDone(_redact(f"{action}: Zoho says it already exists", self.secrets))
-        if status >= 400:
+        if failed:
             raise self._fail(status, document, action)
         return document
 
@@ -525,23 +576,34 @@ class Zoho:
 
     # --- the domain ---------------------------------------------------------------------------
 
-    def _domain_mode(self, domain: str, mode: str, action: str, **extra: str) -> Any:
-        return self._ok("PUT", f"{self._org}/domains/{domain}", action, {"mode": mode, **extra})
+    def _domain_mode(
+        self, domain: str, mode: str, action: str, check: bool = True, **extra: str
+    ) -> Any:
+        """A domain `mode`. A verify call passes `check=False`: its failed check is its answer."""
+        return self._ok(
+            "PUT",
+            f"{self._org}/domains/{domain}",
+            action,
+            {"mode": mode, **extra},
+            check_body=check,
+        )
 
     def verify_ownership(self, domain: str) -> bool:
-        document = self._domain_mode(domain, "verifyDomainByTXT", f"verify {domain}")
+        document = self._domain_mode(domain, "verifyDomainByTXT", f"verify {domain}", False)
         return _parse_check(document, "status")
 
     def enable_hosting(self, domain: str) -> None:
         self._domain_mode(domain, "enableMailHosting", f"enable mail hosting for {domain}")
 
     def verify_mx(self, domain: str) -> bool:
-        document = self._domain_mode(domain, "verifyMxRecord", f"verify the MX of {domain}")
+        document = self._domain_mode(domain, "verifyMxRecord", f"verify the MX of {domain}", False)
         return _parse_check(document, "mxstatus")
 
     def verify_spf(self, domain: str) -> bool:
         # The reference's text says `verifySpfRecord`, its sample `VerifySpfRecord`.
-        document = self._domain_mode(domain, "verifySpfRecord", f"verify the SPF of {domain}")
+        document = self._domain_mode(
+            domain, "verifySpfRecord", f"verify the SPF of {domain}", False
+        )
         return _parse_check(document, "spfstatus")
 
     def verify_dkim(self, domain: str, selector: DkimSelector) -> bool:
@@ -549,6 +611,7 @@ class Zoho:
             domain,
             "verifyDkimKey",
             f"verify the DKIM selector {selector.selector} of {domain}",
+            False,
             dkimId=selector.id,
         )
         return _parse_check(document, "dkimstatus")

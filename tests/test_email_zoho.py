@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import copy
+import http.client
+import http.server
 import json
+import threading
 import urllib.parse
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
 from jaws.email.credentials import Credential
-from jaws.email.http import Request, Response
+from jaws.email.http import Request, Response, urllib_transport
 from jaws.email.provider import AlreadyDone, DkimSelector, Licenses, Mailbox, Provider
 from jaws.email.zoho import Zoho, ZohoError, ZohoThrottled, exchange_code
 from jaws.settings import ZohoSettings
@@ -251,7 +255,7 @@ def test_an_unknown_domain_is_none() -> None:
 
 
 def test_mailboxes_keep_the_domain_and_map_aliases_roles_and_state() -> None:
-    adapter, transport, _ = zoho((200, "users"))
+    adapter, transport, _ = zoho((200, "users"), (200, EMPTY))
     found = {m.address: m for m in adapter.mailboxes("example.com")}
     assert transport.requests[1].url == f"{API}/accounts?start=0&limit=50"
     assert set(found) == {"admin@example.com", "agent@example.com"}
@@ -279,8 +283,13 @@ def _page(count: int, offset: int) -> dict[str, Any]:
     return {"status": {"code": 200, "description": "success"}, "data": users}
 
 
-def test_mailboxes_page_until_a_short_page() -> None:
-    adapter, transport, _ = zoho((200, _page(50, 0)), (200, _page(50, 50)), (200, _page(7, 100)))
+EMPTY = {"status": {"code": 200, "description": "success"}, "data": []}
+
+
+def test_mailboxes_page_until_an_empty_page() -> None:
+    adapter, transport, _ = zoho(
+        (200, _page(50, 0)), (200, _page(50, 50)), (200, _page(7, 100)), (200, EMPTY)
+    )
     found = adapter.mailboxes("example.com")
     assert len(found) == 107
     urls = [r.url for r in transport.requests[1:]]
@@ -288,13 +297,23 @@ def test_mailboxes_page_until_a_short_page() -> None:
         f"{API}/accounts?start=0&limit=50",
         f"{API}/accounts?start=50&limit=50",
         f"{API}/accounts?start=100&limit=50",
+        f"{API}/accounts?start=107&limit=50",
     ]
 
 
-def test_mailboxes_stop_on_an_empty_page() -> None:
-    adapter, transport, _ = zoho((200, _page(50, 0)), (200, _page(0, 50)))
-    assert len(adapter.mailboxes("example.com")) == 50
-    assert len(transport.requests) == 3
+def test_a_silently_capped_limit_still_lists_everyone() -> None:
+    adapter, transport, _ = zoho(
+        (200, _page(10, 0)), (200, _page(10, 10)), (200, _page(3, 20)), (200, EMPTY)
+    )
+    assert len(adapter.mailboxes("example.com")) == 23
+    starts = [urllib.parse.parse_qs(r.url.split("?")[1])["start"] for r in transport.requests[1:]]
+    assert starts == [["0"], ["10"], ["20"], ["23"]]
+
+
+def test_a_page_listed_again_stops_the_listing() -> None:
+    adapter, _, _ = zoho((200, _page(10, 0)), (200, _page(10, 0)))
+    with pytest.raises(ZohoError, match="same users"):
+        adapter.mailboxes("example.com")
 
 
 @pytest.mark.parametrize(
@@ -312,7 +331,7 @@ def test_the_enabled_state(fields: dict[str, Any], enabled: bool) -> None:
     for key in ("enabled", "status", "mailboxStatus"):
         user.pop(key)
     user.update(fields)
-    adapter, _, _ = zoho((200, {"status": {"code": 200}, "data": [user]}))
+    adapter, _, _ = zoho((200, {"status": {"code": 200}, "data": [user]}), (200, EMPTY))
     assert adapter.mailboxes("example.com")[0].enabled is enabled
 
 
@@ -583,27 +602,156 @@ def test_exchange_code_errors() -> None:
         exchange_code("us", "id", CLIENT_SECRET, "code", Scripted(Clock(), (200, "token")))
 
 
-def test_urllib_transport_returns_an_error_status(monkeypatch: pytest.MonkeyPatch) -> None:
-    import email.message
-    import io
-    import urllib.error
-    import urllib.request
+class _Handler(http.server.BaseHTTPRequestHandler):
+    seen: ClassVar[list[str]] = []
 
-    from jaws.email import http
+    def _answer(self) -> None:
+        type(self).seen.append(f"{self.command} {self.path}")
+        if self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = b'{"status": {"code": 400}}'
+        self.send_response(400)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-    seen: dict[str, Any] = {}
+    do_GET = do_PUT = _answer  # noqa: N815 - the handler's names
 
-    def urlopen(request: urllib.request.Request, timeout: float) -> Any:
-        seen.update(url=request.full_url, method=request.get_method(), timeout=timeout)
-        raise urllib.error.HTTPError(
-            request.full_url,
-            400,
-            "Bad Request",
-            email.message.Message(),
-            io.BytesIO(b'{"status": {}}'),
-        )
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    answer = http.urllib_transport(Request("PUT", f"{API}/storage", {"A": "b"}, b"{}"))
-    assert answer == Response(400, b'{"status": {}}')
-    assert seen == {"url": f"{API}/storage", "method": "PUT", "timeout": 30.0}
+
+@pytest.fixture
+def local_server() -> Iterator[str]:
+    """A local HTTP server: no request leaves the machine."""
+    _Handler.seen.clear()
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_urllib_transport_returns_an_error_status(local_server: str) -> None:
+    answer = urllib_transport(Request("PUT", f"{local_server}/storage", {"A": "b"}, b"{}"))
+    assert answer == Response(400, b'{"status": {"code": 400}}')
+    assert _Handler.seen == ["PUT /storage"]
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT"])
+def test_urllib_transport_follows_no_redirect(local_server: str, method: str) -> None:
+    headers = {"Authorization": "Zoho-oauthtoken x"}
+    answer = urllib_transport(Request(method, f"{local_server}/moved", headers, None))
+    assert answer.status == 302
+    assert _Handler.seen == [f"{method} /moved"]
+
+
+def test_request_repr_hides_headers_and_body() -> None:
+    text = repr(Request("PUT", f"{API}/x", {"Authorization": "Zoho-oauthtoken secret"}, b"pw"))
+    assert "secret" not in text and "pw" not in text and f"{API}/x" in text
+
+
+# --- fix round 1 -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "call",
+    [lambda z: z.licenses(), lambda z: z.enable(mailbox())],
+    ids=["GET", "PUT"],
+)
+def test_a_redirect_is_a_failure(call: Any) -> None:
+    adapter, transport, _ = zoho((302, {}))
+    with pytest.raises(ZohoError, match="302"):
+        call(adapter)
+    assert len(transport.requests) == 2  # the token and the one call
+
+
+FAILED_IN_200 = {
+    "status": {"code": 400, "description": "Invalid Input"},
+    "data": {"moreInfo": "Domain not verified"},
+}
+
+
+def test_a_failure_inside_a_200_fails_a_write() -> None:
+    adapter, _, _ = zoho((200, FAILED_IN_200))
+    with pytest.raises(ZohoError, match=r"400.*Invalid Input") as caught:
+        adapter.enable_hosting("example.com")
+    assert not isinstance(caught.value, AlreadyDone)
+    adapter, _, _ = zoho((200, {"status": {"code": 200}, "data": {"status": False}}))
+    with pytest.raises(ZohoError):
+        adapter.add_alias(mailbox(), "hello@example.com")
+    adapter, _, _ = zoho((200, FAILED_IN_200))
+    with pytest.raises(ZohoError):
+        adapter.make_dkim_default("example.com", SELECTOR)
+
+
+def test_already_exists_inside_a_200_is_already_done() -> None:
+    adapter, _, _ = zoho((200, fixture("error-already-exists")))
+    with pytest.raises(AlreadyDone):
+        adapter.add_alias(mailbox(), "hello@example.com")
+
+
+def test_a_verify_keeps_answering_false_on_a_failure_inside_a_200() -> None:
+    adapter, _, _ = zoho((200, {"status": {"code": 200}, "data": {"spfstatus": False}}))
+    assert adapter.verify_spf("example.com") is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (400, {"status": {"code": 400, "description": "Too Many Requests"}}),
+        (403, {"status": {"code": 403}, "data": {"moreInfo": "Access Denied"}}),
+        (200, {"status": {"code": 429, "description": "too many requests"}}),
+    ],
+)
+def test_a_throttle_named_in_the_answer(answer: tuple[int, Any]) -> None:
+    adapter, _, _ = zoho(answer)
+    with pytest.raises(ZohoThrottled, match="re-run"):
+        adapter.licenses()
+
+
+def test_a_broken_token_answer_isnt_called_a_revoked_credential() -> None:
+    clock = Clock()
+    answers = iter([Response(502, b"<html>")])
+    adapter = Zoho(SETTINGS, CREDENTIAL, lambda r: next(answers), clock.sleep, clock)
+    with pytest.raises(ZohoError) as caught:
+        adapter.licenses()
+    assert "502" in str(caught.value) and "revoked" not in str(caught.value)
+
+
+def test_a_redirected_token_request_fails() -> None:
+    clock = Clock()
+    transport = Scripted(clock, (302, {}))
+    adapter = Zoho(SETTINGS, CREDENTIAL, transport, clock.sleep, clock)
+    with pytest.raises(ZohoError, match="302"):
+        adapter.licenses()
+    assert len(transport.requests) == 1
+
+
+def test_an_http_exception_is_a_zoho_error() -> None:
+    clock = Clock()
+
+    def broken(request: Request) -> Response:
+        raise http.client.RemoteDisconnected("gone")
+
+    adapter = Zoho(SETTINGS, CREDENTIAL, broken, clock.sleep, clock)
+    with pytest.raises(ZohoError, match="could not reach"):
+        adapter.licenses()
+    with pytest.raises(ZohoError, match="could not reach"):
+        exchange_code("us", "id", CLIENT_SECRET, "grant-sentinel", broken)
+
+
+@pytest.mark.parametrize(
+    "answer", [{"status": {"code": 200}}, {"status": {"code": 200}, "data": {}}, ["x"]]
+)
+def test_an_unexpected_domain_answer_is_an_error(answer: Any) -> None:
+    adapter, _, _ = zoho((200, answer))
+    with pytest.raises(ZohoError):
+        adapter.domain("example.com")
