@@ -30,6 +30,7 @@ variables {
     owner        = "example-owner"
     repository   = "Example-Platform/platform"
     managed_by   = "Example-Tool"
+    tags         = { CostCenter = "platform" }
   }
 
   users = {
@@ -216,6 +217,11 @@ run "plans_both_sets" {
   assert {
     condition     = module.context.tags.ManagedBy == "Example-Tool" && module.context.tags.Project == "jaws" && module.context.tags.Repository == "Example-Platform/platform"
     error_message = "the tags follow the configuration's context, ManagedBy included (white-labelling)"
+  }
+
+  assert {
+    condition     = module.context.tags.CostCenter == "platform"
+    error_message = "the platform's own context.tags are in the provider's default tags, as on every jaws stack (docs/tagging.md)"
   }
 
   assert {

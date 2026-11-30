@@ -9,8 +9,8 @@ provider "aws" {
 }
 
 # The tags every jaws stack carries (docs/tagging.md), from the configuration's
-# context: Project is the name root, as the foundation's, and Repository the
-# hub that holds the configuration.
+# context: Project is the name root, as the foundation's, Repository the hub
+# that holds the configuration, and the platform's own context.tags under them.
 module "context" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/context"
   version = "0.3.0"
@@ -22,4 +22,5 @@ module "context" {
   organization = var.context.organization
   name_root    = var.context.name_root
   managed_by   = var.context.managed_by
+  extra_tags   = var.context.tags
 }
