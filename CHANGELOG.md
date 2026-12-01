@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.88.1](https://github.com/Jaws-Platform/jaws/compare/v0.88.0...v0.88.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **cli:** read the cost report's dates from the cli's clock, so its test can't age out ([#381](https://github.com/Jaws-Platform/jaws/issues/381)) ([ceb116d](https://github.com/Jaws-Platform/jaws/commit/ceb116d2b76f0dcd555ce4d2a3cf9d7e4c3a94c9))
+* **cli:** spell zoho's spf check as zoho takes it, and count already verified as verified ([#380](https://github.com/Jaws-Platform/jaws/issues/380)) ([e8cc598](https://github.com/Jaws-Platform/jaws/commit/e8cc5987abe7c7e252f3b08348c0fcda6edca8ba))
+
+
+### Documentation
+
+* **repo:** name JWall Engineering LLC as the copyright holder ([#378](https://github.com/Jaws-Platform/jaws/issues/378)) ([4c92e97](https://github.com/Jaws-Platform/jaws/commit/4c92e97e6375de50ab7370230415007c5e6189c8))
+
 ## [0.88.0](https://github.com/Jaws-Platform/jaws/compare/v0.87.1...v0.88.0) (2026-11-30)
 
 
