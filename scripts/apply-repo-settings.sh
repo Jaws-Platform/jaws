@@ -79,4 +79,20 @@ else
   echo "    created"
 fi
 
+echo "==> Environment publish: from main only, and only once the owner approves"
+# The deploy gate: every job that names publish waits for the owner's click. Whoever runs this
+# script (the owner) becomes the required reviewer and may approve their own deployments.
+owner_id="$(gh api user --jq .id)"
+gh api -X PUT "repos/$REPO/environments/publish" --input - >/dev/null <<JSON
+{ "reviewers": [{ "type": "User", "id": ${owner_id} }], "prevent_self_review": false,
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+JSON
+has_main="$(gh api "repos/$REPO/environments/publish/deployment-branch-policies" \
+  --jq '[.branch_policies[] | select(.name == "main")] | length')"
+if [[ "$has_main" == "0" ]]; then
+  gh api -X POST "repos/$REPO/environments/publish/deployment-branch-policies" \
+    -f name=main -f type=branch >/dev/null
+  echo "    added the main branch policy"
+fi
+
 echo "==> Done. Verify at https://github.com/$REPO/settings/rules"
