@@ -318,6 +318,11 @@ def _already_exists(document: Any) -> bool:
     return any("already exists" in part.lower() for part in _error_parts(document))
 
 
+def _already_verified(document: Any) -> bool:
+    """Zoho refuses to verify what it has already verified, with a 400 that says so."""
+    return any("already verified" in part.lower() for part in _error_parts(document))
+
+
 def _not_found(document: Any) -> bool:
     text = " ".join(_error_parts(document)).lower()
     return any(
@@ -588,45 +593,44 @@ class Zoho:
 
     # --- the domain ---------------------------------------------------------------------------
 
-    def _domain_mode(
-        self, domain: str, mode: str, action: str, check: bool = True, **extra: str
-    ) -> Any:
-        """A domain `mode`. A verify call passes `check=False`: its failed check is its answer."""
-        return self._ok(
-            "PUT",
-            f"{self._org}/domains/{domain}",
-            action,
-            {"mode": mode, **extra},
-            check_body=check,
+    def _domain_mode(self, domain: str, mode: str, action: str, **extra: str) -> Any:
+        """A domain `mode` that changes something: any failure is an error."""
+        return self._ok("PUT", f"{self._org}/domains/{domain}", action, {"mode": mode, **extra})
+
+    def _verify(self, domain: str, mode: str, action: str, field: str, **extra: str) -> bool:
+        """A verify `mode`: its failed check is its answer (False), and Zoho's refusal to
+        verify what it already has ("already verified", a 400) is a check that passed."""
+        status, document = self._call(
+            "PUT", f"{self._org}/domains/{domain}", action, {"mode": mode, **extra}
         )
+        if _already_verified(document):
+            return True
+        if not _ok_status(status):
+            raise self._fail(status, document, action)
+        return _parse_check(document, field)
 
     def verify_ownership(self, domain: str) -> bool:
-        document = self._domain_mode(domain, "verifyDomainByTXT", f"verify {domain}", False)
-        return _parse_check(document, "status")
+        return self._verify(domain, "verifyDomainByTXT", f"verify {domain}", "verificationStatus")
 
     def enable_hosting(self, domain: str) -> None:
         self._domain_mode(domain, "enableMailHosting", f"enable mail hosting for {domain}")
 
     def verify_mx(self, domain: str) -> bool:
-        document = self._domain_mode(domain, "verifyMxRecord", f"verify the MX of {domain}", False)
-        return _parse_check(document, "mxstatus")
+        return self._verify(domain, "verifyMxRecord", f"verify the MX of {domain}", "mxstatus")
 
     def verify_spf(self, domain: str) -> bool:
-        # The reference's text says `verifySpfRecord`, its sample `VerifySpfRecord`.
-        document = self._domain_mode(
-            domain, "verifySpfRecord", f"verify the SPF of {domain}", False
-        )
-        return _parse_check(document, "spfstatus")
+        # The reference's text says `verifySpfRecord` and its sample `VerifySpfRecord`; Zoho
+        # answers the first with "Invalid mode" (2026-11-30).
+        return self._verify(domain, "VerifySpfRecord", f"verify the SPF of {domain}", "spfstatus")
 
     def verify_dkim(self, domain: str, selector: DkimSelector) -> bool:
-        document = self._domain_mode(
+        return self._verify(
             domain,
             "verifyDkimKey",
             f"verify the DKIM selector {selector.selector} of {domain}",
-            False,
+            "dkimstatus",
             dkimId=selector.id,
         )
-        return _parse_check(document, "dkimstatus")
 
     def make_dkim_default(self, domain: str, selector: DkimSelector) -> None:
         self._domain_mode(

@@ -463,7 +463,7 @@ SELECTOR = DkimSelector("900000001", "mail1", "v=DKIM1; p=x", False, False)
         (
             lambda z: z.verify_spf("example.com"),
             "verify-spf-failed",
-            {"mode": "verifySpfRecord"},
+            {"mode": "VerifySpfRecord"},
             False,
         ),
         (
@@ -696,6 +696,44 @@ def test_already_exists_inside_a_200_is_already_done() -> None:
     adapter, _, _ = zoho((200, fixture("error-already-exists")))
     with pytest.raises(AlreadyDone):
         adapter.add_alias(mailbox(), "hello@example.com")
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda z: z.verify_ownership("example.com"),
+        lambda z: z.verify_mx("example.com"),
+        lambda z: z.verify_spf("example.com"),
+        lambda z: z.verify_dkim("example.com", SELECTOR),
+    ],
+)
+def test_already_verified_is_verified(call: Any) -> None:
+    # Zoho's live answer to verifying a domain it had already verified (2026-11-30).
+    answer = {
+        "status": {"code": 400, "description": "Invalid Input"},
+        "data": {"moreInfo": "Domain already verified"},
+    }
+    adapter, _, _ = zoho((400, answer))
+    assert call(adapter) is True
+
+
+def test_ownership_reads_verification_status() -> None:
+    answer = {
+        "status": {"code": 200, "description": "success"},
+        "data": {"verificationStatus": True},
+    }
+    adapter, _, _ = zoho((200, answer))
+    assert adapter.verify_ownership("example.com") is True
+
+
+def test_an_invalid_mode_is_still_an_error() -> None:
+    answer = {
+        "status": {"code": 400, "description": "Invalid Input"},
+        "data": {"moreInfo": "Invalid mode"},
+    }
+    adapter, _, _ = zoho((400, answer))
+    with pytest.raises(ZohoError):
+        adapter.verify_spf("example.com")
 
 
 def test_a_verify_keeps_answering_false_on_a_failure_inside_a_200() -> None:
