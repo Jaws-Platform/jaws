@@ -41,7 +41,8 @@ name: Platform upgrade
 #
 # The caller grants contents: read. It passes the App's client ID as app-client-id, a literal
 # or a vars. value, since a call's with: can't read secrets and the client ID isn't secret,
-# and the App's key as the secret app-private-key.
+# and the App's key as the secret UPGRADES_APP_PRIVATE_KEY (or, before a hub moves it into its
+# release environment, app-private-key).
 # The job runs in the hub's `release` environment, which deploys from main only, so the key can be
 # that environment's secret and no branch or pull request workflow reads it.
 
@@ -53,9 +54,12 @@ on:
         required: true
         type: string
     secrets:
+      UPGRADES_APP_PRIVATE_KEY:
+        description: Private key of the hub's upgrade App, a secret of the hub's release environment. Pass it under this same name; the job's environment supplies it.
+        required: false
       app-private-key:
-        description: Private key of the hub's upgrade App.
-        required: true
+        description: Private key of the hub's upgrade App, for a hub that still keeps it as a repository secret. UPGRADES_APP_PRIVATE_KEY wins when both are set.
+        required: false
 
 permissions: {}
 
@@ -77,7 +81,7 @@ jobs:
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ inputs.app-client-id }}
-          private-key: ${{ secrets.app-private-key }}
+          private-key: ${{ secrets.UPGRADES_APP_PRIVATE_KEY || secrets.app-private-key }}
       # The hub's own checkout comes first, and the tool's goes inside it, at .jaws-tool/. It is
       # of main, which the pull request is against, with every branch, so origin/jaws-upgrade is
       # there to compare with, and with the App's token, which the push uses.

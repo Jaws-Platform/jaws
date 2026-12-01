@@ -737,14 +737,18 @@ def test_the_upgrade_needs_an_app_that_may_change_workflows() -> None:
     assert client["required"] is True
     assert client["type"] == "string"
     assert "vars." in client["description"], "P5-R4: a literal or a vars. value, never a secret"
-    assert set(call["secrets"]) == {"app-private-key"}
-    assert call["secrets"]["app-private-key"]["required"] is True
+    # The key is a secret of the hub's `release` environment, named UPGRADES_APP_PRIVATE_KEY: an
+    # environment secret can't be called app-private-key, and the job's environment supplies it
+    # under the name the caller passes. app-private-key stays for a hub that hasn't moved it.
+    assert set(call["secrets"]) == {"UPGRADES_APP_PRIVATE_KEY", "app-private-key"}
+    assert call["secrets"]["UPGRADES_APP_PRIVATE_KEY"]["required"] is False
+    assert call["secrets"]["app-private-key"]["required"] is False
     token = _by_id("app-token")
     assert _steps().index(token) == 0
     assert token["uses"] == f"{APP_TOKEN}@v3", "the version every workflow pins"
     assert token["with"] == {
         "client-id": "${{ inputs.app-client-id }}",
-        "private-key": "${{ secrets.app-private-key }}",
+        "private-key": "${{ secrets.UPGRADES_APP_PRIVATE_KEY || secrets.app-private-key }}",
     }
     assert "continue-on-error" not in token, "GITHUB_TOKEN can't do this job: no fallback"
     assert "if" not in token
