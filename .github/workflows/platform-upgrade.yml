@@ -42,6 +42,8 @@ name: Platform upgrade
 # The caller grants contents: read. It passes the App's client ID as app-client-id, a literal
 # or a vars. value, since a call's with: can't read secrets and the client ID isn't secret,
 # and the App's key as the secret app-private-key.
+# The job runs in the hub's `release` environment, which deploys from main only, so the key can be
+# that environment's secret and no branch or pull request workflow reads it.
 
 on:
   workflow_call:
@@ -61,6 +63,9 @@ jobs:
   upgrade:
     name: Upgrade Jaws
     runs-on: ubuntu-latest
+    # The upgrade App's key is a secret of the hub's `release` environment, which deploys from main
+    # only, so no branch or pull request workflow can read it.
+    environment: release
     # The App's token does the writes, and a called job can't ask for more than its caller
     # grants.
     permissions:
