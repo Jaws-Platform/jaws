@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.0](https://github.com/Jaws-Platform/jaws/compare/v0.89.0...v0.90.0) (2026-12-01)
+
+
+### Features
+
+* **workflows:** read the hub's upgrade key from its release environment ([#386](https://github.com/Jaws-Platform/jaws/issues/386)) ([0fe62ff](https://github.com/Jaws-Platform/jaws/commit/0fe62ffacf0f1ac608c42200f005346f53d27504))
+
 ## [0.89.0](https://github.com/Jaws-Platform/jaws/compare/v0.88.1...v0.89.0) (2026-12-01)
 
 
