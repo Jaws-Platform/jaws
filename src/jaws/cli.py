@@ -2129,7 +2129,7 @@ def cost_report(
             raise ConfigError(f"--by must be workflow or profile: {by!r}")
         if project is None and by != "workflow":
             raise ConfigError("--by needs --project")
-        start, end = costs.period(datetime.now(UTC).date(), months)
+        start, end = costs.period(_now().date(), months)
         session = boto3.session.Session(region_name=costs.CE_REGION)
         with phase("preflight"):
             _, arn = aws.caller_identity(session.client("sts"))

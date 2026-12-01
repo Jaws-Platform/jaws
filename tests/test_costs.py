@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -304,7 +304,12 @@ def ce(monkeypatch: pytest.MonkeyPatch, bot_workspace: Path) -> FakeCE:
     return fake
 
 
-def test_cost_report_prints_the_account_and_its_untagged_spend(ce: FakeCE) -> None:
+def test_cost_report_prints_the_account_and_its_untagged_spend(
+    ce: FakeCE, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fake bill holds October 2026: two months back from November covers it, whatever
+    # today's date is.
+    monkeypatch.setattr(cli, "_now", lambda: datetime(2026, 11, 15, tzinfo=UTC))
     with _as_role(OWNER):
         result = CliRunner().invoke(cli.app, ["cost", "report", "--months", "2"])
     assert result.exit_code == 0, result.output
