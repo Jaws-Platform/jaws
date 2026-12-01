@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.0](https://github.com/Jaws-Platform/jaws/compare/v0.88.1...v0.89.0) (2026-12-01)
+
+
+### Features
+
+* **workflows:** run the hub's release please and upgrade in the release environment ([#384](https://github.com/Jaws-Platform/jaws/issues/384)) ([e4fc9d5](https://github.com/Jaws-Platform/jaws/commit/e4fc9d5dd97efc7855ef263300f76e4062698dd3))
+
 ## [0.88.1](https://github.com/Jaws-Platform/jaws/compare/v0.88.0...v0.88.1) (2026-12-01)
 
 
