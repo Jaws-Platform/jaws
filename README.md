@@ -713,7 +713,7 @@ product's own: its repository and its release. A platform's setup is its hub's.
 
 **From the conventions:**
 
-- Add repository secrets `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` (the full `.pem` contents).
+- Add `RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` (the full `.pem` contents) as secrets of the `release` environment, which deploys from `main` only and which `scripts/apply-repo-settings.sh` creates: run it first, so the `main`-only rule exists before a key goes in. Never as repository or organization secrets.
 - Install the `jaws-platform-release-bot` GitHub App on this repo with Contents read/write and Pull requests read/write.
 - After the first pull request is merged, run `scripts/apply-repo-settings.sh` to set merge methods, auto-delete of head branches, and the `main` ruleset.
 
