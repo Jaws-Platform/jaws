@@ -431,7 +431,9 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
         assert _environment(jobs[name]) == "prod", name
     assert jobs["live"]["permissions"] == {"contents": "read"}, "live takes no AWS role"
     assert _environment(jobs["live"]) == "prod", "the mover App's key is prod's alone"
-    assert _environment(jobs["release-please"]) is None
+    # The release App's key is the `release` environment's, which a hub deploys from main only, so
+    # no branch or pull request workflow can read it.
+    assert _environment(jobs["release-please"]) == "release"
 
 
 @pytest.mark.parametrize("workflow", [RELEASE, ROLLBACK])
@@ -937,11 +939,12 @@ def test_an_empty_build_output_stops_the_job(tmp_path: Path, name: str) -> None:
 
 def test_release_please_writes_with_the_app_s_token_only() -> None:
     """release-please.yml's job, but with contents: read: the App's token does the writes,
-    and a called job can't ask for more than its caller grants."""
+    and a called job can't ask for more than its caller grants. It also runs in the hub's
+    `release` environment, which holds the App's key and deploys from main only."""
     ours = job(RELEASE, "release-please")
     assert ours["permissions"] == {"contents": "read"}
     theirs = job("release-please.yml", "release-please")
-    assert ours == {**theirs, "permissions": {"contents": "read"}}
+    assert ours == {**theirs, "permissions": {"contents": "read"}, "environment": "release"}
 
 
 def test_a_release_or_rollback_is_never_cancelled() -> None:

@@ -800,3 +800,13 @@ def test_a_bump_takes_the_release_the_newest_step_found() -> None:
 def test_every_expression_reaches_a_script_through_env() -> None:
     for step in _steps():
         assert "${{" not in str(step.get("run", "")), step.get("id", step.get("name"))
+
+
+def test_the_upgrade_runs_in_the_release_environment() -> None:
+    """The upgrade App's key is the `release` environment's, which a hub deploys from main only, so
+    no branch or pull request workflow can read it."""
+    spec = _workflow()["jobs"]["upgrade"]
+    environment = spec.get("environment")
+    name = environment.get("name") if isinstance(environment, dict) else environment
+    if name != "release":
+        pytest.fail("the upgrade job doesn't run in the release environment", pytrace=False)

@@ -57,6 +57,8 @@ name: Platform release
 # passes the identity, the mover App's client ID (live-app-client-id), Release Please's
 # secrets RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY, and the mover App's key
 # LIVE_APP_PRIVATE_KEY under that same name, which is how a prod secret reaches the live job.
+# Release Please runs in the hub's `release` environment, which deploys from main only, so the
+# release App's secrets can be that environment's and no branch or pull request workflow reads them.
 
 on:
   workflow_call:
@@ -95,6 +97,9 @@ jobs:
     name: Release Please
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    # The release App's key is a secret of the hub's `release` environment, which deploys from main
+    # only, so no branch or pull request workflow can read it.
+    environment: release
     # The App's token does the writes, and a called job can't ask for more than its caller
     # grants.
     permissions:
