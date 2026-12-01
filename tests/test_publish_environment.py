@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 def test_the_publish_environment_waits_for_the_owner() -> None:
     """Every job that names `publish` waits for the owner's click: the owner who runs the script is
     its required reviewer, may approve their own deployments, and publishes from `main` only. It is
-    the deploy gate of the label-driven Claude tasks (JWall-Engineering/ai-automation, plan 03)."""
+    the deploy gate that keeps a collaborator with the write role from publishing."""
     script = (REPO_ROOT / "scripts" / "apply-repo-settings.sh").read_text()
     matched = re.search(
         r'environments/publish" --input - >/dev/null <<JSON\n(.*?)\nJSON\n', script, re.DOTALL
