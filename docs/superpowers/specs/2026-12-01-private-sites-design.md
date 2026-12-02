@@ -5,6 +5,7 @@
 - The first consumer is the owner's private internal site, in its own repository. Its pages are designed in that project after this ships, as the mirror spec left its consumer to its own project.
 - Calls marked **(my call)** were made by the author, not the owner. The owner reads them with this document and can change any of them. The ones that are hard to change later are also listed in [Questions for the owner](#questions-for-the-owner).
 - This builds the `readers` that the mirror spec ([2026-11-29-mirror-projects-design.md](2026-11-29-mirror-projects-design.md), "Later") reserved, for one kind of reader: a private site. Role readers stay for later.
+- *(Amended 2026-12-02.)* Plans 01 to 04 were built overnight. What the build found is marked *(Amended 2026-12-02 …)* where it changed this document. Plan 05, the Jaws integration, is written.
 
 ## Intent
 
@@ -34,7 +35,7 @@ So a private site is a site whose infrastructure is owned the way a mirror's is:
 4. **A document is read where it lives.** A mirror's files are served from the mirror bucket, scoped to the folders granted, and never copied.
 5. **It works for a private repository on GitHub's Free plan,** with no environment, no ruleset and no token but the job's own, as a mirror does.
 6. **It gets what every Jaws project gets:** derived names, the standard tags, least-privilege OIDC roles, and guardrails that live in the hub.
-7. **A sign-in is strong.** No self sign-up. MFA is required, and a passkey can be used.
+7. **A sign-in is strong.** No self sign-up, and MFA is required. *(Amended 2026-12-02, from the overnight build. The draft added "and a passkey can be used". For now a user signs in with a password and TOTP. Cognito allows `WEB_AUTHN` beside required MFA only when the pool's `FactorConfiguration` is `MULTI_FACTOR_WITH_USER_VERIFICATION`, and the AWS provider (6.74) can't set it. Passkeys are the follow-up Jaws-Platform/terraform-aws-jaws-private-site#9.)*
 
 ## Non-goals
 
@@ -68,7 +69,8 @@ So a private site is a site whose infrastructure is owned the way a mirror's is:
   - A function can't be deleted until CloudFront has removed its replicas, which takes hours.
 - **CloudFront Functions can't verify Cognito's tokens.** Cognito signs with RS256, and the CloudFront Functions runtime offers only hashes and HMAC.
 - **A cache behavior is chosen on the viewer's path, before the viewer-request function runs.** A URI the function rewrites is what the cache key and the origin see. The design leans on this to serve a mirror under a prefix of the site's own paths.
-- **Cognito passkeys bind to a relying party ID** derived from the sign-in domain. Changing the domain later means every user registers their passkeys again.
+- **Cognito passkeys bind to a relying party ID** derived from the sign-in domain. Changing the domain later means every user registers their passkeys again. *(Amended 2026-12-02: this binds once passkeys are on, follow-up #9. Until then a new sign-in domain costs a new certificate and Cognito domain, not anyone's passkeys.)*
+- **A Cognito custom domain needs its parent to resolve.** Cognito creates `sign-in.<zone>` only when `<zone>` has an A record, so the zone's apex needs one before the release that builds the pool. A public site at the apex gives it one. *(Amended 2026-12-02, from `user-pool`'s README.)*
 - **The foundation's apply role manages no CloudFront, ACM, Lambda or Cognito today.** `foundation/manage` covers IAM, Route 53 and S3. A private site needs a new catalog policy for the platform's roles.
 - **Every resource comes from a module family** pinned to an exact version (jaws AGENTS.md), so a private site is built in modules first. They go in a new family, `Jaws-Platform/jaws-private-site/aws` (repository `terraform-aws-jaws-private-site`), which leaves `jaws-static-site` and every public site untouched. *(Amended 2026-12-01, while planning, at the owner's request. The draft extended `jaws-static-site`.)*
 - **No owner values in product files.** This document, the docs and the tests use placeholders (`tests/test_no_owner_values.py`).
@@ -99,7 +101,7 @@ So a private site is a site whose infrastructure is owned the way a mirror's is:
 - **The project's role is `<name_root>-<project>-ci-sync`,** from the mirror's `ci-sync-role`. It is the only role a private site's repository can assume. *(Amended 2026-12-01, while planning. The draft named a new `ci-deploy` role. The mirror's sync role already trusts one branch and accepts one class of policy, so a private site reuses it, and `platform-role`'s existing `sync`.)*
 - **The edge function is `<name_root>-<project>-sign-in`,** with an execution role of `<name_root>-<project>-sign-in`.
 - **The platform's user pool is `<name_root>-sign-in`.** There is one for the platform, shared by every private site. **(my call)**
-- **The sign-in domain is `sign-in.<zone>`,** a Cognito custom domain in the platform's zone. **(my call)** Passkeys bind to it, so it is the one name here that is costly to change ([Questions](#questions-for-the-owner)).
+- **The sign-in domain is `sign-in.<zone>`,** a Cognito custom domain in the platform's zone. **(my call)** Passkeys bind to it, so it is the one name here that is costly to change ([Questions](#questions-for-the-owner)). *(Amended 2026-12-02: they will bind to it once passkeys are on, #9, so it is still the name to settle first.)*
 - **Each private site's Cognito group is its project key.**
 
 ### The hub's entries
@@ -142,6 +144,8 @@ The mirror's entry gains `readers`:
 
 - `readers` maps a private-site project on this platform to one or more folders of the mirror.
 - Each folder is a key prefix in the bucket: relative, ending in `/`, with no `..` segment, not the bucket's root, and no two of one reader's overlapping.
+- *(Amended 2026-12-02, from the overnight build.)* Each segment of a folder is made of `[A-Za-z0-9._-]` only, and none is `.` or `..`. A folder becomes a CloudFront path pattern, where `*` and `?` are wildcards, and an IAM resource in the mirror's bucket policy, and this is the one set every layer accepts. The registry, the `distribution` module and the sign-in function enforce it. `private-bucket`'s `cloudfront_readers` accepts a wider set today and will enforce it too (follow-up Jaws-Platform/terraform-aws-jaws-foundation#32).
+- *(Amended 2026-12-02.)* A private site serves at most 24 mirror folders in total, across all its mirrors: CloudFront's default quota of 25 cache behaviors, less the site's own.
 - A folder doesn't have to exist yet. It can be granted before its first document arrives.
 - A reader that isn't a `private-site` project is an error. Role readers are the mirror spec's later form, and would take another key.
 - Removing a folder from `readers` revokes it at the hub's release. The site's routes and the bucket policy both lose it.
@@ -163,18 +167,18 @@ Every cache behavior of a private site's distribution runs the edge function on 
 **Session lengths:** the ID token lasts 1 hour and the refresh token 12 hours. **(my call)** So a session ends at most 12 hours after its sign-in, and a user removed from the pool loses access within an hour of the hub's release. An administrator can end a session at once with Cognito's global sign-out, which `docs/private-sites.md` documents.
 
 **URI rewrites,** after the check:
-- On the site's own behavior: `/dir/` becomes `/dir/index.html`, and `/dir` without an extension becomes `/dir/index.html`, as the static-site module's CloudFront Function does today.
+- On the site's own behavior: `/dir/` becomes `/dir/index.html`, and `/dir` without an extension becomes `/dir/index.html`, as the static-site module's CloudFront Function does today. *(Amended 2026-12-02: `/` becomes `/index.html` too. The distribution has no `default_root_object`. The function rewrites a listing to the mirror bucket's root, `/`, and a root object applied after that rewrite would turn every listing into a `GetObject` of `index.html`.)*
 - On a mirror's behavior: the prefix `/files/<mirror>/` is removed, so the origin sees the mirror's own key.
-- On a mirror's behavior, for a path ending in `/`: a listing ([below](#listing-a-folder)).
+- On a mirror's behavior, for a path ending in `/`: a listing ([below](#listing-a-folder)). *(Amended 2026-12-02: a recursive one. The query is `list-type=2&prefix=<folder>`, plus the viewer's `continuation-token` if it sent one, with no `delimiter`.)*
 
 **Every response** gets a response headers policy: the managed security headers, plus `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`, both overriding the origin's. **(my call)** CloudFront may still cache the site's own pages at the edge, because the check runs before the cache. Mirror behaviors don't cache at all ([below](#serving-a-mirror)).
 
 ### Serving a mirror
 
 For each mirror that names the site in `readers`, the distribution gains:
-- **An origin** for the mirror's bucket, with its own origin access control, and no origin path.
-- **A cache behavior for each granted folder,** on the path `/files/<mirror>/<folder>*`, for example `/files/paperwork/documents/formation/*`. A request under the mirror but outside every granted folder matches no mirror behavior. It falls to the site's default behavior and gets the site's 404. **(my call: the `/files/<mirror>/` prefix keeps two mirrors with the same folder names apart, and keeps a mirror's paths out of the site's own)**
-- **Caching is off** on those behaviors (the managed `CachingDisabled` policy). A replaced document is never served stale, and a document is read rarely enough that the cache saves nothing.
+- **An origin** for the mirror's bucket, with its own origin access control, and no origin path. *(Amended 2026-12-02: the origin access control is named `<bucket>/files/<key>`, where `<bucket>` is the site's bucket, `<name_root>-<project>`, and `<key>` the mirror's project key. Names are unique in the account and at most 64 characters, and no bucket name or key holds a `/`, so no two collide. The site's own is `<bucket>/prod`.)*
+- **A cache behavior for each granted folder,** on the path `/files/<mirror>/<folder>*`, for example `/files/paperwork/documents/formation/*`. A request under the mirror but outside every granted folder matches no mirror behavior. It falls to the site's default behavior and gets the site's 404. **(my call: the `/files/<mirror>/` prefix keeps two mirrors with the same folder names apart, and keeps a mirror's paths out of the site's own)** *(Amended 2026-12-02: there is no custom error page, so "the site's 404" is S3's own error. CloudFront fetches a custom error page without running viewer-request functions, so the page would be served to anyone. A site that wants a friendly 404 renders it client-side.)*
+- **Caching is off** on those behaviors (the managed `CachingDisabled` policy). A replaced document is never served stale, and a document is read rarely enough that the cache saves nothing. *(Amended 2026-12-02: errors included. A mirror behavior caches no error response, and the distribution has no custom error response that would set an error caching time, so a document uploaded a moment after a miss is served at once.)*
 
 The mirror's bucket policy gains, for each reader:
 - `s3:GetObject` on `arn:aws:s3:::<mirror bucket>/<folder>*` for each granted folder, to the principal `cloudfront.amazonaws.com`, on the condition that `AWS:SourceArn` is that site's distribution.
@@ -192,6 +196,7 @@ A site needs to know which documents a folder holds, and a reader may not see th
 - The edge function rewrites it to the bucket's root, with the query `list-type=2&prefix=<folder>&delimiter=/`, carrying any `continuation-token` the viewer sent and dropping every other query parameter.
 - The origin access control signs that as `ListObjectsV2`, and the bucket policy's prefix condition allows it.
 - The site's pages fetch the listing and render it. Its response is S3's XML: key names, sizes, ETags and dates.
+- *(Amended 2026-12-02, from the overnight build: listings are recursive. The query is `list-type=2&prefix=<folder>`, plus the viewer's `continuation-token` if it sent one, and no `delimiter`. A listing returns every key under the granted folder, its sub-folders' included, in pages of up to 1,000 keys, and a site groups the keys by path itself. The draft's `delimiter=/` showed a sub-folder only as a common prefix, which the site could see but never list, since the function lists only a granted folder itself. The distribution's listing origin request policy still forwards `delimiter`, which is harmless: the function never sends one.)*
 
 This keeps listing behind the same check and the same folder boundary, with no extra function or role. It is unproven ([below](#not-yet-proven)). If S3 or CloudFront won't sign or allow it, the fallback is a second Lambda@Edge function on origin request for listing paths, with its own role holding the same prefix-scoped `s3:ListBucket`. Its 1 MB response limit is ample for a folder.
 
@@ -200,11 +205,11 @@ This keeps listing behind the same check and the same folder boundary, with no e
 **Once for the platform,** when any private site exists, in a new `foundation/sign-in.tf`:
 - **The user pool `<name_root>-sign-in`,** on Cognito's Essentials tier:
   - Admin-only creation, so no self sign-up.
-  - MFA required: TOTP, or a passkey where Cognito counts it as MFA.
-  - Passkeys allowed, with the relying party ID set from the sign-in domain.
+  - MFA required: TOTP, or a passkey where Cognito counts it as MFA. *(Amended 2026-12-02: TOTP only, for now. See goal 7.)*
+  - Passkeys allowed, with the relying party ID set from the sign-in domain. *(Amended 2026-12-02: not yet. The password is the only first factor, and the pool has no WebAuthn configuration until follow-up #9.)*
   - Email as the recovery channel, through Cognito's default sender.
   - Deletion protection on, and `prevent_destroy`.
-- **The custom domain `sign-in.<zone>`** for Cognito's managed login, with its ACM certificate in `us-east-1` and its alias record in the platform's zone.
+- **The custom domain `sign-in.<zone>`** for Cognito's managed login, with its ACM certificate in `us-east-1` and its alias record in the platform's zone. *(Amended 2026-12-02: the zone's apex must already have an A record. See Constraints.)*
 - **A user for each user named by any private site's `sign_in`.** Its user name is the `aws.access.users` key and its email is that entry's. Cognito sends the invitation with a temporary password. A user whom no site names any longer is deleted at the next release, and the plan names them.
 - **A group for each private site,** with the site's `sign_in.users` as members.
 
@@ -217,12 +222,13 @@ This keeps listing behind the same check and the same folder boundary, with no e
   - The authorization code grant only.
   - Callback `https://<domain>/_auth/callback`, and sign-out URL `https://<domain>/`.
   - The token lengths above.
-- **The edge function `<name_root>-<project>-sign-in`:** Node.js, from the module's source, with a configuration file baked into its package. The file holds the pool's ID and region, the client's ID, the sign-in domain, the site's group and domain, and each mirror's granted folders, so that it rewrites only paths the distribution routes to a mirror. A new version is published whenever the package changes. Its execution role allows writing logs and nothing else.
+- **The edge function `<name_root>-<project>-sign-in`:** Node.js, from the module's source, with a configuration file baked into its package. *(Amended 2026-12-02: the runtime is `nodejs24.x`, which Lambda@Edge supports and Lambda supports until 2028-04-30. After that date a change to the function's configuration, such as a granted folder or a domain, can't be deployed unless the module moves the function to a newer runtime.)* The file holds the pool's ID and region, the client's ID, the sign-in domain, the site's group and domain, and each mirror's granted folders, so that it rewrites only paths the distribution routes to a mirror. A new version is published whenever the package changes. Its execution role allows writing logs and nothing else.
 - **The distribution,** through the family's `distribution`:
   - The bucket's `prod/` as its default origin.
   - The edge function on viewer request for every behavior. It also does the index rewrite that a public site's CloudFront Function does.
   - The mirror origins and behaviors above.
   - The private response headers policy.
+  - *(Amended 2026-12-02.)* No custom error responses and no `default_root_object`. See "Serving a mirror" and the URI rewrites above.
 - **The certificate and alias records** for `domain`, as a site has today.
 - **The sync role `<name_root>-<project>-ci-sync`,** below.
 
@@ -234,7 +240,7 @@ The foundation already holds every input: the registry for the site, its users a
 |---|---|---|---|
 | A signed-in user in the site's group | read, through CloudFront | read the granted folders, through CloudFront | nothing |
 | Anyone else, through the site's domain | nothing: a redirect to sign in | nothing | nothing |
-| The project's `ci-sync`, from its `main` | add, replace and remove under `prod/`; never read | nothing | create invalidations on its own distribution only |
+| The project's `ci-sync`, from its `main` | add, replace and remove under `prod/`; never read | nothing | create invalidations on its own distribution only; list every distribution's metadata *(Amended 2026-12-02)* |
 | The site's distribution | read `prod/` | read and list the granted folders | n/a |
 | The edge function's role | nothing | nothing | write its own logs |
 | The platform's plan role, from the hub's pull requests | can list | can list | read |
@@ -245,8 +251,9 @@ The foundation already holds every input: the registry for the site, its users a
   - `s3:ListBucket` on the bucket, under `prod/`;
   - `s3:PutObject` and `s3:DeleteObject` on `prod/*`;
   - `cloudfront:CreateInvalidation` on the site's distribution, named by its exact ARN. *(Amended 2026-12-01: the draft matched it by the `Project` tag, but a resource the foundation builds carries the foundation's tags, as the mirror spec found.)*
+  - *(Amended 2026-12-02, the controller's ruling while planning 05.)* `cloudfront:ListDistributions` on `*`, as the statement `FindSiteDistribution`, so the deploy can find its distribution's ID: no role the project can assume reads the foundation's outputs. The action takes no resource, so the role can read the metadata of every distribution in the account, such as aliases, origins and settings, but never an object. `CreateInvalidation` stays pinned to the one ARN.
   - and the hub image's pull grant.
-- **What an unprotected `main` reaches.** Anyone who can push to the repository's `main` can replace the site's pages. They can't read a document they couldn't already, add a user, open a folder, or switch the sign-in off. On a site with one author, the owner accepts this as for the mirror ([Questions](#questions-for-the-owner)).
+- **What an unprotected `main` reaches.** Anyone who can push to the repository's `main` can replace the site's pages. They can't read a document they couldn't already, add a user, open a folder, or switch the sign-in off. On a site with one author, the owner accepts this as for the mirror ([Questions](#questions-for-the-owner)). *(Amended 2026-12-02: "can't read a document they couldn't already" is false. A site's pages run as same-origin script with the signed-in visitor's session. So whoever can push the site's `main` can publish a page that reads every folder granted to the site, and sends it anywhere, the next time a signed-in user opens it. The same holds for an HTML file in a granted mirror folder, which whoever can push the mirror's `main` controls. They still can't add a user, open a folder or switch the sign-in off. A CSP sandbox on mirror responses is Jaws-Platform/terraform-aws-jaws-private-site#14, for the owner to decide.)*
 - **The platform's roles** need two new catalog policies, `private-site/read` for the plan role and `private-site/manage` for the apply role. It covers CloudFront distributions, origin access controls, response headers policies and functions; ACM certificates; Lambda functions and their replication; Cognito user pools, domains, clients, users and groups; and `iam:PassRole` for the edge function's role. Each is scoped to `<name_root>-*` names or the platform's tags wherever the service allows. Cognito pools, clients and distributions have IDs, not names, so the builder scopes by tag where IAM supports it and documents what it can't scope.
 
 ### The project's file
@@ -280,6 +287,7 @@ private_site: {}
 - It runs only at the head of `main`, with the mirror sync's stale-run check, so a re-run of an old run can't move the site backwards.
 - It refuses an artifact with files under `files/`, and a symbolic link.
 - It runs no Terraform.
+- *(Amended 2026-12-02.)* It finds its distribution as the one whose aliases hold the site's `domain`, paging through `ListDistributions`. With none, or more than one, it stops before it uploads anything.
 
 ### The workflow
 
@@ -332,14 +340,14 @@ A test holds each.
 
 By hand, and documented, as for a mirror. **(my call)**
 - Removing the entry deletes the distribution, the role and the app client. The function can't be deleted until CloudFront drops its replicas, so the first release may fail on it, and a later one finishes. `docs/private-sites.md` says so.
-- The bucket keeps `prevent_destroy`, as a site's does. The owner releases it from the foundation's state first.
+- The bucket keeps `prevent_destroy`, which `site-bucket` hard-codes. The owner releases it from the foundation's state first. *(Amended 2026-12-02: the draft said "as a site's does". A public site's bucket doesn't hard-code it.)*
 - Removing the last private site leaves the user pool in place, because it has deletion protection. Deleting it is the owner's choice.
 
 ### Docs
 
 - A new `docs/private-sites.md` covers:
   - the type, the hub's entry and the project's file;
-  - the sign-in, from the user's side: the invitation, the first sign-in, setting up MFA and a passkey;
+  - the sign-in, from the user's side: the invitation, the first sign-in, setting up MFA and a passkey *(Amended 2026-12-02: setting up TOTP; a passkey once #9 lands)*;
   - who can do what;
   - granting a mirror folder;
   - ending a session at once;
@@ -356,7 +364,7 @@ By hand, and documented, as for a mirror. **(my call)**
    - `user-pool`: the pool, the domain and its certificate, users and groups.
    - `sign-in-function`: the function's source, package, role and version, and the app client.
    - The root module: one private site, composing `site-bucket`, `sign-in-function` and `distribution` against a pool.
-   - Release 0.1.0, and publish to the Registry.
+   - Release 0.1.0, and publish to the Registry. *(Amended 2026-12-02: 0.1.0 shipped the empty scaffold, so the modules release as 0.2.0.)*
 2. **`terraform-aws-jaws-foundation`:** `private-bucket` gains CloudFront readers, folder-scoped for `GetObject` and prefix-scoped for `ListBucket`. Release.
 3. **`terraform-aws-jaws-ci`:** the policies `private-site/deploy` (class `sync`, accepted by `ci-sync-role`), `private-site/read` and `private-site/manage`. Release.
 4. **`jaws`:**
@@ -366,7 +374,7 @@ By hand, and documented, as for a mirror. **(my call)**
    - The docs and the tests, the fixture included.
    - Release.
 5. **The hub:** take that release through its upgrade pull request, add the caller, and update the counts its AGENTS.md and tests hold. The owner adds the private site's entry, its users and the mirror's readers. The hub's release then builds the pool, the site and its access.
-6. **The owner, once:** accept the invitation, sign in, and register MFA and a passkey.
+6. **The owner, once:** accept the invitation, sign in, and register MFA and a passkey. *(Amended 2026-12-02: register TOTP. A passkey follows #9.)*
 7. **The consumer:** the internal site's repository, its pages and its deploy workflow, designed in that project. It adds its workflow after step 5's release, once its role exists.
 
 ## Questions for the owner
@@ -374,7 +382,7 @@ By hand, and documented, as for a mirror. **(my call)**
 Each has a default above. These are the ones that are hard to change later or that set the risk. **The owner took every default on 2026-12-01.**
 
 1. **The type's name.** A new type `private-site` (default), or a `private: true` flag on `site`. A flag reads well in the hub, but a private site shares almost nothing with a site's stack, roles or workflows.
-2. **The sign-in domain.** `sign-in.<zone>` (default). Passkeys registered there are lost if it changes.
+2. **The sign-in domain.** `sign-in.<zone>` (default). Passkeys registered there are lost if it changes. *(Amended 2026-12-02: once passkeys are on, #9. Until then nothing registered is lost.)*
 3. **Session length.** At most 12 hours before a fresh sign-in (default), and removal taking effect within an hour.
 4. **Deploying from an unprotected `main`.** Accept it, as for the mirror (default). The alternatives are a paid GitHub plan that protects `main` for private repositories, or a public repository for the site's code. With documents served from the mirror, the code may hold nothing sensitive, but the site's own pages might.
 5. **The first grants.** Which mirror folders the internal site reads first. The category layout suggests public-record folders before any financial one.
@@ -384,7 +392,7 @@ Each has a default above. These are the ones that are hard to change later or th
 - **The edge function's code layout and dependencies.** Hand-written JWT and PKCE handling, or a small library such as `aws-jwt-verify`, bundled.
 - **How the package is built in Terraform** (`archive_file`, or a pre-built artifact in the module), and how the configuration file reaches it.
 - **Log retention for the edge function's regional log groups,** which Lambda creates on first use.
-- **The exact Cognito settings** for passkeys and MFA together, the invitation's wording, and whether the Cognito-hosted pages need any branding.
+- **The exact Cognito settings** for passkeys and MFA together, the invitation's wording, and whether the Cognito-hosted pages need any branding. *(Amended 2026-12-02: settled for now as goal 7 says.)*
 - **How `private-site/manage` scopes Cognito and CloudFront actions,** and a note of what it can't scope.
 - **The tests' layout,** and the exit codes, which follow the CLI's existing ones.
 - **Commit scopes.** The existing ones should fit (`cli`, `foundation`, `workflows`, `repo`).
@@ -392,8 +400,8 @@ Each has a default above. These are the ones that are hard to change later or th
 ## Not yet proven
 
 - **Listing through the origin access control.** That CloudFront signs `GET /?list-type=2&prefix=…` to the bucket's root for a behavior whose path isn't `/`, after the function rewrites the URI, and that S3 honors the `s3:prefix` condition for the CloudFront service principal. The first build proves it, or takes the fallback above.
-- **Cognito's passkey relying party ID on a custom domain,** and whether a passkey sign-in satisfies required MFA.
-- **The AWS provider's coverage** of the user pool's Essentials tier, passkey settings and managed login.
+- **Cognito's passkey relying party ID on a custom domain,** and whether a passkey sign-in satisfies required MFA. *(Amended 2026-12-02: answered from AWS's documentation while building `user-pool`. With managed login, the relying party ID defaults to the custom domain. A passkey satisfies required MFA only when `FactorConfiguration` is `MULTI_FACTOR_WITH_USER_VERIFICATION`. Neither was tried against a live pool, and passkeys wait for #9.)*
+- **The AWS provider's coverage** of the user pool's Essentials tier, passkey settings and managed login. *(Amended 2026-12-02: 6.74 covers the Essentials tier, `web_authn_configuration` and managed login version 2. It has no `FactorConfiguration`, which is why goal 7 changed.)*
 - **Cost.** Cognito's Essentials pricing and free tier, read from AWS's pages when building.
 - **Lambda@Edge's latency** on a cold start, including the JWKS fetch.
 - **The deploy role from a private Free repository's `main`.** The mirror's `ci-sync` proves the same trust first.
