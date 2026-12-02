@@ -197,8 +197,18 @@ jobs:
 - It lists `prod/` only, uploads what changed (the same bytes are the same ETag),
   uploads HTML last, and deletes last. A failed upload stops before any delete or
   invalidation. A delete S3 reports errors for exits non-zero, naming the keys.
-- It invalidates the paths it changed, percent-encoded and never as a wildcard, or
-  `/*` past 100 paths. A deploy that changes nothing invalidates nothing.
+- It invalidates the paths it changed: every key it uploaded or deleted, and for a
+  changed `<dir>/index.html` also `/<dir>/` and `/<dir>`, which the edge function
+  serves it at. The root `index.html` also invalidates `/`. A deploy that changes
+  nothing invalidates nothing.
+- A path percent-encodes only what CloudFront's guide asks: non-ASCII characters, as
+  UTF-8, control characters and RFC 1738's unsafe characters (a space,
+  `"#%<>[\]^{|}` and the backtick). Everything else stays literal, `*` included, so a
+  key ending in `*` works as a CloudFront wildcard, which only widens the
+  invalidation.
+- A changed key holding `~` or `?` makes the deploy invalidate `/*`: CloudFront
+  refuses a `~`, encoded or not, and reads a `?` as the start of a query string. Past
+  100 paths, the deploy invalidates `/*` too.
 - **`/files/` is reserved in the artifact.** The distribution routes
   `/files/<mirror>/<folder>` to the mirrors, so the site's own files never go there.
 - **A failed invalidation** fails the run after the uploads and deletes, which stand,
@@ -210,7 +220,10 @@ jobs:
   `aws cloudfront create-invalidation --distribution-id <id> --paths "/*"`. The ID is
   `distribution_id` in the foundation's `private_sites` output, or the entry of
   `aws cloudfront list-distributions` whose aliases hold the site's domain. The sync
-  role can invalidate only its own distribution, and only from CI.
+  role can invalidate only its own distribution, and only from CI. The same
+  administrator `create-invalidation` applies after a failed upload or delete, because
+  a re-run finds the files uploaded before the failure unchanged and doesn't
+  invalidate them.
 
 ## The sign-in, from the user's side
 
