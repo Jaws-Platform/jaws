@@ -1,6 +1,6 @@
 # jaws (Jaws): the CLI, a pinned Terraform, and every stack (site, bot,
 # databricks-account, databricks-workspace and the platform's foundation,
-# monitoring, data-access and identity) with their modules and providers
+# monitoring, data-access, identity and accounts) with their modules and providers
 # vendored. Only the S3 backend touches the network at run time. One image,
 # `generic`, with no configuration inside: a platform's image is built FROM it
 # and adds its own.
@@ -66,18 +66,20 @@ COPY --from=terraform /tmp/terraform/terraform /usr/local/bin/terraform
 # Fetch the library modules and mirror the providers so run-time init is offline,
 # from the vendored modules and the mirror. The unpacked copies that `init`
 # leaves under .terraform/providers are the single largest thing in the image and
-# run time never reads them, so they go. The modules stay.
+# run time never reads them, so they go. The modules stay. A stack that calls no
+# module (accounts/) has no .terraform/modules to trim.
 COPY stacks /opt/jaws/stacks
 COPY foundation /opt/jaws/stacks/foundation
 COPY monitoring /opt/jaws/stacks/monitoring
 COPY data-access /opt/jaws/stacks/data-access
 COPY identity /opt/jaws/stacks/identity
+COPY accounts /opt/jaws/stacks/accounts
 RUN for stack in /opt/jaws/stacks/*/; do \
       cd "$stack" \
       && terraform init -backend=false -input=false \
       && terraform providers mirror /opt/jaws/plugins \
       && rm -rf .terraform/providers \
-      && find .terraform/modules -type d \( -name .git -o -name examples -o -name tests -o -name docs \) -prune -exec rm -rf {} + \
+      && { [ ! -d .terraform/modules ] || find .terraform/modules -type d \( -name .git -o -name examples -o -name tests -o -name docs \) -prune -exec rm -rf {} +; } \
       || exit 1; \
     done
 

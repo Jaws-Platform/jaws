@@ -17,6 +17,7 @@ PARALLEL = [
     "data-access/tests/data_access.tftest.hcl",
     "monitoring/tests/monitoring.tftest.hcl",
     "release-infra/tests/release_infra.tftest.hcl",
+    "accounts/tests/accounts.tftest.hcl",
 ]
 
 RUN = re.compile(r'^run "([^"]+)" \{\n(.*?)^\}', re.M | re.S)
