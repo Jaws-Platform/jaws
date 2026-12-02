@@ -108,6 +108,75 @@ _GITHUB_OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 
 AccountType = Literal["management", "development", "staging", "production"]
 
+#: The alternate contacts AWS keeps for every account, as `aws.contacts` and an
+#: account's `contacts` name them.
+CONTACT_TYPES: tuple[str, ...] = ("billing", "security", "operations")
+#: The characters AWS accepts in an alternate contact's phone number.
+_CONTACT_PHONE = re.compile(r"^[\s0-9()+-]+$")
+
+
+class AlternateContact(_Section):
+    """One alternate contact of an account. AWS requires all four fields, and
+    these are its length limits (PutAlternateContact)."""
+
+    name: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=50)
+    email: str = Field(max_length=254)
+    phone: str = Field(min_length=1, max_length=25)
+
+    @field_validator("name", "title")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _check_emails((value,))[0]
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str) -> str:
+        if not _CONTACT_PHONE.fullmatch(value) or not any(c.isdigit() for c in value):
+            raise ValueError(
+                f"{value!r} is not a phone number: digits, spaces and the characters + - ( )"
+            )
+        return value
+
+
+class AlternateContacts(_Section):
+    """The alternate contacts Jaws manages (`aws.contacts`, or an account's
+    `contacts`). Each type is optional: one left out is not managed, never cleared."""
+
+    billing: AlternateContact | None = None
+    security: AlternateContact | None = None
+    operations: AlternateContact | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_null_type(cls, data: Any) -> Any:
+        # `security: null` is kept free for an explicit deletion, should one ever be
+        # needed (docs/identity.md); until then it is refused rather than read as unset.
+        if isinstance(data, dict):
+            for kind in CONTACT_TYPES:
+                if kind in data and data[kind] is None:
+                    raise ValueError(
+                        f"{kind} is null: set all four fields, or leave {kind} out to "
+                        "leave that contact unmanaged"
+                    )
+        return data
+
+    def managed(self) -> dict[str, AlternateContact]:
+        """The set contacts, by type, in CONTACT_TYPES order."""
+        found: dict[str, AlternateContact] = {}
+        for kind in CONTACT_TYPES:
+            contact = getattr(self, kind)
+            if contact is not None:
+                found[kind] = contact
+        return found
+
 
 class OrganizationAccount(_Section):
     """One account of a grouped registry (`aws.organizations.<organization>.<type>`):
@@ -121,6 +190,8 @@ class OrganizationAccount(_Section):
         pattern=r"^arn:aws:iam::\d{12}:role/aws-reserved/sso\.amazonaws\.com/AWSReservedSSO_[A-Za-z0-9_-]+$",
     )
     description: str | None = None
+    #: This account's own alternate contacts, each over `aws.contacts` of its type.
+    contacts: AlternateContacts | None = None
 
     @model_validator(mode="after")
     def _admin_role_is_in_the_account(self) -> Self:
@@ -287,6 +358,8 @@ class AwsSection(_Section):
         str, Annotated[dict[AccountType, OrganizationAccount], Field(min_length=1)]
     ] = {}
     access: AccessSection | None = None
+    #: The platform's default alternate contacts, for every account in the registry.
+    contacts: AlternateContacts | None = None
 
     @field_validator("accounts")
     @classmethod
@@ -393,7 +466,9 @@ class AwsSection(_Section):
         if self.accounts:
             return dict(self.accounts)
         return {
-            f"{organization}/{account_type}": Account(type=account_type, **account.model_dump())
+            f"{organization}/{account_type}": Account(
+                type=account_type, **account.model_dump(exclude_unset=True)
+            )
             for organization, accounts in self.organizations.items()
             for account_type, account in accounts.items()
         }
@@ -424,6 +499,25 @@ class AwsSection(_Section):
     def of_type(self, account_type: str) -> dict[str, Account]:
         """The registry's accounts of one type, by name, in file order."""
         return {n: a for n, a in self.registry.items() if a.type == account_type}
+
+    def alternate_contacts(self) -> dict[str, dict[str, AlternateContact]]:
+        """The alternate contacts Jaws manages, by account name and contact type.
+
+        An account's contact of a type is its own `contacts.<type>`, else
+        `aws.contacts.<type>`, else unmanaged. An account with none managed is left
+        out, and with no `contacts` anywhere this is empty: nothing is managed."""
+        default = self.contacts.managed() if self.contacts else {}
+        found: dict[str, dict[str, AlternateContact]] = {}
+        for name, account in self.registry.items():
+            own = account.contacts.managed() if account.contacts else {}
+            resolved = {
+                kind: own.get(kind) or default[kind]
+                for kind in CONTACT_TYPES
+                if kind in own or kind in default
+            }
+            if resolved:
+                found[name] = resolved
+        return found
 
 
 #: The tag keys that a project file, jaws, the modules, Databricks or a task set
