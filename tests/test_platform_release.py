@@ -71,9 +71,10 @@ IDENTITY = {
     "account-id": "${{ inputs.account-id }}",
     "name-root": "${{ inputs.name-root }}",
 }
-#: The mover App's key: a secret of the hub's prod environment alone, which deploys only from
-#: main, so no workflow on another branch can read it. The caller passes it under this same
-#: name, and only a job that runs in prod receives it.
+#: The mover App's key: a secret of the hub's prod-rollout environment (the release's live job)
+#: and of prod (the rollback), which both deploy only from main, so no workflow on another
+#: branch can read it. The caller passes it under this same name, and only a job that runs in
+#: one of them receives it.
 LIVE_KEY = "LIVE_APP_PRIVATE_KEY"
 #: The mover App's token is minted from exactly its client ID and its key.
 MINTED = {
@@ -401,7 +402,7 @@ def test_current_moves_only_after_the_foundation_s_apply() -> None:
     assert set(_needs(current)) == {"image", "apply"}
     assert "needs.apply.result == 'success'" in str(current["if"])
     assert _needs(live) == ["image", "current"]
-    assert _environment(current) == "prod"
+    assert _environment(current) == "prod-rollout"
 
     role = _one(RELEASE, "current", ROLE)
     assert role["with"] == {**IDENTITY, "role": "apply", "project": "infra"}
@@ -428,9 +429,18 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
     assert job(RELEASE, "image")["outputs"]["tag"] == "${{ needs.release-please.outputs.tag_name }}"
     for name in ("image", "apply", "monitoring-apply", "email-apply", "current"):
         assert jobs[name]["permissions"] == {"contents": "read", "id-token": "write"}, name
-        assert _environment(jobs[name]) == "prod", name
     assert jobs["live"]["permissions"] == {"contents": "read"}, "live takes no AWS role"
-    assert _environment(jobs["live"]) == "prod", "the mover App's key is prod's alone"
+    # One approval per release: the foundation's apply alone runs in prod, whose reviewer
+    # approves it. The rest roll out in prod-rollout, main-only and without a reviewer.
+    assert {name: _environment(spec) for name, spec in jobs.items()} == {
+        "release-please": "release",
+        "image": "prod-rollout",
+        "apply": "prod",
+        "current": "prod-rollout",
+        "live": "prod-rollout",
+        "monitoring-apply": "prod-rollout",
+        "email-apply": "prod-rollout",
+    }
     # The release App's key is the `release` environment's, which a hub deploys from main only, so
     # no branch or pull request workflow can read it.
     assert _environment(jobs["release-please"]) == "release"
@@ -494,10 +504,11 @@ def test_the_live_move_mints_its_token_from_exactly_those(workflow: str, name: s
     assert _position(workflow, name, token) < _position(workflow, name, move)
 
 
-def test_only_a_job_in_prod_reads_the_mover_app_s_key() -> None:
-    """A job outside prod receives the key empty, and a repository secret of that name would
-    reach every branch's workflows, which could then move live. So only the two jobs that move
-    live read it, both in prod, and no other workflow names it."""
+def test_only_the_two_movers_read_the_mover_app_s_key() -> None:
+    """A job outside the key's environments receives it empty, and a repository secret of that
+    name would reach every branch's workflows, which could then move live. So only the two jobs
+    that move live read it, the release's in prod-rollout and the rollback's in prod, and no
+    other workflow names it."""
     readers = [
         (path.name, name)
         for path in sorted(WORKFLOWS.glob("*.yml"))
@@ -505,8 +516,10 @@ def test_only_a_job_in_prod_reads_the_mover_app_s_key() -> None:
         if LIVE_KEY in json.dumps(spec)
     ]
     assert sorted(readers) == sorted(LIVE_MOVERS)
-    for workflow, name in readers:
-        assert _environment(job(workflow, name)) == "prod", f"{workflow}: {name}"
+    assert {(w, n): _environment(job(w, n)) for w, n in readers} == {
+        (RELEASE, "live"): "prod-rollout",
+        (ROLLBACK, "rollback"): "prod",
+    }
 
 
 @pytest.mark.parametrize(("workflow", "name"), LIVE_MOVERS)
@@ -526,7 +539,8 @@ def test_a_missing_mover_key_stops_the_job_and_says_where_it_goes(
     assert ran.result.returncode != 0
     (error,) = _errors(ran)
     assert error.startswith(f"::error::{LIVE_KEY} is empty"), error
-    assert "prod environment" in error and "same name" in error, error
+    environment = _environment(job(workflow, name))
+    assert f"{environment} environment" in error and "same name" in error, error
 
 
 def test_no_step_that_moves_live_uses_the_release_app() -> None:
@@ -597,7 +611,7 @@ def test_every_job_runs_the_tool_from_its_own_commit(workflow: str, name: str) -
 
 def test_the_build_is_tagged_with_the_release_commit(tmp_path: Path) -> None:
     image = job(RELEASE, "image")
-    assert _environment(image) == "prod"
+    assert _environment(image) == "prod-rollout"
     checkout = _steps(RELEASE, "image")[0]
     assert str(checkout["uses"]).startswith("actions/checkout@")
     assert checkout["with"] == {"ref": "refs/tags/${{ needs.release-please.outputs.tag_name }}"}
@@ -872,7 +886,7 @@ def test_the_applies_run_the_release_s_build_by_digest(
 ) -> None:
     """Never `current`, which still names the last release's build until this one's
     foundation apply succeeds."""
-    assert _environment(job(RELEASE, name)) == "prod"
+    assert _environment(job(RELEASE, name)) == ("prod" if name == "apply" else "prod-rollout")
     role = _one(RELEASE, name, ROLE)
     assert role["with"] == {**IDENTITY, "role": "apply", "project": project}
     credentials = _one(RELEASE, name, CREDENTIALS)
@@ -1413,3 +1427,17 @@ def test_a_rollback_takes_only_a_full_commit_sha(tmp_path: Path, commit: str) ->
     (error,) = _errors(ran)
     assert error.startswith("::error::commit "), error
     assert ran.calls == [], "nothing reaches GitHub or AWS"
+
+
+def test_only_the_release_names_prod_rollout() -> None:
+    """prod-rollout has no reviewer, so only a workflow that runs on a push to main, which only
+    a merge makes, may name it: the release. What anyone with write access can start, the
+    rollback and the by-hand applies, stays in prod."""
+    naming = sorted(
+        path.name for path in WORKFLOWS.glob("*.yml") if "prod-rollout" in path.read_text()
+    )
+    assert naming == [RELEASE], naming
+    rollback = _workflow(ROLLBACK)
+    assert {name: _environment(spec) for name, spec in rollback["jobs"].items()} == {
+        "rollback": "prod"
+    }
