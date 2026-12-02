@@ -115,8 +115,9 @@ policies, and its apply must already hold `private-site/manage`, so the upgrade'
 release grants them first.
 
 **The room rule.** IAM attaches at most ten managed policies to a role. The infra
-apply role holds five, one `ecr/push` per image repository, and with a hub one
-`ecr/pull` per repository. With a hub and no `ecr.repository` it holds nine with the
+apply role holds five fixed policies, plus one `ecr/push` per image repository,
+plus one `ecr/pull` per repository with a hub, plus the two private-site policies
+when they fit. With a hub and no `ecr.repository` it holds nine with the
 two new ones: `tfstate/write`, `foundation/read`, `foundation/manage`,
 `databricks/read`, `ecr-public/pull`, `ecr/push`, `ecr/pull`, `private-site/read` and
 `private-site/manage`. Beside a hub, the old CLI image's repository (`ecr.repository`
@@ -199,9 +200,16 @@ jobs:
   `/*` past 100 paths. A deploy that changes nothing invalidates nothing.
 - **`/files/` is reserved in the artifact.** The distribution routes
   `/files/<mirror>/<folder>` to the mirrors, so the site's own files never go there.
-- **A failed invalidation** is recovered by waiting out the cache, or by pushing
-  again. The upload has already happened, so the site's pages are new in the bucket,
-  and CloudFront may keep serving old copies of them until they expire.
+- **A failed invalidation** fails the run after the uploads and deletes, which stand,
+  so the bucket is new and CloudFront may keep serving old copies until they expire.
+  A re-run, or a push of the same content, finds nothing to change, uploads nothing
+  and invalidates nothing, because the paths come only from keys uploaded or deleted.
+  Recover in one of three ways: wait out the cache; push again with the affected
+  files actually changed; or have an administrator run
+  `aws cloudfront create-invalidation --distribution-id <id> --paths "/*"`. The ID is
+  `distribution_id` in the foundation's `private_sites` output, or the entry of
+  `aws cloudfront list-distributions` whose aliases hold the site's domain. The sync
+  role can invalidate only its own distribution, and only from CI.
 
 ## The sign-in, from the user's side
 
