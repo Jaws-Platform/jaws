@@ -436,7 +436,7 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
     assert {name: _environment(spec) for name, spec in jobs.items()} == {
         "release-please": "release",
         "image": "prod-rollout",
-        "plan": "prod-rollout",
+        "plan": None,
         "apply": "prod",
         "current": "prod-rollout",
         "live": "prod-rollout",
@@ -1508,7 +1508,7 @@ def test_the_release_is_planned_before_its_one_approval() -> None:
     own, and every apply needs it: the reviewer approves a plan already on the run's page."""
     plan = job(RELEASE, "plan")
     assert _needs(plan) == ["image"]
-    assert _environment(plan) == "prod-rollout"
+    assert _environment(plan) is None, "no reviewer and no apply role: it runs on main alone"
     assert "concurrency" not in plan, "it changes nothing, so it takes no turn"
     for name in ("apply", "monitoring-apply", "email-apply"):
         assert "plan" in _needs(job(RELEASE, name)), name
@@ -1516,13 +1516,13 @@ def test_the_release_is_planned_before_its_one_approval() -> None:
 
 
 @pytest.mark.parametrize("stack", list(PLANNED))
-def test_each_stack_is_planned_as_its_apply_role_with_the_release_s_build(stack: str) -> None:
-    """A plan role trusts pull requests only; the apply roles already trust prod-rollout. The
-    plan applies nothing: the plan job runs no apply."""
+def test_each_stack_is_planned_as_its_plan_role_with_the_release_s_build(stack: str) -> None:
+    """The read-only plan roles, which trust the hub's main branch (trust_main): before the
+    approval nothing reaches a role that can change anything. The plan job runs no apply."""
     role_id, command = PLANNED[stack]
     role = _by_id(RELEASE, "plan", role_id)
     project = {"foundation": "infra"}.get(stack, stack)
-    assert role["with"] == {**IDENTITY, "role": "apply", "project": project}
+    assert role["with"] == {**IDENTITY, "role": "plan", "project": project}
     run = _by_id(RELEASE, "plan", stack)
     assert run["uses"] == JAWS
     assert run["with"]["command"] == command

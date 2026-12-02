@@ -16,7 +16,7 @@ name: Platform release
 #                     Jaws base, and pushes it as sha-<commit>, a tag that never moves, then
 #                     reads the build's digest back from ECR by that tag.
 #   plan              plans the foundation, monitoring and email with that build, as their
-#                     apply roles, applying nothing: each plan goes whole into the run's
+#                     read-only plan roles on main, in no environment: each plan goes whole into the run's
 #                     summary, which the reviewer reads before approving `apply`, and its
 #                     fingerprint is an output.
 #   apply             applies the foundation with that build, by its digest, and only the
@@ -312,12 +312,13 @@ jobs:
           echo "$env" >> "$GITHUB_OUTPUT"
 
   # The release's plan, before its one approval: each stack the release applies, planned with
-  # the release's build as the stack's apply role (a plan role trusts pull requests only, and
-  # the apply roles already trust prod-rollout), applying nothing. Each plan goes whole into
+  # the release's build as the stack's read-only plan role, which trusts the hub's main branch
+  # (trust_main) as well as its pull requests. It runs in no environment: it reaches no apply
+  # role and no secret, so it needs no reviewer and never names prod-rollout. Each plan goes whole into
   # this job's summary, which the run's page shows while `apply` waits for its reviewer, and
   # its fingerprint is an output: each apply plans again and applies only when its plan has
   # that fingerprint, so what applies is what was approved. No saved plan passes between
-  # jobs. It changes nothing, so it holds no group. A stack whose apply role doesn't exist yet
+  # jobs. It changes nothing, so it holds no group. A stack whose plan role doesn't exist yet
   # (the release that first configures it creates the role) is skipped with a notice, and its
   # apply runs unchecked, as before. A monitoring or email plan that fails skips that stack's
   # apply, never the foundation's: re-run this job, which re-runs every job after it, to plan
@@ -326,10 +327,9 @@ jobs:
     name: Plan the release (${{ needs.image.outputs.tag }})
     runs-on: ubuntu-latest
     needs: image
-    environment: prod-rollout
     permissions:
       contents: read
-      id-token: write # the apply roles, through OIDC, to plan only
+      id-token: write # the plan roles, through OIDC
     outputs:
       foundation: ${{ steps.foundation.outputs.fingerprint }}
       # planned, failed or unplanned (not configured, or its role doesn't exist yet).
@@ -388,14 +388,14 @@ jobs:
             echo "- Changes since live: [\`live...$TAG\`]($server/compare/live...$COMMIT)"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Build the foundation's apply role from the platform's identity
+      - name: Build the foundation's plan role from the platform's identity
         id: role
         uses: ./.jaws-tool/.github/actions/platform-role
         with:
           platform-image: ${{ inputs.platform-image }}
           account-id: ${{ inputs.account-id }}
           name-root: ${{ inputs.name-root }}
-          role: apply
+          role: plan
           project: infra
       - name: Assume the role
         uses: aws-actions/configure-aws-credentials@v6
@@ -418,7 +418,7 @@ jobs:
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}
-      - name: Build monitoring's apply role from the platform's identity
+      - name: Build monitoring's plan role from the platform's identity
         id: monitoring-role
         if: needs.image.outputs.monitoring == 'configured'
         uses: ./.jaws-tool/.github/actions/platform-role
@@ -426,9 +426,9 @@ jobs:
           platform-image: ${{ inputs.platform-image }}
           account-id: ${{ inputs.account-id }}
           name-root: ${{ inputs.name-root }}
-          role: apply
+          role: plan
           project: monitoring
-      - name: Assume monitoring's apply role
+      - name: Assume monitoring's plan role
         id: monitoring-assume
         if: needs.image.outputs.monitoring == 'configured'
         continue-on-error: true # the role does not exist until the release that creates it
@@ -468,7 +468,7 @@ jobs:
             state=planned
           fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
-      - name: Build the email apply role from the platform's identity
+      - name: Build the email plan role from the platform's identity
         id: email-role
         if: needs.image.outputs.email == 'configured'
         uses: ./.jaws-tool/.github/actions/platform-role
@@ -476,9 +476,9 @@ jobs:
           platform-image: ${{ inputs.platform-image }}
           account-id: ${{ inputs.account-id }}
           name-root: ${{ inputs.name-root }}
-          role: apply
+          role: plan
           project: email
-      - name: Assume the email apply role
+      - name: Assume the email plan role
         id: email-assume
         if: needs.image.outputs.email == 'configured'
         continue-on-error: true # the role does not exist until the release that creates it
