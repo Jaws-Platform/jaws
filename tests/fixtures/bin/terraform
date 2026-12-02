@@ -12,8 +12,10 @@
 # FAKE_TF_SHOW=<file> is what `show -json` prints (by default a plan without changes).
 # FAKE_TF_STACK_LOG records "<stack> <args>" per call; FAKE_TF_ECHO_SECRET=1 prints
 # the Databricks secret from the environment, as a careless provider log might.
+# FAKE_TF_CWD_LOG records the directory each call runs in, a line per call.
 set -euo pipefail
 printf '%s\n' "$*" >> "${FAKE_TF_LOG:?}"
+if [ -n "${FAKE_TF_CWD_LOG:-}" ]; then printf '%s\n' "$PWD" >> "$FAKE_TF_CWD_LOG"; fi
 if [ -n "${FAKE_TF_ENV:-}" ]; then env >> "$FAKE_TF_ENV"; fi
 stack=""
 if [ -f backend.hcl ]; then

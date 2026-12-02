@@ -54,6 +54,37 @@ mock_provider "databricks" {
 
 mock_provider "time" {}
 
+# A private site's sign-in function is packaged by archive_file, which would
+# otherwise write its zip under foundation/.terraform at plan time.
+mock_provider "archive" {}
+
+# A private site's certificate (private-sites.tf): its validation records are
+# its own domain's, not the sign-in domain's that the aws mock gives every
+# certificate.
+override_resource {
+  target          = module.private_site["internal"].module.distribution.aws_acm_certificate.this
+  override_during = plan
+  values = {
+    arn = "arn:aws:acm:us-east-1:222222222222:certificate/11111111-1111-1111-1111-111111111111"
+    domain_validation_options = [{
+      domain_name           = "internal.example.com"
+      resource_record_name  = "_validation.internal.example.com."
+      resource_record_type  = "CNAME"
+      resource_record_value = "_validation.acm-validations.aws."
+    }]
+  }
+}
+
+# A private site's bucket names its sync role by the ARN its name gives, and a
+# check compares that with the role's (private-sites.tf).
+override_resource {
+  target          = module.private_site_ci_sync["internal"].module.role.aws_iam_role.this
+  override_during = plan
+  values = {
+    arn = "arn:aws:iam::222222222222:role/jaws-internal-ci-sync"
+  }
+}
+
 # Check blocks compare module outputs with ARNs and URLs the stack derives;
 # mocked, those outputs are unknown at plan, so they are given the derived values.
 override_module {
@@ -258,6 +289,14 @@ run "the_databricks_names_follow_the_name_root" {
     target = module.site_bucket["guitar-knowledge-base"]
     outputs = {
       arn = "arn:aws:s3:::acme-guitar-knowledge-base"
+    }
+  }
+
+  override_resource {
+    target          = module.private_site_ci_sync["internal"].module.role.aws_iam_role.this
+    override_during = plan
+    values = {
+      arn = "arn:aws:iam::222222222222:role/acme-internal-ci-sync"
     }
   }
 
@@ -605,6 +644,7 @@ run "a_hub_keeps_every_role_within_ten_policies" {
         [for k, r in module.site_ci_plan : keys(r.policy_arns)],
         [for k, r in module.site_ci_preview : keys(r.policy_arns)],
         [for k, r in module.site_ci_apply : keys(r.policy_arns)],
+        [for k, r in module.private_site_ci_sync : keys(r.policy_arns)],
       ) : length(keys) <= 10
     ])
     error_message = "a role may attach at most 10 managed policies (IAM's default quota)"
@@ -1974,6 +2014,11 @@ run "a_hub_without_the_cli_image_has_room" {
     condition     = contains(local.infra_ci.foundation.service_linked_role_services, "replicator.lambda.amazonaws.com") && contains(local.infra_ci.foundation.service_linked_role_services, "logger.cloudfront.amazonaws.com")
     error_message = "the apply role may create Lambda@Edge's service-linked roles"
   }
+
+  assert {
+    condition     = jsonencode(keys(module.private_site_ci_sync["internal"].policy_arns)) == jsonencode(["ecr/pull", "private-site/deploy"])
+    error_message = "with a hub, a private site's sync role adds the hub image's pull grant, and nothing else"
+  }
 }
 
 # A hub beside the old CLI image, with a private site: the plan stops, naming
@@ -1994,4 +2039,157 @@ run "refuses_a_private_site_without_room" {
   }
 
   expect_failures = [data.aws_caller_identity.current]
+}
+
+# ------------------------------------------------- private sites: each site
+# Each private site gets the family's root module, built from its registry
+# entry, and one role its repository can assume: <name_root>-<key>-ci-sync,
+# from its main. Each mirror whose readers name the site grants the site's
+# distribution those folders, in the mirror's bucket policy (mirrors.tf).
+#
+# A mocked plan leaves the root module's distribution unknown: these runs give
+# it one, and the entry handbook's bucket must grant it.
+
+run "a_private_site_gets_its_site_and_its_sync_role" {
+  state_key = "a_private_site_gets_its_site_and_its_sync_role"
+  command   = plan
+
+  override_module {
+    target = module.private_site["internal"]
+    outputs = {
+      bucket_name      = "jaws-internal"
+      distribution_id  = "E1234567890ABC"
+      distribution_arn = "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC"
+      url              = "https://internal.example.com"
+      client_id        = "1example23456789"
+      mirror_readers = {
+        handbook = {
+          distribution_arn = "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC"
+          prefixes         = ["documents/policies/", "documents/onboarding/"]
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = jsonencode(keys(module.private_site)) == jsonencode(["internal"]) && jsonencode(keys(module.private_site_ci_sync)) == jsonencode(["internal"])
+    error_message = "the one private site has its site and its sync role"
+  }
+
+  assert {
+    condition     = module.private_site_ci_sync["internal"].role_name == "jaws-internal-ci-sync" && local.private_site_sync_role_arns["internal"] == "arn:aws:iam::222222222222:role/jaws-internal-ci-sync"
+    error_message = "a private site's sync role is <name_root>-<project>-ci-sync, and its bucket lets that role, by its ARN, publish it"
+  }
+
+  assert {
+    condition     = jsonencode(keys(module.private_site_ci_sync["internal"].policy_arns)) == jsonencode(["private-site/deploy"])
+    error_message = "without a hub, the sync role holds private-site/deploy and nothing else"
+  }
+
+  assert {
+    condition = (
+      output.private_sites["internal"].repository == "example-owner/internal" &&
+      output.private_sites["internal"].bucket_name == "jaws-internal" &&
+      output.private_sites["internal"].distribution_id == "E1234567890ABC" &&
+      output.private_sites["internal"].distribution_arn == "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC" &&
+      output.private_sites["internal"].url == "https://internal.example.com" &&
+      output.private_sites["internal"].client_id == "1example23456789"
+    )
+    error_message = "the output private_sites reports each site's repository, bucket, distribution, URL and app client"
+  }
+}
+
+# jaws-ci's ci-sync-role (0.12.0) has no assume_role_policy output, so the
+# foundation can't read the trust policy its sync roles get: jaws-ci's own test
+# (ci_sync_role.tftest.hcl) pins it, ref:refs/heads/<branch> under StringEquals
+# in GitHub's immutable subject form when both IDs are set. ci-sync-role takes
+# no additional repository, so no hub can be trusted beside the project. This
+# pins what the foundation gives it: the project's repository and both its IDs,
+# and no branch, so main.
+run "a_private_site_s_sync_role_trusts_only_its_main" {
+  state_key = "a_private_site_s_sync_role_trusts_only_its_main"
+  command   = plan
+
+  assert {
+    condition = (
+      module.private_site_ci_sync["internal"].role_name == "jaws-internal-ci-sync" &&
+      local.private_sites["internal"].repository == "example-owner/internal" &&
+      local.private_sites["internal"].owner_id == "10000002" &&
+      local.private_sites["internal"].repository_id == "20000015" &&
+      !local.private_sites["internal"].trust_name_subject
+    )
+    error_message = "the sync role trusts the project's own repository, by both its GitHub IDs, and not in the name form"
+  }
+}
+
+# site-bucket refuses the account's root form, which bucket_admin_principal_arns
+# (state.tf) holds. With the apply role's ARN known, the real root module plans
+# here, and its validation reads both admins.
+run "a_private_site_s_bucket_admins_are_full_role_arns" {
+  state_key = "a_private_site_s_bucket_admins_are_full_role_arns"
+  command   = plan
+
+  override_module {
+    target  = module.infra_ci_apply
+    outputs = { role_arn = "arn:aws:iam::222222222222:role/jaws-infra-ci-apply" }
+  }
+
+  assert {
+    condition = jsonencode(local.private_site_admin_principal_arns) == jsonencode([
+      "arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+      "arn:aws:iam::222222222222:role/jaws-infra-ci-apply",
+    ])
+    error_message = "a private site's bucket admins are the primary account's admin role, with its path, and the infra apply role"
+  }
+
+  assert {
+    condition     = !anytrue([for arn in local.private_site_admin_principal_arns : endswith(arn, ":root")])
+    error_message = "a private site's bucket admins hold no root ARN, which site-bucket refuses"
+  }
+}
+
+run "a_private_site_reads_the_folders_its_mirrors_grant" {
+  state_key = "a_private_site_reads_the_folders_its_mirrors_grant"
+  command   = plan
+
+  assert {
+    condition = jsonencode(local.private_site_mirrors["internal"]) == jsonencode({
+      handbook = {
+        bucket_regional_domain_name = "jaws-handbook-mirror.s3.us-east-1.amazonaws.com"
+        folders                     = ["documents/policies/", "documents/onboarding/"]
+      }
+    })
+    error_message = "a private site serves the folders each mirror's readers grant it, from the mirror bucket's regional name, and no other mirror"
+  }
+}
+
+run "a_mirror_s_readers_reach_its_bucket_policy" {
+  state_key = "a_mirror_s_readers_reach_its_bucket_policy"
+  command   = plan
+
+  override_module {
+    target = module.private_site["internal"]
+    outputs = {
+      distribution_arn = "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC"
+      mirror_readers = {
+        handbook = {
+          distribution_arn = "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC"
+          prefixes         = ["documents/policies/", "documents/onboarding/"]
+        }
+      }
+    }
+  }
+
+  assert {
+    condition = jsonencode(local.mirror_cloudfront_readers["handbook"]) == jsonencode([{
+      distribution_arn = "arn:aws:cloudfront::222222222222:distribution/E1234567890ABC"
+      prefixes         = ["documents/policies/", "documents/onboarding/"]
+    }])
+    error_message = "a mirror's bucket grants each reading site's distribution the site's folders, as the site's root module gives them"
+  }
+
+  assert {
+    condition     = jsonencode(local.mirror_cloudfront_readers["field-notes"]) == "[]"
+    error_message = "a mirror without readers grants no distribution anything"
+  }
 }

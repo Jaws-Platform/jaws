@@ -16,6 +16,10 @@
 #   The two roles the project can assume list the bucket, or add and remove its
 #   current objects; neither can delete a version or change the bucket.
 # - The plan role does not trust the hub: the hub has nothing of a mirror's to plan.
+#
+# A mirror's readers (mirror.readers) are private sites (private-sites.tf) that
+# serve folders of it: the bucket's policy lets each one's distribution read and
+# list the folders granted it, and nothing else.
 
 locals {
   mirrors = {
@@ -28,7 +32,17 @@ locals {
       bucket             = "${local.context.name_root}-${key}-mirror"
       # Days before a noncurrent version expires; null keeps every version.
       expire_noncurrent_days = try(project.mirror.expire_noncurrent_days, null)
+      # Private site key => the folders it may serve.
+      readers = try(project.mirror.readers, {})
     } if project.type == "mirror"
+  }
+
+  # Each mirror's cloudfront_readers: an entry per private site reading it, as
+  # the site's root module gives it. [] for a mirror without readers.
+  mirror_cloudfront_readers = {
+    for key, mirror in local.mirrors : key => [
+      for site in sort(keys(mirror.readers)) : module.private_site[site].mirror_readers[key]
+    ]
   }
 }
 
@@ -42,9 +56,10 @@ module "mirror_bucket" {
 
   noncurrent_version_expiration_days = each.value.expire_noncurrent_days
 
-  # `access` is left unset, so the bucket policy is the TLS rule alone and IAM
-  # decides who reaches the objects: under `access` only administrators delete,
-  # and a sync removes current objects.
+  # `access` is left unset, so the bucket policy is the TLS rule and the
+  # readers' allows, and IAM decides who else reaches the objects: under
+  # `access` only administrators delete, and a sync removes current objects.
+  cloudfront_readers = local.mirror_cloudfront_readers[each.key]
 }
 
 module "mirror_ci_plan" {
