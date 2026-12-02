@@ -4,6 +4,10 @@
 # tests/test_foundation_fixtures.py).
 # Mock providers: nothing is called.
 
+test {
+  parallel = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = {
@@ -87,7 +91,8 @@ variables {
 }
 
 run "stamps_the_platform_s_own_tags" {
-  command = plan
+  state_key = "stamps_the_platform_s_own_tags"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/platform-tags.yaml"
@@ -100,7 +105,8 @@ run "stamps_the_platform_s_own_tags" {
 }
 
 run "the_account_is_config_yamls" {
-  command = plan
+  state_key = "the_account_is_config_yamls"
+  command   = plan
 
   assert {
     condition     = local.account_id == "222222222222" && local.state_bucket_name == "jaws-terraform-state-222222222222"
@@ -144,7 +150,8 @@ run "the_account_is_config_yamls" {
 }
 
 run "every_registered_project_is_served" {
-  command = plan
+  state_key = "every_registered_project_is_served"
+  command   = plan
 
   assert {
     condition     = toset(keys(module.site_bucket)) == toset(keys(local.projects)) && toset(keys(module.site_ci_apply)) == toset(keys(local.projects))
@@ -176,7 +183,8 @@ run "every_registered_project_is_served" {
 # not list, whatever a role's IAM allows (state.tf). So each CI role's state
 # must be listed there with that role, or the role fails at `terraform init`.
 run "the_reconcile_reaches_its_state" {
-  command = plan
+  state_key = "the_reconcile_reaches_its_state"
+  command   = plan
 
   override_module {
     target = module.data_access_ci_plan
@@ -202,7 +210,8 @@ run "the_reconcile_reaches_its_state" {
 }
 
 run "the_databricks_names_follow_the_name_root" {
-  command = plan
+  state_key = "the_databricks_names_follow_the_name_root"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/databricks-defaults.yaml"
@@ -249,7 +258,8 @@ run "the_databricks_names_follow_the_name_root" {
 }
 
 run "databricks_is_built_and_onboards_the_registry" {
-  command = plan
+  state_key = "databricks_is_built_and_onboards_the_registry"
+  command   = plan
 
   assert {
     condition     = length(module.databricks_metastore) == 1 && length(module.databricks_audit_logs) == 1 && length(module.databricks_shared_host) == 1
@@ -286,7 +296,8 @@ run "databricks_is_built_and_onboards_the_registry" {
 # workflows' tokens name it, and only it. (Which roles trust them:
 # tests/test_repository_trust.py.)
 run "the_platform_repository_is_trusted_as_before" {
-  command = plan
+  state_key = "the_platform_repository_is_trusted_as_before"
+  command   = plan
 
   assert {
     condition     = local.platform_trust.repository == "Jaws-Platform/jaws" && length(local.platform_trust.additional_repositories) == 0 && length(local.hub_trust) == 0
@@ -313,7 +324,8 @@ run "the_platform_repository_is_trusted_as_before" {
 }
 
 run "a_second_repository_is_trusted_alongside_the_first" {
-  command = plan
+  state_key = "a_second_repository_is_trusted_alongside_the_first"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/two-repositories.yaml"
@@ -366,7 +378,8 @@ run "a_second_repository_is_trusted_alongside_the_first" {
 }
 
 run "the_hub_plans_every_site" {
-  command = plan
+  state_key = "the_hub_plans_every_site"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub.yaml"
@@ -394,7 +407,8 @@ run "the_hub_plans_every_site" {
 }
 
 run "refuses_a_hub_it_does_not_trust" {
-  command = plan
+  state_key = "refuses_a_hub_it_does_not_trust"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub-not-trusted.yaml"
@@ -411,7 +425,8 @@ run "refuses_a_hub_it_does_not_trust" {
 }
 
 run "no_hub_image_without_a_hub" {
-  command = plan
+  state_key = "no_hub_image_without_a_hub"
+  command   = plan
 
   assert {
     condition     = length(module.hub_image) == 0 && local.hub_image_repository_arn == null
@@ -435,7 +450,8 @@ run "no_hub_image_without_a_hub" {
 }
 
 run "a_hub_gets_its_image_repository" {
-  command = plan
+  state_key = "a_hub_gets_its_image_repository"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub.yaml"
@@ -488,7 +504,8 @@ run "a_hub_gets_its_image_repository" {
 }
 
 run "a_hub_keeps_every_role_within_ten_policies" {
-  command = plan
+  state_key = "a_hub_keeps_every_role_within_ten_policies"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub.yaml"
@@ -526,7 +543,8 @@ run "a_hub_keeps_every_role_within_ten_policies" {
 }
 
 run "the_release_role_may_log_in_to_ecr_public" {
-  command = plan
+  state_key = "the_release_role_may_log_in_to_ecr_public"
+  command   = plan
 
   # A hub release's image job builds as the infra apply role, and logs in to ECR
   # Public with it first, so the build pulls its Jaws base logged in: ECR Public
@@ -560,7 +578,8 @@ run "the_release_role_may_log_in_to_ecr_public" {
 }
 
 run "refuses_a_hub_image_outside_the_name_root" {
-  command = plan
+  state_key = "refuses_a_hub_image_outside_the_name_root"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub-image-outside-the-name-root.yaml"
@@ -577,7 +596,8 @@ run "refuses_a_hub_image_outside_the_name_root" {
 }
 
 run "refuses_a_hub_image_named_like_the_cli_image" {
-  command = plan
+  state_key = "refuses_a_hub_image_named_like_the_cli_image"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub-image-is-the-cli-image.yaml"
@@ -594,7 +614,8 @@ run "refuses_a_hub_image_named_like_the_cli_image" {
 }
 
 run "refuses_a_hub_image_named_like_a_project_repository" {
-  command = plan
+  state_key = "refuses_a_hub_image_named_like_a_project_repository"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub-image-is-a-project-repository.yaml"
@@ -611,7 +632,8 @@ run "refuses_a_hub_image_named_like_a_project_repository" {
 }
 
 run "takes_its_identity_from_the_configuration" {
-  command = plan
+  state_key = "takes_its_identity_from_the_configuration"
+  command   = plan
 
   # context.managed_by is a value no code spells.
   variables {
@@ -640,7 +662,8 @@ run "takes_its_identity_from_the_configuration" {
 }
 
 run "an_account_without_task_runners_has_no_spot_role" {
-  command = plan
+  state_key = "an_account_without_task_runners_has_no_spot_role"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-task-runners.yaml"
@@ -655,7 +678,8 @@ run "an_account_without_task_runners_has_no_spot_role" {
 # The person check (spec: identity center access): the state bucket's policy exempts only the owners'
 # sessions of the admin role.
 run "state_bucket_exempts_only_owner_sessions" {
-  command = plan
+  state_key = "state_bucket_exempts_only_owner_sessions"
+  command   = plan
 
   # The policy names every CI role, whose ARNs a mocked plan leaves unknown.
   override_module {
@@ -826,7 +850,8 @@ run "state_bucket_exempts_only_owner_sessions" {
 }
 
 run "no_access_no_person_check" {
-  command = plan
+  state_key = "no_access_no_person_check"
+  command   = plan
 
   # The policy names every CI role, whose ARNs a mocked plan leaves unknown.
   override_module {
@@ -997,7 +1022,8 @@ run "no_access_no_person_check" {
 # afterwards: until then the check says so on every plan, and no dataset is
 # onboarded, because their provider is configured from that URL.
 run "databricks_starts_with_the_host" {
-  command = plan
+  state_key = "databricks_starts_with_the_host"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/awaiting-host.yaml"
@@ -1012,7 +1038,8 @@ run "databricks_starts_with_the_host" {
 }
 
 run "rejects_another_accounts_credentials" {
-  command = plan
+  state_key = "rejects_another_accounts_credentials"
+  command   = plan
 
   override_data {
     target = data.aws_caller_identity.current
@@ -1025,7 +1052,8 @@ run "rejects_another_accounts_credentials" {
 }
 
 run "rejects_an_admin_role_of_another_account" {
-  command = plan
+  state_key = "rejects_an_admin_role_of_another_account"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/foreign-admin.yaml"
@@ -1040,7 +1068,8 @@ run "rejects_an_admin_role_of_another_account" {
 # monitoring/'s; the AWS export is the platform owner's, in its hub.
 
 run "a_grouped_registry_builds_in_its_primary_account" {
-  command = plan
+  state_key = "a_grouped_registry_builds_in_its_primary_account"
+  command   = plan
 
   # aws.organizations: the same accounts under Example-Org, primary Example-Org/production.
   variables {
@@ -1064,7 +1093,8 @@ run "a_grouped_registry_builds_in_its_primary_account" {
 }
 
 run "the_billing_bucket_takes_the_organizations_export" {
-  command = plan
+  state_key = "the_billing_bucket_takes_the_organizations_export"
+  command   = plan
 
   assert {
     condition     = length(module.billing_bucket) == 1 && module.billing_bucket[0].arn == "arn:aws:s3:::jaws-billing-222222222222"
@@ -1083,7 +1113,8 @@ run "the_billing_bucket_takes_the_organizations_export" {
 }
 
 run "databricks_billing_is_exported_from_the_shared_host" {
-  command = plan
+  state_key = "databricks_billing_is_exported_from_the_shared_host"
+  command   = plan
 
   assert {
     condition     = length(module.databricks_billing_export) == 1
@@ -1097,7 +1128,8 @@ run "databricks_billing_is_exported_from_the_shared_host" {
 }
 
 run "the_monitoring_roles_get_the_monitoring_and_compute_leaves" {
-  command = plan
+  state_key = "the_monitoring_roles_get_the_monitoring_and_compute_leaves"
+  command   = plan
 
   assert {
     condition     = module.monitoring_ci_plan[0].role_name == "jaws-monitoring-ci-plan" && module.monitoring_ci_apply[0].role_name == "jaws-monitoring-ci-apply"
@@ -1125,7 +1157,8 @@ run "the_monitoring_roles_get_the_monitoring_and_compute_leaves" {
 }
 
 run "the_monitoring_roles_reach_the_grafana_record_and_the_pages_validation_record" {
-  command = plan
+  state_key = "the_monitoring_roles_reach_the_grafana_record_and_the_pages_validation_record"
+  command   = plan
 
   override_module {
     target = module.zone
@@ -1147,7 +1180,8 @@ run "the_monitoring_roles_reach_the_grafana_record_and_the_pages_validation_reco
 }
 
 run "a_private_node_has_no_off_hours_page_permissions" {
-  command = plan
+  state_key = "a_private_node_has_no_off_hours_page_permissions"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/private-node.yaml"
@@ -1167,7 +1201,8 @@ run "a_private_node_has_no_off_hours_page_permissions" {
 # The node's Caddy gets its certificate for monitoring.domain from Let's
 # Encrypt, which honours the zone's apex CAA record (RFC 8659 climbs to it).
 run "lets_encrypt_may_issue_the_monitoring_nodes_certificate" {
-  command = plan
+  state_key = "lets_encrypt_may_issue_the_monitoring_nodes_certificate"
+  command   = plan
 
   assert {
     condition     = jsonencode(local.caa_issuers) == jsonencode(["amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com", "letsencrypt.org"])
@@ -1176,7 +1211,8 @@ run "lets_encrypt_may_issue_the_monitoring_nodes_certificate" {
 }
 
 run "the_monitoring_stack_reaches_its_state" {
-  command = plan
+  state_key = "the_monitoring_stack_reaches_its_state"
+  command   = plan
 
   override_module {
     target = module.monitoring_ci_plan
@@ -1207,7 +1243,8 @@ run "the_monitoring_stack_reaches_its_state" {
 }
 
 run "nothing_of_the_platform_without_its_section" {
-  command = plan
+  state_key = "nothing_of_the_platform_without_its_section"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-monitoring.yaml"
@@ -1237,7 +1274,8 @@ run "nothing_of_the_platform_without_its_section" {
 # Organizational email (config/email.yaml): the domain's mail records go into
 # the zone through hosted-zone, and the section builds two roles.
 run "the_zone_publishes_the_email_records" {
-  command = plan
+  state_key = "the_zone_publishes_the_email_records"
+  command   = plan
 
   assert {
     condition = jsonencode(local.email_mx_records) == jsonencode({ "@" = [
@@ -1279,7 +1317,8 @@ run "the_zone_publishes_the_email_records" {
 }
 
 run "a_verification_value_in_the_apex_is_published_once" {
-  command = plan
+  state_key = "a_verification_value_in_the_apex_is_published_once"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/email-duplicate-apex.yaml"
@@ -1296,7 +1335,8 @@ run "a_verification_value_in_the_apex_is_published_once" {
 }
 
 run "an_spf_include_comes_before_all" {
-  command = plan
+  state_key = "an_spf_include_comes_before_all"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/email-senders.yaml"
@@ -1314,7 +1354,8 @@ run "an_spf_include_comes_before_all" {
 }
 
 run "the_email_roles_read_and_manage_its_credentials" {
-  command = plan
+  state_key = "the_email_roles_read_and_manage_its_credentials"
+  command   = plan
 
   assert {
     condition     = module.email_ci_plan[0].role_name == "jaws-email-ci-plan" && module.email_ci_apply[0].role_name == "jaws-email-ci-apply"
@@ -1352,7 +1393,8 @@ run "the_email_roles_read_and_manage_its_credentials" {
 }
 
 run "a_hub_s_email_roles_pull_its_image" {
-  command = plan
+  state_key = "a_hub_s_email_roles_pull_its_image"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub.yaml"
@@ -1382,7 +1424,8 @@ run "a_hub_s_email_roles_pull_its_image" {
 }
 
 run "no_email_without_its_section" {
-  command = plan
+  state_key = "no_email_without_its_section"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-email.yaml"
@@ -1400,7 +1443,8 @@ run "no_email_without_its_section" {
 }
 
 run "databricks_billing_waits_for_the_host" {
-  command = plan
+  state_key = "databricks_billing_waits_for_the_host"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/awaiting-host.yaml"
@@ -1418,7 +1462,8 @@ run "databricks_billing_waits_for_the_host" {
 # (jaws.run_records), with the project's task role: task/records lets it put
 # objects under its own project's prefix and nothing else in the bucket.
 run "each_task_role_writes_only_its_own_run_records" {
-  command = plan
+  state_key = "each_task_role_writes_only_its_own_run_records"
+  command   = plan
 
   assert {
     condition     = length(module.bot_ci_task) > 0 && alltrue([for key, role in module.bot_ci_task : toset(keys(role.policy_arns)) == toset(["task/launch", "task/records"])])
@@ -1440,7 +1485,8 @@ run "each_task_role_writes_only_its_own_run_records" {
 }
 
 run "no_task_records_without_the_billing_bucket" {
-  command = plan
+  state_key = "no_task_records_without_the_billing_bucket"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-monitoring.yaml"
@@ -1453,7 +1499,8 @@ run "no_task_records_without_the_billing_bucket" {
 }
 
 run "stops_without_a_configuration" {
-  command = plan
+  state_key = "stops_without_a_configuration"
+  command   = plan
 
   variables {
     config_path = null
@@ -1463,7 +1510,8 @@ run "stops_without_a_configuration" {
 }
 
 run "the_datasets_are_beside_a_configuration_given_elsewhere" {
-  command = plan
+  state_key = "the_datasets_are_beside_a_configuration_given_elsewhere"
+  command   = plan
 
   variables {
     config_path   = "tests/fixtures/awaiting-host.yaml"
@@ -1480,7 +1528,8 @@ run "the_datasets_are_beside_a_configuration_given_elsewhere" {
 }
 
 run "a_configuration_directory_may_end_in_a_slash" {
-  command = plan
+  state_key = "a_configuration_directory_may_end_in_a_slash"
+  command   = plan
 
   variables {
     config_path   = "../tests/fixtures/platform/"
@@ -1494,7 +1543,8 @@ run "a_configuration_directory_may_end_in_a_slash" {
 }
 
 run "stops_without_the_datasets_registry" {
-  command = plan
+  state_key = "stops_without_the_datasets_registry"
+  command   = plan
 
   variables {
     datasets_path = "tests/fixtures/no-datasets"
@@ -1504,7 +1554,8 @@ run "stops_without_the_datasets_registry" {
 }
 
 run "a_platform_without_the_cli_image_has_no_cli_image_repository" {
-  command = plan
+  state_key = "a_platform_without_the_cli_image_has_no_cli_image_repository"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-cli-image.yaml"
@@ -1534,7 +1585,8 @@ run "a_platform_without_the_cli_image_has_no_cli_image_repository" {
 }
 
 run "refuses_a_platform_with_no_image" {
-  command = plan
+  state_key = "refuses_a_platform_with_no_image"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/no-image.yaml"
@@ -1546,7 +1598,8 @@ run "refuses_a_platform_with_no_image" {
 # A mirror project (type mirror) has no stack: the foundation builds its bucket
 # and its two roles from the registry entry alone, and nothing else for it.
 run "a_mirror_gets_its_bucket_and_two_roles" {
-  command = plan
+  state_key = "a_mirror_gets_its_bucket_and_two_roles"
+  command   = plan
 
   assert {
     condition     = toset(keys(module.mirror_bucket)) == toset(["field-notes", "handbook"]) && toset(keys(module.mirror_ci_plan)) == toset(keys(local.mirrors)) && toset(keys(module.mirror_ci_sync)) == toset(keys(local.mirrors))
@@ -1565,7 +1618,8 @@ run "a_mirror_gets_its_bucket_and_two_roles" {
 }
 
 run "a_mirror_can_expire_old_versions" {
-  command = plan
+  state_key = "a_mirror_can_expire_old_versions"
+  command   = plan
 
   assert {
     condition     = local.mirrors["handbook"].expire_noncurrent_days == null
@@ -1579,7 +1633,8 @@ run "a_mirror_can_expire_old_versions" {
 }
 
 run "a_mirror_s_plan_role_trusts_its_own_pull_requests" {
-  command = plan
+  state_key = "a_mirror_s_plan_role_trusts_its_own_pull_requests"
+  command   = plan
 
   assert {
     condition = jsonencode(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == jsonencode([
@@ -1591,7 +1646,8 @@ run "a_mirror_s_plan_role_trusts_its_own_pull_requests" {
 }
 
 run "a_mirror_s_roles_hold_only_the_mirror_policies" {
-  command = plan
+  state_key = "a_mirror_s_roles_hold_only_the_mirror_policies"
+  command   = plan
 
   assert {
     condition     = jsonencode(keys(module.mirror_ci_plan["handbook"].policy_arns)) == jsonencode(["mirror/read"])
@@ -1607,7 +1663,8 @@ run "a_mirror_s_roles_hold_only_the_mirror_policies" {
 # With a hub, a mirror's jobs run the hub's image, so its roles pull it. The hub
 # itself never assumes them: it reads no mirror project's repository.
 run "with_a_hub_a_mirror_s_roles_pull_its_image_and_still_trust_only_the_project" {
-  command = plan
+  state_key = "with_a_hub_a_mirror_s_roles_pull_its_image_and_still_trust_only_the_project"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/hub.yaml"
@@ -1632,7 +1689,8 @@ run "with_a_hub_a_mirror_s_roles_pull_its_image_and_still_trust_only_the_project
 }
 
 run "a_mirror_has_no_stack_of_its_own" {
-  command = plan
+  state_key = "a_mirror_has_no_stack_of_its_own"
+  command   = plan
 
   assert {
     condition     = length(setintersection(keys(local.mirrors), concat(keys(local.projects), keys(local.bots), keys(local.databricks_projects)))) == 0
