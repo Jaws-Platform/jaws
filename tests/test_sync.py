@@ -3,15 +3,17 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import boto3
 import pytest
 from moto import mock_aws
 
-from jaws.errors import PreflightError
+from jaws.errors import PreflightError, RunError
 from jaws.sync import (
     LocalFile,
     RemoteObject,
+    SyncPlan,
     content_type_for,
     delete_prefix,
     execute_sync,
@@ -141,3 +143,40 @@ def test_delete_prefix_is_idempotent(logger: logging.Logger) -> None:
     assert delete_prefix(s3, bucket, "previews/pr-9/", logger) == 1
     assert delete_prefix(s3, bucket, "previews/pr-9/", logger) == 0
     assert s3.head_object(Bucket=bucket, Key="previews/pr-10/index.html")
+
+
+class _Refusing:
+    """An S3 client whose DeleteObjects answers `Errors` for the keys in `refused`,
+    as S3 does with `Quiet` when a key can't be deleted."""
+
+    def __init__(self, refused: set[str]) -> None:
+        self.refused = refused
+        self.batches: list[list[str]] = []
+
+    def put_object(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+        keys = [item["Key"] for item in kwargs["Delete"]["Objects"]]
+        self.batches.append(keys)
+        errors = [
+            {"Key": key, "Code": "AccessDenied", "Message": "Access Denied"}
+            for key in keys
+            if key in self.refused
+        ]
+        return {"Errors": errors} if errors else {}
+
+
+def test_a_delete_that_s3_reports_errors_for_raises_naming_the_keys(
+    logger: logging.Logger,
+) -> None:
+    keys = [f"prod/page-{n:04}.html" for n in range(1001)]
+    client = _Refusing({"prod/page-0000.html", "prod/page-0007.html"})
+    plan = SyncPlan(prefix="prod/", delete=keys)
+    with pytest.raises(RunError) as raised:
+        execute_sync(client, "jaws-internal", plan, logger)  # type: ignore[arg-type]
+    message = str(raised.value)
+    assert "s3://jaws-internal refused to remove 2 objects" in message
+    assert "prod/page-0000.html (AccessDenied)" in message
+    assert "prod/page-0007.html (AccessDenied)" in message
+    assert [len(batch) for batch in client.batches] == [1000, 1], "every batch is tried"

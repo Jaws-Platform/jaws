@@ -165,7 +165,12 @@ def list_remote(s3: S3Client, bucket: str, prefix: str) -> list[RemoteObject]:
 
 
 def execute_sync(s3: S3Client, bucket: str, plan: SyncPlan, logger: Logger) -> SyncResult:
-    """Upload non-HTML first, HTML last, then delete. Single-part uploads only."""
+    """Upload non-HTML first, HTML last, then delete. Single-part uploads only.
+
+    A failed upload raises before anything is deleted. A key that S3 answers with an
+    error, in a delete that otherwise succeeds, raises once every batch has been tried,
+    naming the keys: with `Quiet`, that answer is the only sign of it.
+    """
     ordered = sorted(plan.upload, key=lambda item: (is_html(item.rel_path), item.rel_path))
     for item in ordered:
         key = plan.prefix + item.rel_path
@@ -182,15 +187,23 @@ def execute_sync(s3: S3Client, bucket: str, plan: SyncPlan, logger: Logger) -> S
             )
         except Exception as exc:  # boto3 raises several ClientError subclasses
             raise RunError(f"upload of s3://{bucket}/{key} failed: {exc}") from exc
+    refused: list[str] = []
     for batch in _batches(plan.delete, 1000):
         logger.debug("delete %d objects", len(batch))
         try:
-            s3.delete_objects(
+            deleted = s3.delete_objects(
                 Bucket=bucket,
                 Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
             )
         except Exception as exc:
             raise RunError(f"delete under s3://{bucket}/{plan.prefix} failed: {exc}") from exc
+        refused += [f"{e.get('Key')} ({e.get('Code')})" for e in deleted.get("Errors", [])]
+    if refused:
+        shown = ", ".join(refused[:20]) + (
+            f" and {len(refused) - 20} more" if len(refused) > 20 else ""
+        )
+        noun = "object" if len(refused) == 1 else "objects"
+        raise RunError(f"s3://{bucket} refused to remove {len(refused)} {noun}: {shown}")
     result = SyncResult(
         uploaded=len(plan.upload),
         unchanged=len(plan.skip),

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from logging import Logger
 from typing import TYPE_CHECKING, Any
 
@@ -126,14 +127,18 @@ def check_bucket(s3: S3Client, bucket: str) -> None:
 
 
 def invalidate_distribution(
-    cloudfront: CloudFrontClient, distribution_id: str, reference: str
+    cloudfront: CloudFrontClient,
+    distribution_id: str,
+    reference: str,
+    paths: Sequence[str] = ("/*",),
 ) -> str:
-    """Invalidate everything on a distribution; returns the invalidation ID."""
+    """Invalidate `paths` on a distribution, everything by default; returns the
+    invalidation ID. CloudFront refuses a reused `reference` with other paths."""
     try:
         response: Any = cloudfront.create_invalidation(
             DistributionId=distribution_id,
             InvalidationBatch={
-                "Paths": {"Quantity": 1, "Items": ["/*"]},
+                "Paths": {"Quantity": len(paths), "Items": list(paths)},
                 "CallerReference": reference,
             },
         )
