@@ -373,8 +373,9 @@ run "the_platform_repository_is_trusted_as_before" {
   assert {
     condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:ref:refs/heads/main",
     ]
-    error_message = "with one repository the plan role trusts its pull requests in the immutable subject form and nothing else"
+    error_message = "with one repository the plan role trusts its pull requests and its main branch in the immutable subject form and nothing else"
   }
 
   assert {
@@ -443,7 +444,9 @@ run "a_second_repository_is_trusted_alongside_the_first" {
   assert {
     condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:ref:refs/heads/main",
       "repo:Example-Hub@10000099/platform@20000099:pull_request",
+      "repo:Example-Hub@10000099/platform@20000099:ref:refs/heads/main",
     ]
     error_message = "the plan role trusts both repositories' pull requests, in the immutable form only (first, second)"
   }
@@ -1487,6 +1490,7 @@ run "the_email_roles_read_and_manage_its_credentials" {
   assert {
     condition = jsondecode(module.email_ci_plan[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:ref:refs/heads/main",
     ]
     error_message = "the plan role trusts the platform's pull requests"
   }
@@ -1819,8 +1823,11 @@ run "the_name_subject_form_is_kept_only_where_the_config_says" {
   assert {
     condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:Jaws-Platform/jaws:pull_request",
+      "repo:Jaws-Platform/jaws:ref:refs/heads/main",
       "repo:Jaws-Platform@${local.platform_repository.owner_id}/jaws@${local.platform_repository.repository_id}:pull_request",
+      "repo:Jaws-Platform@${local.platform_repository.owner_id}/jaws@${local.platform_repository.repository_id}:ref:refs/heads/main",
       "repo:Example-Hub@10000099/platform@20000099:pull_request",
+      "repo:Example-Hub@10000099/platform@20000099:ref:refs/heads/main",
     ]
     error_message = "the platform's own repository keeps its name form; the second, which does not ask, is trusted in the immutable form only"
   }
