@@ -537,7 +537,7 @@ own.
 
 ## Lifecycle and leak guards
 
-An instance that outlives its task costs money. Four things end it:
+An instance that outlives its task costs money. Five things end it:
 
 1. **The CLI terminates it on every exit path.** That covers success, task
    failure, interruption, AWS errors and timeouts. It also covers SIGINT and
@@ -551,8 +551,18 @@ An instance that outlives its task costs money. Four things end it:
 3. **The instance stops itself.** It shuts down a minute after its task
    ends, and at the latest `max_hours` after the task starts. A shutdown
    terminates it.
-4. **`task sweep` by hand.** It terminates anything older than its lifetime
-   plus an hour of setup headroom. There is no scheduled sweeper.
+4. **The scheduled sweep.** With `monitoring.cost.guardrails` (its
+   `task_sweep`, on by default), the guardrails' guard runs every 5 minutes
+   in AWS and terminates any task instance older than its `MaxLifetimeHours`
+   plus an hour of setup headroom, writes its `swept` record and posts to the
+   `pipeline` route ([docs/monitoring.md](monitoring.md#the-guardrails)). It
+   holds an instance launched outside `task run` too.
+5. **`task sweep` by hand.** The same, on demand, for one project.
+
+The task role's launch policy requires the `MaxLifetimeHours` tag, with a
+value from 1 to `tasks.limits.max_hours`, so every task instance has a
+deadline the sweep can hold it to: a launch from a task template without it
+is refused by IAM.
 
 Concurrency is capped per project in vCPUs. A launch that would exceed
 `max_vcpus` waits up to `slot_wait_minutes` for running tasks to finish, then
@@ -650,7 +660,7 @@ as it is in Jaws; without it there are none, and nothing is said.
 |---|---|---|
 | `started` | `task run` | the moment its instance launches |
 | `finished` | `task run` | once the task has ended and its instance is terminated, whatever the outcome |
-| `swept` | `task sweep` | for each leaked instance it terminates (not with `--dry-run`); an instance without `RunId` and `TaskId` tags gets none, and a warning |
+| `swept` | `task sweep`, or the guardrails' sweep (attribute `swept_by: guardrails`) | for each leaked instance it terminates (not with `--dry-run`); an instance without `RunId` and `TaskId` tags gets none, and a warning |
 
 **Where.** One JSON object per event, in the billing bucket:
 
@@ -675,7 +685,7 @@ writes it (its `task/records` policy), and may put objects only under its own
 | `instance` | every record | type, GPU count, market, zone and instance ID (`swept`: type, market and ID) |
 | `prices` | `started`, `finished` | the hourly price paid at launch (spot or on demand), the on-demand price, the worst-case cost, the ceiling and `max_hours` |
 | `links` | `started`, `finished` | the GitHub Actions run (with its attempt), the pull request and the commit |
-| `attributes` | every record | the profile, lifecycle, repository, commit, workflow, pull request, zone, image, spot cap and placement score; `finished` adds the GPU model, its memory, and the driver and CUDA versions from the runner's environment block; `swept` has the profile, lifecycle, launch time and `max_hours` |
+| `attributes` | every record | the profile, lifecycle, repository, commit, workflow, pull request, zone, image, spot cap and placement score; `finished` adds the GPU model, its memory, and the driver and CUDA versions from the runner's environment block; `swept` has the profile, lifecycle, launch time and `max_hours`, and `swept_by: guardrails` when the guardrails' sweep wrote it |
 | `outcome`, `exit_code`, `interrupted_at` | `finished` | how it ended (`passed`, `failed`, `interrupted`), the task's exit code, and when spot reclaimed it |
 | `reason` | `swept` | why the sweep terminated it |
 
