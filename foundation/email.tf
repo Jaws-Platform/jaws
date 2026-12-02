@@ -10,7 +10,7 @@
 #   TXT        <selector>._domainkey  each zoho.dkim value (hosted-zone splits it
 #                                   into strings of 255 characters)
 #   TXT        _dmarc               v=DMARC1; p=<policy>[; rua=mailto:<reports>@<domain>]
-#   <name_root>-email-ci-plan   trusted for pull_request      email/read (the read credential)
+#   <name_root>-email-ci-plan   pull_request and main         email/read (the read credential)
 #   <name_root>-email-ci-apply  trusted for environment:prod  email/manage (the write credential)
 #                               and environment:prod-rollout (a hub release's email-apply job)
 #
@@ -87,6 +87,9 @@ module "email_ci_plan" {
   trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
+  # main, with no environment: a release's plan and a rollback's preview, before their
+  # prod approval (docs/platform-workflows.md). Pull requests already reach this role.
+  trust_main = true
 
   policies = concat(["email/read"], local.hub_image_pull)
 

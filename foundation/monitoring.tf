@@ -11,7 +11,7 @@
 #                              with monitoring.cost.databricks
 #   task run records           each project's task role (bots.tf) may put its own
 #                              records under raw/provider=jaws/source=task-runs/
-#   jaws-monitoring-ci-plan    trusted for pull_request      tfstate/read, monitoring/read, compute/read
+#   jaws-monitoring-ci-plan    pull_request and main         tfstate/read, monitoring/read, compute/read
 #   jaws-monitoring-ci-apply   trusted for environment:prod  tfstate/write, monitoring/read, monitoring/node,
 #                                                            monitoring/config, monitoring/functions,
 #                                                            monitoring/backup, monitoring/off-hours-page,
@@ -117,6 +117,9 @@ module "monitoring_ci_plan" {
   trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
+  # main, with no environment: a release's plan and a rollback's preview, before their
+  # prod approval (docs/platform-workflows.md). Pull requests already reach this role.
+  trust_main = true
 
   policies = concat(["tfstate/read", "monitoring/read", "compute/read"], local.hub_image_pull)
 

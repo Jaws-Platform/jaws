@@ -1,6 +1,6 @@
 # The platform's own CI roles, assumed through OIDC by GitHub Actions in the platform's hub.
 #
-#   jaws-infra-ci-plan   trusted for pull_request      tfstate/read, foundation/read, databricks/read,
+#   jaws-infra-ci-plan   pull_request and main         tfstate/read, foundation/read, databricks/read,
 #                                                                   private-site/read
 #   jaws-infra-ci-apply  trusted for environment:prod  tfstate/write, foundation/read, foundation/manage, ecr/push,
 #                                                                   databricks/read, ecr-public/pull,
@@ -122,6 +122,9 @@ module "infra_ci_plan" {
   trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
+  # main, with no environment: a release's plan and a rollback's preview, before their
+  # prod approval (docs/platform-workflows.md). Pull requests already reach this role.
+  trust_main = true
 
   policies = concat(["tfstate/read", "foundation/read", "databricks/read"], local.hub_image_pull, local.infra_plan_private_site)
 
@@ -162,7 +165,7 @@ module "infra_ci_apply" {
 
 # The reconcile's roles (data-access/, which a hub's sweep applies):
 #
-#   jaws-data-access-ci-plan   trusted for pull_request      tfstate/read, databricks/read
+#   jaws-data-access-ci-plan   pull_request and main         tfstate/read, databricks/read
 #   jaws-data-access-ci-apply  trusted for environment:prod  tfstate/write, databricks/read
 #
 # The stack only binds and grants in Databricks, through the service principal
@@ -198,6 +201,9 @@ module "data_access_ci_plan" {
   trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
+  # main, with no environment: a release's plan and a rollback's preview, before their
+  # prod approval (docs/platform-workflows.md). Pull requests already reach this role.
+  trust_main = true
 
   policies = concat(["tfstate/read", "databricks/read"], local.hub_image_pull)
 
