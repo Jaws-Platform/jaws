@@ -84,6 +84,8 @@ repository's own carries any. The design is in
 | `identity plan` | the owner's shell | Show what `aws.access` would change in IAM Identity Center (exit 2 if anything); refuses CI and any session but an owner's administrator in the management account ([docs/identity.md](docs/identity.md)) |
 | `identity apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/identity.md](docs/identity.md#running-it)) |
 | `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
+| `accounts plan` | the owner's shell | Show what `aws.contacts` and the accounts' `contacts` would change in the accounts' alternate contacts, by account and type (exit 2 if anything); refuses CI and any session outside the management account ([docs/accounts.md](docs/accounts.md)) |
+| `accounts apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/accounts.md](docs/accounts.md#running-it)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
 | `email plan` | `email-ci-plan` | Organizational email: compare `email` with the provider's mailboxes, aliases and domain checks, and write the plan comment and `changes=true\|false`. It writes nothing at the provider ([docs/email.md](docs/email.md)) |
 | `email apply` | `email-ci-apply` | Plan, refuse what a plan refuses, then verify the domain and create, rename, alias, disable and enable mailboxes. It never deletes one. Run by a hub's release, last |
@@ -425,7 +427,7 @@ aws:
           phone: '+1-555-0102'
 ```
 
-Today `jaws validate` checks the block and nothing applies it: the owner-run command that writes the contacts from the management account is still to come ([#392](https://github.com/Jaws-Platform/jaws/issues/392)).
+`jaws validate` checks the block. The owner applies it from their shell with `jaws accounts plan` and `jaws accounts apply`, from the organization's management account, once trusted access for AWS Account Management is on; no CI role or workflow can. The stack, the one-time step and the commands are in [docs/accounts.md](docs/accounts.md).
 
 ## Shared modules from the Terraform Registry
 
@@ -788,6 +790,13 @@ product's own: its repository and its release. A platform's setup is its hub's.
 2. Merge the release PR.
 
 The platform's own steps (adding `aws.access` to its hub, the first `jaws identity apply`, retiring its old access root) are its hub's ([docs/identity.md](docs/identity.md#migrating-off-owner-owner-access)).
+
+**For [the accounts' alternate contacts](docs/accounts.md),** after the pull request that added it merges:
+
+1. Add an `Accounts stack validate, tflint, test` job to `ci.yml`, as `identity/` has, and run `scripts/apply-repo-settings.sh` again so that it is a required check. Until then `accounts/` is checked only locally ([Before opening a PR](AGENTS.md#before-opening-a-pr)).
+2. Merge the release PR.
+
+The platform's own steps (turning on trusted access for AWS Account Management, adding `contacts` to its hub, the first `jaws accounts apply`) are its hub's ([docs/accounts.md](docs/accounts.md#one-time-setup)).
 
 ## License
 

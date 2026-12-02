@@ -665,7 +665,14 @@ class Terraform:
     def validate(self) -> None:
         self._run(["validate", "-no-color"], allowed=(0,), timeout=120)
 
-    def plan(self, out: Path | None = None, detailed_exitcode: bool = False) -> CommandResult:
+    def plan(
+        self,
+        out: Path | None = None,
+        detailed_exitcode: bool = False,
+        targets: Sequence[str] = (),
+    ) -> CommandResult:
+        """`targets`, when given, limit the plan to those addresses and what they
+        depend on (`-target`); only `jaws accounts` uses them."""
         args = [
             "plan",
             "-input=false",
@@ -676,6 +683,7 @@ class Terraform:
             args.append("-detailed-exitcode")
         if out is not None:
             args.append(f"-out={out}")
+        args += [f"-target={target}" for target in targets]
         allowed = (PLAN_NO_CHANGES, PLAN_CHANGES) if detailed_exitcode else (0,)
         return self._run(
             args, allowed=allowed, timeout=self.settings.terraform.plan_timeout_seconds

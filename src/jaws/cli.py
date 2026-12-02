@@ -27,6 +27,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from . import (
     access,
+    accounts,
     aws,
     checks,
     costs,
@@ -137,6 +138,11 @@ identity_app = typer.Typer(
     "(aws.access). Run only from the owner's shell.",
     no_args_is_help=True,
 )
+accounts_app = typer.Typer(
+    help="The accounts' alternate contacts (billing, security, operations), from aws.contacts "
+    "and each account's contacts. Run only from the owner's shell.",
+    no_args_is_help=True,
+)
 mirror_app = typer.Typer(
     help="Mirror projects: a bucket that follows folders of a repository.", no_args_is_help=True
 )
@@ -169,6 +175,7 @@ app.add_typer(monitoring_app, name="monitoring")
 monitoring_app.add_typer(monitoring_secrets_app, name="secrets")
 app.add_typer(platform_app, name="platform")
 app.add_typer(identity_app, name="identity")
+app.add_typer(accounts_app, name="accounts")
 app.add_typer(mirror_app, name="mirror")
 app.add_typer(email_app, name="email")
 email_app.add_typer(email_credentials_app, name="credentials")
@@ -3243,5 +3250,83 @@ def identity_profiles(
         name = user if user is not None else identity.caller_user(arn)
         inst = identity.instance(session.client("sso-admin"))
         typer.echo(identity.profiles(settings, name, inst.portal_url), nl=False)
+
+    _command(body)(ctx)
+
+
+# -- accounts -----------------------------------------------------------------------
+
+
+def _accounts(run: Run, apply: bool) -> None:
+    """Plan the accounts stack, show the summary and, when `apply` and the owner types
+    yes, apply that same planfile and stop managing the contacts the configuration no
+    longer has, leaving their values in AWS."""
+    settings = run.settings
+    # Opt-in: with no contacts configured, nothing below runs and AWS is never called.
+    tfvars = accounts.render_tfvars(settings)
+    session = boto3.session.Session(region_name=accounts.region(settings))
+    with phase("preflight"):
+        arn = identity.check_owner_shell(
+            session.client("sts"),
+            settings,
+            os.environ,
+            require_owner=settings.aws.access is not None,
+            command="jaws accounts",
+        )
+        run.logger.info("running as %s", arn)
+    terraform = accounts.AccountsTerraform(settings, run.logger, tfvars)
+    with platform._working_copy(terraform) as workdir:
+        with phase("init"):
+            terraform.init()
+        released = accounts.released(terraform.state_list(), tfvars)
+        planfile = workdir / "tfplan"
+        with phase("plan"):
+            terraform.plan(
+                out=planfile,
+                detailed_exitcode=True,
+                targets=accounts.targets(tfvars, released),
+            )
+        summary = accounts.summarize(terraform.show_json(planfile), released)
+        typer.echo(accounts.render_summary(summary))
+        proceed = False
+        if summary.has_changes and apply:
+            replaced = ", ".join(summary.replaces + summary.deletes) or "nothing"
+            answer = typer.prompt(
+                "Apply these changes to the accounts' alternate contacts? This deletes or "
+                f"replaces: {replaced}. Type yes",
+                default="",
+                show_default=False,
+            )
+            proceed = answer == "yes"
+            if proceed:
+                with phase("apply"):
+                    terraform.apply(planfile)
+                    for key in summary.released:
+                        terraform.state_rm(accounts.address(key))
+    if not summary.has_changes:
+        return
+    if not apply:
+        raise typer.Exit(stack.PLAN_CHANGES)
+    if not proceed:
+        typer.echo("Not applied.")
+        raise typer.Exit(1)
+    typer.echo("Applied.")
+
+
+@accounts_app.command("plan")
+def accounts_plan(ctx: typer.Context) -> None:
+    """Show what the configuration would change in the accounts' alternate contacts
+    (exit 2 if anything)."""
+    _command(lambda run: _accounts(run, apply=False))(ctx)
+
+
+@accounts_app.command("apply")
+def accounts_apply(ctx: typer.Context) -> None:
+    """Plan, show the changes and, once you type yes, apply that plan. Needs a terminal."""
+
+    def body(run: Run) -> None:
+        if not _stdin_is_tty():
+            raise PreflightError("apply needs an interactive terminal to confirm")
+        _accounts(run, apply=True)
 
     _command(body)(ctx)

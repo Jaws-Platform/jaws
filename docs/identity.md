@@ -15,7 +15,7 @@ A person signing in to the AWS access portal sees exactly the accounts and roles
 | `jaws identity apply` | Plans, shows the changes, and applies that plan once you type `yes`. Needs a terminal. |
 | `jaws identity profiles [<user>]` | Prints the `~/.aws/config` blocks for a user's grants. Without a user, the one signed in. |
 
-The stack itself is `identity/` in this repository, shipped in the image at `/opt/jaws/stacks/identity`. It keeps its state in an owner-only bucket in the management account, `<name_root>-owner-access-state-<management account ID>`, at `project=identity/env=prod/identity-prod.tfstate`.
+The stack itself is `identity/` in this repository, shipped in the image at `/opt/jaws/stacks/identity`. It keeps its state in an owner-only bucket in the management account, `<name_root>-owner-access-state-<management account ID>`, at `project=identity/env=prod/identity-prod.tfstate`. The same bucket holds the state of `accounts/`, the accounts' alternate contacts, under its own key ([docs/accounts.md](accounts.md)).
 
 That bucket must already exist, with a bucket policy: the backend can't create its own bucket, and the stack imports the bucket and every part of its configuration, the policy included, so a bare bucket fails the plan's imports. Jaws doesn't create it yet (a later `jaws bootstrap` will), so until then `jaws identity` supports only a platform whose owner-only bucket already exists with its policy, such as one migrating off `owner/owner-access/` (below).
 
