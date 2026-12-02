@@ -240,7 +240,7 @@ The foundation already holds every input: the registry for the site, its users a
 |---|---|---|---|
 | A signed-in user in the site's group | read, through CloudFront | read the granted folders, through CloudFront | nothing |
 | Anyone else, through the site's domain | nothing: a redirect to sign in | nothing | nothing |
-| The project's `ci-sync`, from its `main` | add, replace and remove under `prod/`; never read | nothing | create invalidations on its own distribution only |
+| The project's `ci-sync`, from its `main` | add, replace and remove under `prod/`; never read | nothing | create invalidations on its own distribution only; list every distribution's metadata *(Amended 2026-12-02)* |
 | The site's distribution | read `prod/` | read and list the granted folders | n/a |
 | The edge function's role | nothing | nothing | write its own logs |
 | The platform's plan role, from the hub's pull requests | can list | can list | read |
@@ -251,6 +251,7 @@ The foundation already holds every input: the registry for the site, its users a
   - `s3:ListBucket` on the bucket, under `prod/`;
   - `s3:PutObject` and `s3:DeleteObject` on `prod/*`;
   - `cloudfront:CreateInvalidation` on the site's distribution, named by its exact ARN. *(Amended 2026-12-01: the draft matched it by the `Project` tag, but a resource the foundation builds carries the foundation's tags, as the mirror spec found.)*
+  - *(Amended 2026-12-02, the controller's ruling while planning 05.)* `cloudfront:ListDistributions` on `*`, as the statement `FindSiteDistribution`, so the deploy can find its distribution's ID: no role the project can assume reads the foundation's outputs. The action takes no resource, so the role can read the metadata of every distribution in the account, such as aliases, origins and settings, but never an object. `CreateInvalidation` stays pinned to the one ARN.
   - and the hub image's pull grant.
 - **What an unprotected `main` reaches.** Anyone who can push to the repository's `main` can replace the site's pages. They can't read a document they couldn't already, add a user, open a folder, or switch the sign-in off. On a site with one author, the owner accepts this as for the mirror ([Questions](#questions-for-the-owner)). *(Amended 2026-12-02: "can't read a document they couldn't already" is false. A site's pages run as same-origin script with the signed-in visitor's session. So whoever can push the site's `main` can publish a page that reads every folder granted to the site, and sends it anywhere, the next time a signed-in user opens it. The same holds for an HTML file in a granted mirror folder, which whoever can push the mirror's `main` controls. They still can't add a user, open a folder or switch the sign-in off. A CSP sandbox on mirror responses is Jaws-Platform/terraform-aws-jaws-private-site#14, for the owner to decide.)*
 - **The platform's roles** need two new catalog policies, `private-site/read` for the plan role and `private-site/manage` for the apply role. It covers CloudFront distributions, origin access controls, response headers policies and functions; ACM certificates; Lambda functions and their replication; Cognito user pools, domains, clients, users and groups; and `iam:PassRole` for the edge function's role. Each is scoped to `<name_root>-*` names or the platform's tags wherever the service allows. Cognito pools, clients and distributions have IDs, not names, so the builder scopes by tag where IAM supports it and documents what it can't scope.
@@ -286,6 +287,7 @@ private_site: {}
 - It runs only at the head of `main`, with the mirror sync's stale-run check, so a re-run of an old run can't move the site backwards.
 - It refuses an artifact with files under `files/`, and a symbolic link.
 - It runs no Terraform.
+- *(Amended 2026-12-02.)* It finds its distribution as the one whose aliases hold the site's `domain`, paging through `ListDistributions`. With none, or more than one, it stops before it uploads anything.
 
 ### The workflow
 
