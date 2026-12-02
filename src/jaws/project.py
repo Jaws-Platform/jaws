@@ -115,7 +115,8 @@ class Project(BaseModel):
                 named = project_reader(reader)
                 reader_project = settings.projects.get(named[0]) if named is not None else None
                 if named is not None and (
-                    reader_project is None or reader_project.type in ("site", "mirror")
+                    reader_project is None
+                    or reader_project.type in ("site", "mirror", "private-site")
                 ):
                     problems.append(
                         f"dataset {dataset.name}: reader {reader!r} names project "

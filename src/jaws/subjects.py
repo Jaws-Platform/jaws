@@ -32,7 +32,7 @@ GITHUB_ISSUER = "token.actions.githubusercontent.com"
 #: The project types whose own repository a CI role trusts. A Databricks project's
 #: repository signs in to Databricks, not to AWS: its roles trust the platform's
 #: repositories, which the check covers anyway.
-TRUSTED_PROJECT_TYPES = ("site", "bot", "research", "mirror")
+TRUSTED_PROJECT_TYPES = ("site", "bot", "research", "mirror", "private-site")
 
 _IMMUTABLE = re.compile(r"^repo:([^/@:]+)@(\d+)/([^/@:]+)@(\d+):")
 _NAME = re.compile(r"^repo:([^/@:]+)/([^/@:]+):")

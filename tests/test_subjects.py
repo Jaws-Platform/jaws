@@ -116,6 +116,8 @@ def test_the_trusted_repositories_are_the_platform_s_and_each_project_s_but_data
     assert found["Jaws-Platform/jaws"].repository_id == "20000001"
     assert found["example-owner/site"].trusted_as == ("main-site",)
     assert found["example-owner/handbook"].owner_id == "10000002"
+    assert found["example-owner/internal"].trusted_as == ("internal",)
+    assert found["example-owner/internal"].repository_id == "20000015"
     assert "Braveheart-Chess/braveheart-lichess-bot" in found
     databricks = {
         f"{owner}/{p.repository}"
