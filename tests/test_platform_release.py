@@ -53,13 +53,13 @@ CHANGING = ["image", "apply", "current", "live", "monitoring-apply", "email-appl
 #: apply has succeeded and the build's configuration has a monitoring section.
 AFTER_THE_MOVES = (
     "${{ !cancelled() && needs.apply.result == 'success' && "
-    "needs.image.outputs.monitoring == 'configured' }}"
+    "needs.image.outputs.monitoring == 'configured' && needs.plan.outputs.monitoring != 'failed' }}"
 )
 #: email-apply's: the same, once the build's configuration has an email section, whatever
 #: monitoring-apply did.
 AFTER_MONITORING = (
     "${{ !cancelled() && needs.apply.result == 'success' && "
-    "needs.image.outputs.email == 'configured' }}"
+    "needs.image.outputs.email == 'configured' && needs.plan.outputs.email != 'failed' }}"
 )
 RELEASED = "needs.release-please.outputs.release_created == 'true'"
 #: The build and the release commit the later jobs of a release read from the image job.
@@ -319,6 +319,7 @@ def _errors(ran: Ran) -> list[str]:
 NAMES = {
     "release-please": "Release Please",
     "image": "Build the platform image (${{ needs.release-please.outputs.tag_name }})",
+    "plan": "Plan the release (${{ needs.image.outputs.tag }})",
     "apply": "Terraform apply (${{ needs.image.outputs.tag }})",
     "monitoring-apply": "Monitoring apply (${{ needs.image.outputs.tag }})",
     "email-apply": "Email apply (${{ needs.image.outputs.tag }})",
@@ -369,7 +370,7 @@ def test_monitoring_is_applied_after_the_moves_whatever_they_did() -> None:
     the foundation's apply has succeeded, even when a move failed: a failed move doesn't hold
     it back, and a failed monitoring apply holds back nothing."""
     monitoring = job(RELEASE, "monitoring-apply")
-    assert _needs(monitoring) == ["image", "apply", "live"]
+    assert _needs(monitoring) == ["image", "plan", "apply", "live"]
     assert monitoring["if"] == AFTER_THE_MOVES
     assert "monitoring-apply" not in _requires(RELEASE, "live")
     assert "monitoring-apply" not in _requires(RELEASE, "current")
@@ -380,7 +381,7 @@ def test_email_is_applied_last_whatever_monitoring_did() -> None:
     foundation's apply has succeeded. Nothing waits for it, so a failed email apply holds
     back nothing."""
     email = job(RELEASE, "email-apply")
-    assert _needs(email) == ["image", "apply", "live", "monitoring-apply"]
+    assert _needs(email) == ["image", "plan", "apply", "live", "monitoring-apply"]
     assert email["if"] == AFTER_MONITORING
     for name in CHANGING[:-1]:
         assert "email-apply" not in _requires(RELEASE, name), name
@@ -425,9 +426,9 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
     assert workflow["permissions"] == {}
     jobs = workflow["jobs"]
     assert {name: spec["name"] for name, spec in jobs.items()} == NAMES
-    assert list(jobs) == ["release-please", *CHANGING]
+    assert list(jobs) == ["release-please", "image", "plan", *CHANGING[1:]]
     assert job(RELEASE, "image")["outputs"]["tag"] == "${{ needs.release-please.outputs.tag_name }}"
-    for name in ("image", "apply", "monitoring-apply", "email-apply", "current"):
+    for name in ("image", "plan", "apply", "monitoring-apply", "email-apply", "current"):
         assert jobs[name]["permissions"] == {"contents": "read", "id-token": "write"}, name
     assert jobs["live"]["permissions"] == {"contents": "read"}, "live takes no AWS role"
     # One approval per release: the foundation's apply alone runs in prod, whose reviewer
@@ -435,6 +436,7 @@ def test_the_release_s_jobs_are_named_for_its_tag_and_hold_only_their_grants() -
     assert {name: _environment(spec) for name, spec in jobs.items()} == {
         "release-please": "release",
         "image": "prod-rollout",
+        "plan": "prod-rollout",
         "apply": "prod",
         "current": "prod-rollout",
         "live": "prod-rollout",
@@ -872,13 +874,23 @@ def test_monitoring_and_email_are_applied_once_the_build_s_configuration_has_the
 
 # -- the applies ----------------------------------------------------------------------
 
+#: The foundation plan's fingerprint, which the release's reviewer approved.
+APPROVED = "${{ needs.plan.outputs.foundation }}"
+
+
+def _CHECKED(stack: str) -> str:  # noqa: N802 - reads as the constant it builds
+    """A monitoring or email apply's arguments: the approved plan's fingerprint, when the plan
+    job planned it (a role that doesn't exist yet leaves it unplanned, and unchecked)."""
+    out = f"needs.plan.outputs.{stack}-fingerprint"
+    return "${{ " + f"{out} && format(' --expect-fingerprint {{0}}', {out}) || ''" + " }}"
+
 
 @pytest.mark.parametrize(
     ("name", "project", "command"),
     [
-        ("apply", "infra", "platform apply foundation"),
-        ("monitoring-apply", "monitoring", "platform apply monitoring"),
-        ("email-apply", "email", "email apply"),
+        ("apply", "infra", "platform apply foundation --expect-fingerprint " + APPROVED),
+        ("monitoring-apply", "monitoring", "platform apply monitoring" + _CHECKED("monitoring")),
+        ("email-apply", "email", "email apply" + _CHECKED("email")),
     ],
 )
 def test_the_applies_run_the_release_s_build_by_digest(
@@ -1479,3 +1491,97 @@ def test_only_the_release_names_prod_rollout() -> None:
     assert {name: _environment(spec) for name, spec in rollback["jobs"].items()} == {
         "rollback": "prod"
     }
+
+
+# -- the plan before the approval ------------------------------------------------------------
+
+#: Each stack the plan job plans: its step, its role's project and its command.
+PLANNED = {
+    "foundation": ("role", "platform plan foundation --release"),
+    "monitoring": ("monitoring-role", "platform plan monitoring --release"),
+    "email": ("email-role", "email plan --release"),
+}
+
+
+def test_the_release_is_planned_before_its_one_approval() -> None:
+    """The plan job runs after the build and before the gated apply, with no reviewer of its
+    own, and every apply needs it: the reviewer approves a plan already on the run's page."""
+    plan = job(RELEASE, "plan")
+    assert _needs(plan) == ["image"]
+    assert _environment(plan) == "prod-rollout"
+    assert "concurrency" not in plan, "it changes nothing, so it takes no turn"
+    for name in ("apply", "monitoring-apply", "email-apply"):
+        assert "plan" in _needs(job(RELEASE, name)), name
+    assert _environment(job(RELEASE, "apply")) == "prod"
+
+
+@pytest.mark.parametrize("stack", list(PLANNED))
+def test_each_stack_is_planned_as_its_apply_role_with_the_release_s_build(stack: str) -> None:
+    """A plan role trusts pull requests only; the apply roles already trust prod-rollout. The
+    plan applies nothing: the plan job runs no apply."""
+    role_id, command = PLANNED[stack]
+    role = _by_id(RELEASE, "plan", role_id)
+    project = {"foundation": "infra"}.get(stack, stack)
+    assert role["with"] == {**IDENTITY, "role": "apply", "project": project}
+    run = _by_id(RELEASE, "plan", stack)
+    assert run["uses"] == JAWS
+    assert run["with"]["command"] == command
+    assert run["with"]["image"] == "${{ steps.image.outputs.image-id }}"
+    assert _by_id(RELEASE, "plan", "image")["with"]["digest"] == BUILD_DIGEST
+    steps = _steps(RELEASE, "plan")
+    assert steps.index(role) < steps.index(run)
+    commands = [str(s["with"]["command"]) for s in _using(RELEASE, "plan", JAWS)]
+    assert commands == [c for _, c in PLANNED.values()], "the plan job applies nothing"
+    assert not any("terraform apply" in str(s.get("run", "")) for s in steps)
+
+
+def test_a_failed_monitoring_or_email_plan_holds_back_only_its_own_apply() -> None:
+    for stack in ("monitoring", "email"):
+        assert _by_id(RELEASE, "plan", stack)["continue-on-error"] is True, stack
+        assert _by_id(RELEASE, "plan", f"{stack}-assume")["continue-on-error"] is True, stack
+        assert f"needs.plan.outputs.{stack} != 'failed'" in job(RELEASE, f"{stack}-apply")["if"]
+    assert "continue-on-error" not in _by_id(RELEASE, "plan", "foundation"), (
+        "a failed foundation plan leaves nothing to approve"
+    )
+
+
+@pytest.mark.parametrize(
+    ("stack", "env", "state"),
+    [
+        ("monitoring", {"CONFIGURED": "absent"}, "unplanned"),
+        ("monitoring", {"CONFIGURED": "configured", "ASSUMED": "failure"}, "unplanned"),
+        (
+            "monitoring",
+            {"CONFIGURED": "configured", "ASSUMED": "success", "PLANNED": "failure"},
+            "failed",
+        ),
+        (
+            "email",
+            {"CONFIGURED": "configured", "ASSUMED": "success", "PLANNED": "success"},
+            "planned",
+        ),
+    ],
+)
+def test_the_plan_job_says_what_became_of_each_plan(
+    tmp_path: Path, stack: str, env: dict[str, str], state: str
+) -> None:
+    ran = _step(tmp_path, RELEASE, "plan", f"{stack}-state", ROLE="arn:aws:iam::x:role/r", **env)
+    assert ran.result.returncode == 0, ran.result.stdout + ran.result.stderr
+    assert ran.output.strip() == f"state={state}"
+    if env.get("ASSUMED") == "failure":
+        assert "plan skipped" in ran.summary
+
+
+@pytest.mark.parametrize(
+    ("fingerprint", "ok"),
+    [("a" * 64, True), ("", False), ("A" * 64, False), ("a" * 63, False), ("$(id)", False)],
+)
+def test_the_foundation_apply_needs_the_approved_plan_s_fingerprint(
+    tmp_path: Path, fingerprint: str, ok: bool
+) -> None:
+    ran = _step(tmp_path, RELEASE, "apply", "approved", FINGERPRINT=fingerprint)
+    assert (ran.result.returncode == 0) is ok, ran.result.stdout + ran.result.stderr
+    steps = _steps(RELEASE, "apply")
+    assert steps.index(_by_id(RELEASE, "apply", "approved")) < steps.index(
+        _one(RELEASE, "apply", JAWS)
+    )

@@ -456,16 +456,17 @@ where `<tag>` is the release's tag:
 |---|---|---|---|
 | `release-please` | `Release Please` | | opens or updates the release PR with the release App's token, and releases when it merges |
 | `image` | `Build the platform image (<tag>)` | `release-please` | builds the release commit and pushes it as `sha-<commit>`, as the `infra` apply role |
-| `apply` | `Terraform apply (<tag>)` | `image` | applies the foundation with that build, as the `infra` apply role |
+| `plan` | `Plan the release (<tag>)` | `image` | plans the foundation, monitoring and email with that build, as their apply roles, and applies nothing: each plan goes whole into the run's summary, and its fingerprint is an output |
+| `apply` | `Terraform apply (<tag>)` | `image`, `plan` | applies the foundation with that build, as the `infra` apply role, only when its plan is the one `plan` showed |
 | `current` | `Move current to <tag>` | `image`, `apply` | moves the hub image's `current` tag to the build, as the `infra` apply role |
 | `live` | `Move live to <tag>` | `image`, `current` | moves the `live` branch to the release commit, with the mover App's token |
-| `monitoring-apply` | `Monitoring apply (<tag>)` | `image`, `apply`, `live` | applies monitoring with the build, after the moves, once the configuration has a monitoring section, as the `monitoring` apply role |
-| `email-apply` | `Email apply (<tag>)` | `image`, `apply`, `live`, `monitoring-apply` | last: reconciles the email provider's mailboxes and aliases with the build, once the configuration has an email section, as the `email` apply role |
+| `monitoring-apply` | `Monitoring apply (<tag>)` | `image`, `plan`, `apply`, `live` | applies monitoring with the build, after the moves, once the configuration has a monitoring section, as the `monitoring` apply role, checked against `plan`'s fingerprint |
+| `email-apply` | `Email apply (<tag>)` | `image`, `plan`, `apply`, `live`, `monitoring-apply` | last, checked the same way: reconciles the email provider's mailboxes and aliases with the build, once the configuration has an email section, as the `email` apply role |
 
 `apply` runs in the hub's `prod` environment, whose required reviewer makes it
 the release's one approval: merging the release PR is one deliberate act, and
 approving the foundation's apply is the "deploy now" that follows it. `image`,
-`current`, `live`, `monitoring-apply` and `email-apply` run in the hub's
+`plan`, `current`, `live`, `monitoring-apply` and `email-apply` run in the hub's
 `prod-rollout` environment, which deploys only from `main` and has no reviewer,
 so the rest of the release rolls out without stopping. `live` takes no AWS role,
 but the mover App's key is a secret of `prod-rollout`, so it runs there too.
@@ -475,7 +476,7 @@ The hub keeps two environments per stage, `<stage>` and `<stage>-rollout`:
 | Environment | Deployment branches | Reviewer | Used by |
 |---|---|---|---|
 | `prod` | `main` only | the owner | the release's `apply`; the rollback, the by-hand applies and the sweep |
-| `prod-rollout` | `main` only | none | the release's `image`, `current`, `live`, `monitoring-apply` and `email-apply`, and nothing else |
+| `prod-rollout` | `main` only | none | the release's `image`, `plan`, `current`, `live`, `monitoring-apply` and `email-apply`, and nothing else |
 
 No other workflow may name `prod-rollout`. The release runs only on a push to
 `main`, which only a merge makes, so an unreviewed `prod-rollout` reaches
@@ -483,6 +484,36 @@ nothing a branch or a dispatch can start; the rollback, the by-hand applies and
 the sweep can be dispatched by anyone with write access, so they stay in `prod`.
 The foundation's `infra`, `monitoring` and `email` apply roles trust both
 environments; every other apply role trusts `prod` alone.
+
+### Reviewing a release before approving it
+
+The `plan` job runs before `apply` asks for its approval, so by the time the
+run's page shows **Review deployments**, its summary holds the release's plans:
+a header with the release commit, the release PR and the changes since `live`,
+then the foundation's, monitoring's and email's plans, each as a pull request's
+plan comment shows it (the counts, a row per resource, and a caution block for
+anything destroyed or replaced), worded for the approval. Read them, then
+approve.
+
+Each plan is made with the release's build, as the stack's apply role: a plan
+role trusts pull requests only, and the `infra`, `monitoring` and `email` apply
+roles already trust `prod-rollout`. The job runs `platform plan <stack>
+--release` and `email plan --release`, which apply nothing. Each writes a
+fingerprint of its plan: the SHA-256 of each change's address, actions and
+resulting values, with sensitive values blanked. Each apply then plans again
+and runs with `--expect-fingerprint`: when its plan has changes and its
+fingerprint isn't the approved one, it applies nothing and stops with "the
+plan of ... changed since it was approved". No saved plan passes between jobs,
+since a planfile holds the state's sensitive values in clear. When an apply
+stops this way (drift, a by-hand apply or a rollback since the plan), re-run
+the `plan` job: GitHub re-runs every job after it, and `apply` asks for the
+approval again, with the new plan on the page.
+
+A stack whose apply role doesn't exist yet, in the release that first
+configures monitoring or email, is skipped with a notice, and its apply runs
+unchecked once the foundation's apply has created the role. A monitoring or
+email plan that fails holds back that stack's apply only, never the
+foundation's.
 
 ### The build and its tags
 
@@ -585,7 +616,9 @@ replaced it. The monitoring module ignores that read-back from 0.9.2.
 
 ### Re-running a failed job
 
-A failed job is re-run from the run's page, with "Re-run failed jobs". The
+An apply that stopped because its plan changed since the approval is planned
+again by re-running the `plan` job ([above](#reviewing-a-release-before-approving-it)).
+Any other failed job is re-run from the run's page, with "Re-run failed jobs". The
 later jobs keep the `image` job's outputs, so a re-run applies and moves the
 same build. A re-run of the `image` job finds the build its first attempt
 pushed, `sha-<commit>`, and pulls it in place of a second build: the tag never

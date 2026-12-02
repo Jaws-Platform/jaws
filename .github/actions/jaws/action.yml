@@ -46,6 +46,9 @@ outputs:
   changes:
     description: For `plan`, `true` when the plan has changes.
     value: ${{ steps.run.outputs.changes }}
+  fingerprint:
+    description: For `platform plan --release` and `email plan --release`, the plan's fingerprint, which the release's apply checks with `--expect-fingerprint`.
+    value: ${{ steps.run.outputs.fingerprint }}
   preview_url:
     description: For `preview deploy`, the preview URL.
     value: ${{ steps.run.outputs.preview_url }}

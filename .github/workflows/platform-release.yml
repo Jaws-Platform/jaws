@@ -15,14 +15,21 @@ name: Platform release
 #   image             builds the release commit's Dockerfile, logged in to ECR Public for its
 #                     Jaws base, and pushes it as sha-<commit>, a tag that never moves, then
 #                     reads the build's digest back from ECR by that tag.
-#   apply             applies the foundation with that build, by its digest.
+#   plan              plans the foundation, monitoring and email with that build, as their
+#                     apply roles, applying nothing: each plan goes whole into the run's
+#                     summary, which the reviewer reads before approving `apply`, and its
+#                     fingerprint is an output.
+#   apply             applies the foundation with that build, by its digest, and only the
+#                     plan `plan` showed: it plans again, and applies nothing when the
+#                     plan's fingerprint isn't the approved one's.
 #   current           moves the hub image's current tag to the build.
 #   live              moves the live branch, which projects call the hub at, to the release
 #                     commit.
 #   monitoring-apply  applies monitoring with the build, once the configuration has a
-#                     monitoring section.
+#                     monitoring section, checked against `plan`'s fingerprint as `apply` is.
 #   email-apply       runs `jaws email apply` with the build, once the configuration has an
-#                     email section: last, whatever monitoring-apply did.
+#                     email section, checked the same way: last, whatever monitoring-apply
+#                     did.
 #
 # current and live move right after the foundation's apply, and never wait for monitoring's
 # (ruling 7): projects run the new build at the moment the foundation has created any roles
@@ -50,6 +57,8 @@ name: Platform release
 # main runs this workflow for Release Please, so a push could cancel a pending release or
 # rollback.
 #
+# An apply that stops because its plan changed since the approval is planned again by
+# re-running the plan job, which re-runs every job after it and asks for the approval again.
 # A failed job is re-run from the run's page, with "Re-run failed jobs": a re-run of every
 # job would run Release Please again, which then releases nothing, so the rest would skip.
 # Each later job reads the build by the digest ECR has for sha-<commit>, which the image job
@@ -302,10 +311,227 @@ jobs:
           env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring --email)
           echo "$env" >> "$GITHUB_OUTPUT"
 
+  # The release's plan, before its one approval: each stack the release applies, planned with
+  # the release's build as the stack's apply role (a plan role trusts pull requests only, and
+  # the apply roles already trust prod-rollout), applying nothing. Each plan goes whole into
+  # this job's summary, which the run's page shows while `apply` waits for its reviewer, and
+  # its fingerprint is an output: each apply plans again and applies only when its plan has
+  # that fingerprint, so what applies is what was approved. No saved plan passes between
+  # jobs. It changes nothing, so it holds no group. A stack whose apply role doesn't exist yet
+  # (the release that first configures it creates the role) is skipped with a notice, and its
+  # apply runs unchecked, as before. A monitoring or email plan that fails skips that stack's
+  # apply, never the foundation's: re-run this job, which re-runs every job after it, to plan
+  # again.
+  plan:
+    name: Plan the release (${{ needs.image.outputs.tag }})
+    runs-on: ubuntu-latest
+    needs: image
+    environment: prod-rollout
+    permissions:
+      contents: read
+      id-token: write # the apply roles, through OIDC, to plan only
+    outputs:
+      foundation: ${{ steps.foundation.outputs.fingerprint }}
+      # planned, failed or unplanned (not configured, or its role doesn't exist yet).
+      monitoring: ${{ steps.monitoring-state.outputs.state }}
+      monitoring-fingerprint: ${{ steps.monitoring.outputs.fingerprint }}
+      email: ${{ steps.email-state.outputs.state }}
+      email-fingerprint: ${{ steps.email.outputs.fingerprint }}
+    steps:
+      - name: Check the image job named the release's build
+        id: release-build
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          # platform-image takes current when it is given no digest: an empty one would plan
+          # whatever current names now, not this release's build.
+          if [[ -z "$DIGEST" ]]; then
+            echo "::error::needs.image.outputs.digest is empty: the image job named no build, and this job plans the release's own only"
+            exit 1
+          fi
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Head the summary with the release
+        env:
+          TAG: ${{ needs.image.outputs.tag }}
+          COMMIT: ${{ needs.image.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          server="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          # The release PR, when GitHub can name it: a missing one leaves its line out.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/pulls" --jq '.[0].html_url // ""' 2>/dev/null || true)
+          {
+            echo "# Release $TAG: review before approving"
+            echo
+            echo "Each plan below was made with this release's build, before the \`prod\` approval. Approving **Terraform apply** applies the foundation's; monitoring and email follow without stopping. Each apply plans again and applies only the plan shown here: if it changed since, nothing is applied, and re-running this job plans again."
+            echo
+            echo "- Release commit: [\`${COMMIT:0:7}\`]($server/commit/$COMMIT)"
+            if [[ -n "$pr" ]]; then echo "- Release PR: $pr"; fi
+            echo "- Changes since live: [\`live...$TAG\`]($server/compare/live...$COMMIT)"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build the foundation's apply role from the platform's identity
+        id: role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: apply
+          project: infra
+      - name: Assume the role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-plan-${{ needs.image.outputs.tag }}
+      - name: Pull the release's build
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          account-id: ${{ inputs.account-id }}
+          repository: ${{ inputs.platform-image }}
+          digest: ${{ needs.image.outputs.digest }}
+      - name: platform plan foundation --release
+        id: foundation
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: platform plan foundation --release
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Build monitoring's apply role from the platform's identity
+        id: monitoring-role
+        if: needs.image.outputs.monitoring == 'configured'
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: apply
+          project: monitoring
+      - name: Assume monitoring's apply role
+        id: monitoring-assume
+        if: needs.image.outputs.monitoring == 'configured'
+        continue-on-error: true # the role does not exist until the release that creates it
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.monitoring-role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-monitoring-plan-${{ needs.image.outputs.tag }}
+      - name: platform plan monitoring --release
+        id: monitoring
+        if: steps.monitoring-assume.outcome == 'success'
+        continue-on-error: true # a failed monitoring plan skips monitoring's apply only
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: platform plan monitoring --release
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Read monitoring's plan
+        id: monitoring-state
+        env:
+          CONFIGURED: ${{ needs.image.outputs.monitoring }}
+          ASSUMED: ${{ steps.monitoring-assume.outcome }}
+          PLANNED: ${{ steps.monitoring.outcome }}
+          ROLE: ${{ steps.monitoring-role.outputs.arn }}
+        run: |
+          if [[ "$CONFIGURED" != configured ]]; then
+            state=unplanned
+          elif [[ "$ASSUMED" != success ]]; then
+            state=unplanned
+            echo "::notice::could not assume $ROLE; monitoring is applied unchecked after the foundation's apply creates it"
+            printf '## Monitoring plan skipped\n\n%s cannot be assumed yet. The foundation apply creates it, and this release then applies monitoring without a plan to check.\n\n' "$ROLE" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$PLANNED" != success ]]; then
+            state=failed
+            echo "::warning::monitoring's plan failed, so this release won't apply monitoring; re-run this job to plan again"
+          else
+            state=planned
+          fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - name: Build the email apply role from the platform's identity
+        id: email-role
+        if: needs.image.outputs.email == 'configured'
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: apply
+          project: email
+      - name: Assume the email apply role
+        id: email-assume
+        if: needs.image.outputs.email == 'configured'
+        continue-on-error: true # the role does not exist until the release that creates it
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.email-role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-email-plan-${{ needs.image.outputs.tag }}
+      - name: email plan --release
+        id: email
+        if: steps.email-assume.outcome == 'success'
+        continue-on-error: true # a failed email plan skips email's apply only
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: email plan --release
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Read the email plan
+        id: email-state
+        env:
+          CONFIGURED: ${{ needs.image.outputs.email }}
+          ASSUMED: ${{ steps.email-assume.outcome }}
+          PLANNED: ${{ steps.email.outcome }}
+          ROLE: ${{ steps.email-role.outputs.arn }}
+        run: |
+          if [[ "$CONFIGURED" != configured ]]; then
+            state=unplanned
+          elif [[ "$ASSUMED" != success ]]; then
+            state=unplanned
+            echo "::notice::could not assume $ROLE; email is applied unchecked after the foundation's apply creates it"
+            printf '## Email plan skipped\n\n%s cannot be assumed yet. The foundation apply creates it, and this release then applies email without a plan to check.\n\n' "$ROLE" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$PLANNED" != success ]]; then
+            state=failed
+            echo "::warning::the email plan failed, so this release won't apply email; re-run this job to plan again"
+          else
+            state=planned
+          fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - name: Upload the run log and the plans
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaws-release-plan-${{ github.run_attempt }}
+          path: .jaws/
+          include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
+          retention-days: 14
+          if-no-files-found: ignore
+
   apply:
     name: Terraform apply (${{ needs.image.outputs.tag }})
     runs-on: ubuntu-latest
-    needs: image
+    needs: [image, plan]
     environment: prod
     concurrency:
       group: platform-release
@@ -323,6 +549,16 @@ jobs:
           # whatever current names now, not this release's build.
           if [[ -z "$DIGEST" ]]; then
             echo "::error::needs.image.outputs.digest is empty: the image job named no build, and this job runs the release's own only"
+            exit 1
+          fi
+      - name: Check the plan job named the approved plan
+        id: approved
+        env:
+          FINGERPRINT: ${{ needs.plan.outputs.foundation }}
+        run: |
+          # Without it the apply would check nothing against what was approved.
+          if ! [[ "$FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::needs.plan.outputs.foundation must be the approved plan's fingerprint, 64 lowercase hex digits, got '$FINGERPRINT'"
             exit 1
           fi
       - name: Check no newer release is live (a stale re-run stops here)
@@ -416,7 +652,7 @@ jobs:
         id: apply
         uses: ./.jaws-tool/.github/actions/jaws
         with:
-          command: platform apply foundation
+          command: platform apply foundation --expect-fingerprint ${{ needs.plan.outputs.foundation }}
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}
@@ -622,8 +858,8 @@ jobs:
   monitoring-apply:
     name: Monitoring apply (${{ needs.image.outputs.tag }})
     runs-on: ubuntu-latest
-    needs: [image, apply, live]
-    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.image.outputs.monitoring == 'configured' }}
+    needs: [image, plan, apply, live]
+    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.image.outputs.monitoring == 'configured' && needs.plan.outputs.monitoring != 'failed' }}
     environment: prod-rollout
     concurrency:
       group: platform-release
@@ -734,7 +970,7 @@ jobs:
         id: apply
         uses: ./.jaws-tool/.github/actions/jaws
         with:
-          command: platform apply monitoring
+          command: platform apply monitoring${{ needs.plan.outputs.monitoring-fingerprint && format(' --expect-fingerprint {0}', needs.plan.outputs.monitoring-fingerprint) || '' }}
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}
@@ -749,8 +985,8 @@ jobs:
   email-apply:
     name: Email apply (${{ needs.image.outputs.tag }})
     runs-on: ubuntu-latest
-    needs: [image, apply, live, monitoring-apply]
-    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.image.outputs.email == 'configured' }}
+    needs: [image, plan, apply, live, monitoring-apply]
+    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.image.outputs.email == 'configured' && needs.plan.outputs.email != 'failed' }}
     environment: prod-rollout
     concurrency:
       group: platform-release
@@ -861,7 +1097,7 @@ jobs:
         id: apply
         uses: ./.jaws-tool/.github/actions/jaws
         with:
-          command: email apply
+          command: email apply${{ needs.plan.outputs.email-fingerprint && format(' --expect-fingerprint {0}', needs.plan.outputs.email-fingerprint) || '' }}
           image: ${{ steps.image.outputs.image-id }}
           platform-commit: ${{ steps.image.outputs.platform-commit }}
           platform-source: ${{ steps.image.outputs.platform-source }}
