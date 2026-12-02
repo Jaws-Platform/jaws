@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.0](https://github.com/Jaws-Platform/jaws/compare/v0.90.0...v0.91.0) (2026-12-02)
+
+
+### Features
+
+* **workflows:** run the site release please job in the caller's release environment ([#390](https://github.com/Jaws-Platform/jaws/issues/390)) ([7bf56b0](https://github.com/Jaws-Platform/jaws/commit/7bf56b075280ff4eaf21f7001d73a286de37a361))
+
 ## [0.90.0](https://github.com/Jaws-Platform/jaws/compare/v0.89.0...v0.90.0) (2026-12-01)
 
 
