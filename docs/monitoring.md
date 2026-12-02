@@ -30,7 +30,7 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
  management account                 production account
  jaws-focus-daily export ──daily──► s3://jaws-billing-<account-id>/raw/provider=aws/…
                                     raw/provider=databricks/…   ◄── the Databricks billing job, daily
-                                    raw/provider=jaws/…         ◄── task run, task sweep
+                                    raw/provider=jaws/…         ◄── task run, task sweep, the guard
                                           │
                                           ▼  jaws-monitoring-normalizer, hourly
                                     normalized/
@@ -38,6 +38,8 @@ Contents: [what runs](#what-runs), [configuration](#configuration),
                                           ▼  cost-sync, at boot and every 30 minutes
                                     jaws-monitoring: Caddy, Grafana, Postgres, Prometheus ──► Slack
                                     jaws-monitoring-watchdog, every 5 minutes              ──► Slack
+                                    jaws-monitoring-guardrails, every 5 minutes            ──► Slack
+                                    AWS Budgets, Cost Anomaly Detection                    ──► email
 ```
 
 | Part | Name | Defined in | Applied by |
@@ -99,6 +101,9 @@ roles are scoped to.
 | `cost.budgets.providers` | `{ aws: 80, databricks: 20 }` | Monthly budgets per provider, in USD: `aws`, `databricks`, each only while its bill is on (`cost.aws`, `cost.databricks`). Provider spend partitions the total, so nothing counts twice |
 | `cost.budgets.total` | `100` | The monthly budget for the whole, in USD. Left out, it is the providers' sum when they have budgets, and there is none when they don't. Set below the sum, it caps the whole tighter than its parts. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; the example sets none |
 | `cost.anomaly_floor_usd` | `2` | A day must also be this many USD above its 14-day median to count as an anomaly |
+| `cost.guardrails.emails` | `[billing@example.com]` | Where AWS sends the budget and anomaly alerts: 1 to 10 addresses. Required with `guardrails` ([below](#the-guardrails)) |
+| `cost.guardrails.daily_usd` | `60` | A daily AWS Budget, for a spike a monthly one hides. Off unless set |
+| `cost.guardrails.budgets`, `anomaly_detection`, `task_sweep`, `unaccounted_instances` | `true` (the default) | The rest of the guardrails, each on unless set `false`. `sustained_vcpus: { vcpus, hours }` is off unless set |
 | `slack.channels` | `platform: /jaws/monitoring/slack/platform`, `costs: /jaws/monitoring/slack/costs` | Each channel, and the SSM parameter holding its webhook URL ([secrets](#secrets)) |
 | `slack.routes` | `{ host: platform, pipeline: platform, cost: costs }` | The channel each area's alerts go to. `host` is required, and takes every area without a route |
 | `thresholds` | none: the module's defaults | Alert thresholds overridden by name, the budget alert levels among them ([below](#dashboards-and-alerts)) |
@@ -128,6 +133,10 @@ with the key named:
 - **Cost:** budgets above 0, a provider budget only for `aws` or
   `databricks` and only while that provider's bill is on, an anomaly floor of
   at least 0, at least one provider on, and a valid bucket name.
+- **Guardrails:** at least one email address and valid ones, a `daily_usd`
+  above 0, `sustained_vcpus.vcpus` of at least 1, and, with `budgets` on, an
+  AWS budget to set the AWS Budget to (`cost.budgets.providers.aws` or
+  `cost.budgets.total`).
 - **The node:** `ami` is an AL2023 arm64 image name (not an ID),
   `instance_type` a Graviton type, and `domain` a name in the `dns` zone.
 - **Thresholds:** each is one of the module's, and a warning-and-critical pair
@@ -420,6 +429,55 @@ and saves it only after every post succeeded, so a post that failed (the
 module's [watchdog
 section](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.8.1/modules/monitoring-node/README.md#the-watchdog)
 has the rest.
+
+## The guardrails
+
+The node's cost alerts read the billing export, where a day is complete about
+48 hours after it ends, and a scheduled node is off overnight: unexpected
+spend is reported a day or two late. `monitoring.cost.guardrails` adds alerts
+and checks that AWS runs itself, so they work while the node is off and
+whatever started an instance. None of them should fire in normal use: a
+full-size test run is not an incident.
+
+```yaml
+monitoring:
+  cost:
+    guardrails:
+      emails: [billing@example.com]   # required: where AWS sends budget and anomaly alerts
+      daily_usd: 60                   # optional: a daily budget
+      # budgets, anomaly_detection, task_sweep and unaccounted_instances: true unless set false
+      # sustained_vcpus: { vcpus: 64, hours: 8 }   # optional; hours defaults to tasks.limits.max_hours + 2
+```
+
+Without `guardrails` nothing changes. The monitoring stack applies them in
+the primary account, where the foundation and every project run, from
+jaws-monitoring's
+[`guardrails`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/guardrails)
+module:
+
+| Guardrail | What AWS does | When it fires |
+| --- | --- | --- |
+| `budgets` | The AWS Budget `jaws-monitoring-aws-monthly`, at the AWS budget (`cost.budgets.providers.aws`, or `cost.budgets.total` without it). Databricks spend isn't AWS's to budget, so it stays with the node's alerts | Emails `emails` when actual spend passes the `budget_spent_percent` warning and critical levels (80 and 100 by default), and when the month-end forecast passes `budget_forecast_percent` (100), unless `alerts.budget_forecast` is `false` |
+| `daily_usd` | The AWS Budget `jaws-monitoring-aws-daily` | Emails when a day's actual spend passes the same levels. A day at ten times the usual spend can stay under a monthly budget for a week; set it above a day with one full-length task run |
+| `anomaly_detection` | Cost Anomaly Detection: the monitor `jaws-monitoring-aws-services` over the account's AWS services | A daily email summary of every anomaly whose impact is at least `cost.anomaly_floor_usd`. An account can have only one AWS services monitor: if AWS or someone already made one, set this `false` |
+| `task_sweep` | The guard, `jaws-monitoring-guardrails`, every 5 minutes | Terminates every task instance older than its `MaxLifetimeHours` plus an hour of setup, as `task sweep` does, writes its `swept` record, and posts to the `pipeline` route. An instance without a usable lifetime is held to `tasks.limits.max_hours` |
+| `unaccounted_instances` | The guard | A critical post to the `host` route, within 10 minutes, for a running instance nothing accounts for: a task instance whose run has no `started` record (it wasn't launched by `task run`), or any other instance without the platform's `ManagedBy` and an onboarded project's `Project` (or the foundation's or `monitoring`). A normal `task run` writes its record seconds after the launch, so it never fires for one |
+| `sustained_vcpus` | The guard | A critical post to the `host` route when more than `vcpus` have run continuously for longer than `hours`, whatever runs them: a backstop. Silence it for a planned long campaign |
+
+The budgets and the anomaly monitor only alert: no budget action, so nothing
+is ever stopped (a hard stop can take production down on a busy month). The
+guard's posts work like the watchdog's: once, again every 4 hours while a
+problem lasts, and once when it resolves, with the state in
+`/jaws-monitoring/guardrails/state`. Its role may terminate only instances
+tagged `Purpose = ci-task`. Tags are set by whoever launches an instance, so
+the unaccounted-instance check catches a launch outside the normal path, not
+one that copies a stack's tags; a task instance is judged by its run record,
+which a launch outside `task run` doesn't write.
+
+After the first release that applies them, AWS emails each address to confirm
+the anomaly subscription. From the AWS Budgets console, a budget can send a
+test alert. Older billing alarms the budget replaces are the owner's to
+delete by hand.
 
 ## Recovery
 

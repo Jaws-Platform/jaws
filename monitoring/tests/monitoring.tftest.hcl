@@ -347,3 +347,97 @@ run "the_shared_host_and_secrets_follow_the_name_root" {
     error_message = "the Grafana admin secret is under the name root"
   }
 }
+
+# monitoring.cost.guardrails: AWS's own budgets and anomaly alerts, and the
+# guard. The fixture sets emails and daily_usd and leaves the rest to their
+# defaults, as a hub starting out would.
+run "the_guardrails_follow_the_configuration" {
+  state_key = "the_guardrails_follow_the_configuration"
+  command   = plan
+
+  assert {
+    condition = jsonencode(local.guardrails.budget) == jsonencode({
+      amount_usd       = 80
+      critical_percent = 100
+      forecast         = false
+      forecast_percent = 100
+      warning_percent  = 80
+    })
+    error_message = "the monthly AWS Budget is the AWS budget (cost.budgets.providers.aws), at the node's budget levels, and alerts.budget_forecast: false turns its forecast alert off"
+  }
+
+  assert {
+    condition     = jsonencode(local.guardrails.daily_budget) == jsonencode({ amount_usd = 60, critical_percent = 100, warning_percent = 80 })
+    error_message = "daily_usd is a daily budget at the same levels"
+  }
+
+  assert {
+    condition     = local.guardrails.emails == ["billing@example.com"] && local.guardrails.anomaly == { floor_usd = 2 }
+    error_message = "AWS emails guardrails.emails, and the anomaly summary's floor is cost.anomaly_floor_usd"
+  }
+
+  assert {
+    condition     = local.guardrails.task_sweep == { default_max_hours = 6 }
+    error_message = "the sweep holds a task instance without a lifetime tag to tasks.limits.max_hours"
+  }
+
+  assert {
+    condition = jsonencode(local.guardrails.unaccounted_instances.accounted_tags) == jsonencode({
+      ManagedBy = ["JAWS"]
+      Project = [
+        "braveheart", "braveheart-bot", "braveheart-databricks", "braveheart-selfplay", "braveheart-trainer",
+        "cs-survival-guide", "field-notes", "guitar-knowledge-base", "handbook", "internal", "jaws",
+        "main-site", "monitoring", "pi-benchmarks", "pi-prover", "prog-strength-archive",
+      ]
+    })
+    error_message = "an instance is accounted for by the platform's ManagedBy and an onboarded project's key, the foundation's (the name root) or monitoring"
+  }
+
+  assert {
+    condition     = local.guardrails.sustained_vcpus == null
+    error_message = "sustained_vcpus is off unless set"
+  }
+
+  assert {
+    condition     = output.guardrails.budget_names.monthly == "jaws-monitoring-aws-monthly" && output.guardrails.guard_function_name == "jaws-monitoring-guardrails"
+    error_message = "the guardrails are the stack's, named jaws-monitoring-*"
+  }
+}
+
+run "no_guardrails_without_the_section" {
+  state_key = "no_guardrails_without_the_section"
+  command   = plan
+
+  variables {
+    config_path = "../foundation/tests/fixtures/no-guardrails.yaml"
+  }
+
+  assert {
+    condition     = local.guardrails == null && output.guardrails == null
+    error_message = "without monitoring.cost.guardrails, nothing changes"
+  }
+}
+
+run "the_guardrails_take_their_keys" {
+  state_key = "the_guardrails_take_their_keys"
+  command   = plan
+
+  variables {
+    config_path = "../foundation/tests/fixtures/guardrails-tuned.yaml"
+  }
+
+  assert {
+    condition     = local.guardrails.budget == null && local.guardrails.anomaly == null
+    error_message = "budgets: false and anomaly_detection: false turn those off"
+  }
+
+  assert {
+    condition     = jsonencode(local.guardrails.daily_budget) == jsonencode({ amount_usd = 60, critical_percent = 120, warning_percent = 90 })
+    error_message = "the daily budget alerts at the node's budget_spent_percent levels"
+  }
+
+  assert {
+    condition     = local.guardrails.sustained_vcpus == { vcpus = 64, hours = 8 }
+    error_message = "sustained_vcpus.hours defaults to the longest task (tasks.limits.max_hours, 6) plus two"
+  }
+}

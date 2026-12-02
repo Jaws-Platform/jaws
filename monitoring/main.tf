@@ -8,6 +8,9 @@
 #   normalizer  jaws-monitoring-normalizer, hourly, from the billing bucket's raw/
 #               into normalized/
 #   node        jaws-monitoring: Grafana at monitoring.domain, on monitoring.schedule
+#   guardrails  with monitoring.cost.guardrails: the account's AWS Budgets and
+#               anomaly monitor, and jaws-monitoring-guardrails, the guard that
+#               sweeps task instances and alerts on unaccounted ones
 #
 # Built from config/monitoring.yaml only: no variable is set by hand. The
 # foundation creates what this stack reads first: the billing bucket, the
@@ -104,6 +107,49 @@ locals {
   }
 }
 
+# The AWS-side spending guardrails (monitoring.cost.guardrails, docs/monitoring.md):
+# AWS's own budgets and anomaly alerts, and the guard. Each key the section
+# leaves out takes the CLI's default (jaws.settings.MonitoringGuardrails).
+locals {
+  guardrails_config = try(local.cost_config.guardrails, null)
+  thresholds        = try(local.monitoring.thresholds, {})
+  # The longest a task may run (config/bots.yaml): the sweep's deadline for a
+  # task instance without a lifetime tag, and sustained_vcpus' default hours less two.
+  task_max_hours = local.tool_config.tasks.limits.max_hours
+  # The budget alert levels the node's own alerts use (its thresholds).
+  budget_levels = {
+    warning_percent  = coalesce(try(local.thresholds.budget_spent_percent.warning, null), 80)
+    critical_percent = coalesce(try(local.thresholds.budget_spent_percent.critical, null), 100)
+  }
+
+  guardrails = local.guardrails_config == null ? null : {
+    emails = local.guardrails_config.emails
+    # The AWS budget: cost.budgets.providers.aws, or the total without it.
+    budget = !try(local.guardrails_config.budgets, true) ? null : merge(local.budget_levels, {
+      amount_usd       = try(local.cost_config.budgets.providers.aws, local.cost_config.budgets.total)
+      forecast_percent = coalesce(try(local.thresholds.budget_forecast_percent.warning, null), 100)
+      forecast         = try(local.monitoring.alerts.budget_forecast, true)
+    })
+    daily_budget = try(local.guardrails_config.daily_usd, null) == null ? null : merge(local.budget_levels, {
+      amount_usd = local.guardrails_config.daily_usd
+    })
+    anomaly    = !try(local.guardrails_config.anomaly_detection, true) ? null : { floor_usd = try(local.cost_config.anomaly_floor_usd, 2) }
+    task_sweep = !try(local.guardrails_config.task_sweep, true) ? null : { default_max_hours = local.task_max_hours }
+    # An instance a Jaws stack builds carries the platform's ManagedBy and its
+    # project's key: an onboarded project, the foundation's (the name root) or this stack's.
+    unaccounted_instances = !try(local.guardrails_config.unaccounted_instances, true) ? null : {
+      accounted_tags = {
+        ManagedBy = [local.tool_config.context.managed_by]
+        Project   = sort(distinct(concat(keys(local.registry), [local.name_root, "monitoring"])))
+      }
+    }
+    sustained_vcpus = try(local.guardrails_config.sustained_vcpus, null) == null ? null : {
+      vcpus = local.guardrails_config.sustained_vcpus.vcpus
+      hours = coalesce(try(local.guardrails_config.sustained_vcpus.hours, null), local.task_max_hours + 2)
+    }
+  }
+}
+
 # Plan-time: the pinned zone must offer the instance type (T9g reached general
 # availability on 2026-11-20 and is not in every zone).
 # tflint-ignore: terraform_unused_declarations # read for its postcondition alone
@@ -142,7 +188,7 @@ module "network" {
 module "monitoring" {
   count   = local.enabled ? 1 : 0
   source  = "Jaws-Platform/jaws-monitoring/aws"
-  version = "0.11.0"
+  version = "0.12.0"
 
   name        = local.name
   bucket_name = local.cost.bucket_name
@@ -168,4 +214,6 @@ module "monitoring" {
   budgets                  = local.cost.budgets
   anomaly_floor_usd        = local.cost.anomaly_floor_usd
   databricks_workspace_tag = local.cost.databricks_workspace_tag
+
+  guardrails = local.guardrails
 }

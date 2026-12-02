@@ -82,7 +82,7 @@ locals {
 module "billing_bucket" {
   count   = local.billing_bucket == null ? 0 : 1
   source  = "Jaws-Platform/jaws-monitoring/aws//modules/billing-bucket"
-  version = "0.11.0"
+  version = "0.12.0"
 
   bucket_name                   = local.billing_bucket.name
   aws_export_source_account_ids = local.billing_bucket.aws_export_source_account_ids
@@ -107,7 +107,7 @@ module "databricks_billing_export" {
 module "monitoring_ci_plan" {
   count   = local.monitoring == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.12.0"
+  version = "0.14.0"
 
   project                 = local.monitoring_ci.project
   name_root               = local.context.name_root
@@ -130,7 +130,7 @@ module "monitoring_ci_plan" {
 module "monitoring_ci_apply" {
   count   = local.monitoring == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.12.0"
+  version = "0.14.0"
 
   project                 = local.monitoring_ci.project
   name_root               = local.context.name_root

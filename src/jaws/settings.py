@@ -1287,6 +1287,43 @@ class MonitoringBudgets(_Section):
     accounts: dict[str, _Usd] = {}
 
 
+class GuardrailsSustainedVcpus(_Section):
+    """More than `vcpus` running continuously for more than `hours`: a backstop
+    for anything the other guardrails miss."""
+
+    vcpus: int = Field(ge=1)
+    #: None: the longest task (tasks.limits.max_hours) plus two.
+    hours: int | None = Field(default=None, ge=1)
+
+
+class MonitoringGuardrails(_Section):
+    """The AWS-side spending guardrails (jaws-monitoring's guardrails module):
+    alerts and checks AWS runs itself, so they work while the node is off and
+    whatever started an instance. `daily_usd` and `sustained_vcpus` are off
+    unless set; the rest default to on."""
+
+    #: Where AWS sends the budget and anomaly alerts.
+    emails: tuple[str, ...] = Field(min_length=1, max_length=10)
+    #: An AWS Budget on the account's monthly spend, at the AWS budget and the
+    #: budget alert levels.
+    budgets: StrictBool = True
+    #: A daily AWS Budget, for a spike a monthly budget hides.
+    daily_usd: _Usd | None = None
+    #: AWS Cost Anomaly Detection on the account, emailing a daily summary of
+    #: anything above cost.anomaly_floor_usd.
+    anomaly_detection: StrictBool = True
+    #: End task instances past their lifetime, every 5 minutes.
+    task_sweep: StrictBool = True
+    #: Alert on a running instance no Jaws stack or `task run` started.
+    unaccounted_instances: StrictBool = True
+    sustained_vcpus: GuardrailsSustainedVcpus | None = None
+
+    @field_validator("emails")
+    @classmethod
+    def _emails(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _check_emails(value)
+
+
 class MonitoringCost(_Section):
     """The cost half of the platform: the billing bucket (the foundation's) and
     the providers whose bills land in it."""
@@ -1302,6 +1339,13 @@ class MonitoringCost(_Section):
     budgets: MonitoringBudgets = MonitoringBudgets()
     #: A day must also be this many USD over its 14-day median to be an anomaly.
     anomaly_floor_usd: float = Field(default=2, ge=0)
+    #: AWS's own alerts and checks; None sets up none of them.
+    guardrails: MonitoringGuardrails | None = None
+
+    @property
+    def aws_budget_usd(self) -> float | None:
+        """The AWS budget: cost.budgets.providers.aws, or the total without it."""
+        return self.budgets.providers.get("aws", self.budgets.total)
 
     @model_validator(mode="after")
     def _a_provider(self) -> MonitoringCost:
@@ -1316,6 +1360,12 @@ class MonitoringCost(_Section):
                     f"monitoring.cost.budgets.providers.{provider} budgets a provider whose bill "
                     f"is off (monitoring.cost.{provider} is false); turn it on or remove the budget"
                 )
+        if self.guardrails is not None and self.guardrails.budgets and self.aws_budget_usd is None:
+            raise ValueError(
+                "monitoring.cost.guardrails.budgets needs an AWS budget to set the AWS Budget "
+                "to: set monitoring.cost.budgets.providers.aws (or budgets.total), or set "
+                "guardrails.budgets to false"
+            )
         return self
 
 
