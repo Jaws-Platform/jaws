@@ -162,6 +162,16 @@ run "the_stack_reads_its_config" {
   }
 
   assert {
+    condition     = jsonencode(local.cost.budgets.providers) == jsonencode({ aws = 80, databricks = 20 })
+    error_message = "the budgets by provider are monitoring.cost.budgets.providers"
+  }
+
+  assert {
+    condition     = local.node.alerts == { budget_forecast = false }
+    error_message = "the alerts turned off are monitoring.alerts'"
+  }
+
+  assert {
     condition     = local.node.snapshots == { enabled = true }
     error_message = "monitoring.snapshots turns the data volume's daily snapshots on"
   }

@@ -72,6 +72,8 @@ locals {
       routes   = local.monitoring.slack.routes
     }
     thresholds = try(local.monitoring.thresholds, null)
+    # Rules turned off by name: each is deleted from Grafana, not silenced.
+    alerts = try(local.monitoring.alerts, null)
   }
 
   cost = local.cost_config == null ? null : {
@@ -94,6 +96,7 @@ locals {
       prefixes  = ["raw/provider=jaws/source=task-runs"]
       join_tags = ["RunId", "TaskId"]
     }
+    # Per provider, project and account; without a total, the module budgets the providers' sum.
     budgets                  = try(local.cost_config.budgets, null)
     anomaly_floor_usd        = try(local.cost_config.anomaly_floor_usd, null)
     databricks_workspace_tag = "Workspace"
@@ -138,7 +141,7 @@ module "network" {
 module "monitoring" {
   count   = local.enabled ? 1 : 0
   source  = "Jaws-Platform/jaws-monitoring/aws"
-  version = "0.9.2"
+  version = "0.10.0"
 
   name        = local.name
   bucket_name = local.cost.bucket_name
@@ -156,6 +159,7 @@ module "monitoring" {
   off_hours_page = true
   slack          = local.node.slack
   thresholds     = local.node.thresholds
+  alerts         = local.node.alerts
 
   aws                      = local.cost.aws
   databricks               = local.cost.databricks
