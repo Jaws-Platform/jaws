@@ -455,8 +455,9 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
+      # No provider cache: the script initializes several stacks whose lock files pin
+      # different provider versions and hashes, and one stack's cached copy fails
+      # another's lock file.
       - run: uv sync --locked
       - run: scripts/test-stack-plans.sh
 

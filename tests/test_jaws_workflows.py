@@ -112,7 +112,6 @@ def test_every_terraform_job_caches_its_providers() -> None:
             i
             for i, step in enumerate(steps)
             if str(step.get("uses", "")) == "./.github/actions/terraform-init"
-            or "test-stack-plans.sh" in str(step.get("run", ""))
         ]
         if not inits:
             continue
