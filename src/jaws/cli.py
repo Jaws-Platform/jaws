@@ -1216,7 +1216,12 @@ def private_site_deploy(
     dist: Annotated[Path, typer.Argument(help="The built site: the folder holding index.html.")],
 ) -> None:
     """Make the site's prod/ equal the built site: upload what changed, HTML last, then
-    remove what is gone, and invalidate the paths that changed."""
+    remove what is gone, and invalidate the paths that changed.
+
+    A failed invalidation fails the run after the uploads and removals, which stand.
+    A re-run finds nothing to change, so it invalidates nothing: wait for the cache
+    time, or push again with the changed file.
+    """
 
     def body(run: Run) -> None:
         site = run.private_site
@@ -1259,16 +1264,25 @@ def private_site_deploy(
         with phase("sync"):
             result = sync.execute_sync(client, site.bucket, planned, run.logger)
         invalidation: str | None = None
-        paths = private_sites.invalidation_paths(planned)
+        paths = private_sites.invalidation_paths(planned, run.logger)
         if paths:
             with phase("invalidate"):
-                invalidation = aws.invalidate_distribution(
-                    cloudfront,
-                    distribution_id,
-                    # Never reused: CloudFront refuses a reference it has seen with other paths.
-                    reference=f"jaws-{github.head_sha() or 'local'}-{int(_now().timestamp())}",
-                    paths=paths,
-                )
+                try:
+                    invalidation = aws.invalidate_distribution(
+                        cloudfront,
+                        distribution_id,
+                        # Never reused: CloudFront refuses a reference it has seen with
+                        # other paths.
+                        reference=f"jaws-{github.head_sha() or 'local'}-{int(_now().timestamp())}",
+                        paths=paths,
+                    )
+                except (RunError, BotoCoreError) as exc:
+                    raise RunError(
+                        f"{exc}. The files are deployed, but CloudFront may serve its old "
+                        f"copies of {', '.join(paths)} until their cache time ends. A re-run "
+                        "finds nothing to change, so it invalidates nothing: wait for the "
+                        "cache time, or push again with the changed file"
+                    ) from exc
                 run.logger.info(
                     "invalidation %s created on %s for %d paths",
                     invalidation,

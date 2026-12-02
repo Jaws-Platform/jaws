@@ -3,6 +3,7 @@ and what is derived from the two."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -286,36 +287,112 @@ def _plan(upload: Sequence[str] = (), delete: Sequence[str] = ()) -> SyncPlan:
     )
 
 
-def test_an_uploaded_page_is_invalidated_by_its_own_path() -> None:
-    assert invalidation_paths(_plan(upload=["index.html"])) == ["/index.html"]
-    assert invalidation_paths(_plan(upload=["docs/index.html"])) == ["/docs/index.html"]
+def test_a_changed_file_is_invalidated_by_its_own_path(logger: logging.Logger) -> None:
+    assert invalidation_paths(_plan(upload=["about.html"]), logger) == ["/about.html"]
+    assert invalidation_paths(_plan(upload=["docs/guide.html"]), logger) == ["/docs/guide.html"]
 
 
-def test_a_deleted_key_is_invalidated_too() -> None:
-    planned = _plan(upload=["index.html"], delete=["old.css"])
-    assert invalidation_paths(planned) == ["/index.html", "/old.css"]
+def test_a_deleted_key_is_invalidated_too(logger: logging.Logger) -> None:
+    planned = _plan(upload=["about.html"], delete=["old.css"])
+    assert invalidation_paths(planned, logger) == ["/about.html", "/old.css"]
+
+
+@pytest.mark.parametrize(
+    ("name", "paths"),
+    [
+        ("index.html", ["/", "/index.html"]),
+        ("docs/index.html", ["/docs", "/docs/", "/docs/index.html"]),
+        ("docs/v2/index.html", ["/docs/v2", "/docs/v2/", "/docs/v2/index.html"]),
+        ("my docs/index.html", ["/my%20docs", "/my%20docs/", "/my%20docs/index.html"]),
+    ],
+    ids=["root", "folder", "nested", "encoded"],
+)
+def test_an_index_page_is_invalidated_as_visitors_request_it_too(
+    logger: logging.Logger, name: str, paths: list[str]
+) -> None:
+    """The edge function rewrites `/docs/` and `/docs` to `/docs/index.html`, so a
+    visitor's own URI is invalidated beside the page's key."""
+    assert invalidation_paths(_plan(upload=[name]), logger) == paths
+    assert invalidation_paths(_plan(delete=[name]), logger) == paths
+
+
+def test_only_a_page_called_index_html_stands_for_its_folder(logger: logging.Logger) -> None:
+    planned = _plan(upload=["docs/index.htm", "docs/my-index.html", "index.html.bak"])
+    assert invalidation_paths(planned, logger) == [
+        "/docs/index.htm",
+        "/docs/my-index.html",
+        "/index.html.bak",
+    ]
 
 
 @pytest.mark.parametrize(
     ("name", "path"),
-    [("a b.html", "/a%20b.html"), ("x*.js", "/x%2A.js"), ("café.html", "/caf%C3%A9.html")],
-    ids=["space", "asterisk", "non-ascii"],
+    [
+        ("a b.html", "/a%20b.html"),
+        ("café.html", "/caf%C3%A9.html"),
+        ('u"<>#%{}|\\^[]`.html', "/u%22%3C%3E%23%25%7B%7D%7C%5C%5E%5B%5D%60.html"),
+        ("tab\there.html", "/tab%09here.html"),
+        ("x*.js", "/x*.js"),
+        ("notes*", "/notes*"),
+        ("a+b(1),;:@=&$!'.css", "/a+b(1),;:@=&$!'.css"),
+    ],
+    ids=[
+        "space",
+        "non-ascii as utf-8",
+        "rfc 1738 unsafe",
+        "control",
+        "asterisk literal",
+        "trailing asterisk",
+        "reserved literal",
+    ],
 )
-def test_a_path_is_percent_encoded_so_it_is_never_a_wildcard(name: str, path: str) -> None:
-    assert invalidation_paths(_plan(upload=[name])) == [path]
-    assert invalidation_paths(_plan(delete=[name])) == [path]
+def test_a_path_encodes_what_cloudfront_asks_and_nothing_else(
+    logger: logging.Logger, name: str, path: str
+) -> None:
+    """CloudFront's guide: encode non-ASCII and RFC 1738's unsafe characters, and no
+    other, or the old copy is not invalidated. A `*` but the last is literal, and a
+    last one only widens the invalidation."""
+    assert invalidation_paths(_plan(upload=[name]), logger) == [path]
+    assert invalidation_paths(_plan(delete=[name]), logger) == [path]
 
 
-def test_nothing_changed_invalidates_nothing() -> None:
-    assert invalidation_paths(_plan()) == []
+@pytest.mark.parametrize("name", ["a~b.html", "docs~/index.html", "what?.html"])
+def test_a_key_no_invalidation_path_can_name_invalidates_everything(
+    logger: logging.Logger, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """CloudFront takes no `~` in an invalidation path, encoded or not, and a `?` starts
+    its query string: the whole deploy falls back to `/*`, saying why."""
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert invalidation_paths(_plan(upload=["about.html", name]), logger) == ["/*"]
+    assert name in caplog.text
+    assert "/*" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert invalidation_paths(_plan(delete=[name]), logger) == ["/*"]
+    assert name in caplog.text
 
 
-def test_past_the_limit_everything_is_invalidated() -> None:
+def test_nothing_changed_invalidates_nothing(logger: logging.Logger) -> None:
+    assert invalidation_paths(_plan(), logger) == []
+
+
+def test_past_the_limit_everything_is_invalidated(
+    logger: logging.Logger, caplog: pytest.LogCaptureFixture
+) -> None:
     assert MAX_INVALIDATION_PATHS == 100
     names = [f"page-{n:03}.html" for n in range(101)]
-    at_limit = invalidation_paths(_plan(upload=names[:60], delete=names[60:100]))
+    at_limit = invalidation_paths(_plan(upload=names[:60], delete=names[60:100]), logger)
     assert at_limit == sorted(f"/{name}" for name in names[:100])
-    assert invalidation_paths(_plan(upload=names[:60], delete=names[60:])) == ["/*"]
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert invalidation_paths(_plan(upload=names[:60], delete=names[60:]), logger) == ["/*"]
+    assert "101 paths" in caplog.text
+
+
+def test_the_limit_counts_the_paths_a_visitor_requests(logger: logging.Logger) -> None:
+    """33 index pages are 99 paths: one more file is 100, and one more page is 102."""
+    pages = [f"d{n:02}/index.html" for n in range(34)]
+    assert len(invalidation_paths(_plan(upload=[*pages[:33], "a.css"]), logger)) == 100
+    assert invalidation_paths(_plan(upload=pages), logger) == ["/*"]
 
 
 # -- the distribution ---------------------------------------------------------------

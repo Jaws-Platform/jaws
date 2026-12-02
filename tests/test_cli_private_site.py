@@ -135,6 +135,7 @@ class Cloud:
     #: The key whose upload fails.
     fail_put: str | None = None
     fail_list: bool = False
+    fail_invalidation: bool = False
 
     def put(self, objects: dict[str, bytes]) -> None:
         for key, body in objects.items():
@@ -165,6 +166,11 @@ class Cloud:
 
     def create_invalidation(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("CreateInvalidation", kwargs))
+        if self.fail_invalidation:
+            raise ClientError(
+                {"Error": {"Code": "TooManyInvalidationsInProgress", "Message": "slow down"}},
+                "CreateInvalidation",
+            )
         return {"Invalidation": {"Id": "I2J0I21PCUYOIK"}}
 
 
@@ -224,7 +230,12 @@ def test_a_deploy_makes_prod_equal_the_built_site_and_invalidates_what_changed(
 ) -> None:
     _built(
         private_site_workspace,
-        {"index.html": "<h1>home</h1>", "about.html": "<h1>about, again</h1>", "a b/c.css": "{}"},
+        {
+            "index.html": "<h1>home</h1>",
+            "about.html": "<h1>about, again</h1>",
+            "docs/index.html": "<h1>docs</h1>",
+            "a b/c.css": "{}",
+        },
     )
     cloud.put(
         {
@@ -236,7 +247,12 @@ def test_a_deploy_makes_prod_equal_the_built_site_and_invalidates_what_changed(
     result = runner.invoke(cli.app, ["private-site", "deploy", "site"])
     assert result.exit_code == 0, result.output
 
-    assert cloud.keys() == ["prod/a b/c.css", "prod/about.html", "prod/index.html"]
+    assert cloud.keys() == [
+        "prod/a b/c.css",
+        "prod/about.html",
+        "prod/docs/index.html",
+        "prod/index.html",
+    ]
     page = cloud.s3.head_object(Bucket=BUCKET, Key="prod/about.html")
     assert (page["ContentType"], page["CacheControl"]) == ("text/html; charset=utf-8", PAGES)
     asset = cloud.s3.head_object(Bucket=BUCKET, Key="prod/a b/c.css")
@@ -249,19 +265,34 @@ def test_a_deploy_makes_prod_equal_the_built_site_and_invalidates_what_changed(
         "ListObjectsV2",
         "PutObject",
         "PutObject",
+        "PutObject",
         "DeleteObjects",
         "CreateInvalidation",
     ]
     assert set(cloud.names) <= GRANTED
     assert [listed["Prefix"] for listed in cloud.made("ListObjectsV2")] == ["prod/"]
-    assert [put["Key"] for put in cloud.made("PutObject")] == ["prod/a b/c.css", "prod/about.html"]
+    assert [put["Key"] for put in cloud.made("PutObject")] == [
+        "prod/a b/c.css",
+        "prod/about.html",
+        "prod/docs/index.html",
+    ]
     [deleted] = cloud.made("DeleteObjects")
     assert deleted["Delete"]["Objects"] == [{"Key": "prod/old.css"}]
     [invalidation] = cloud.made("CreateInvalidation")
     assert invalidation == {
         "DistributionId": DISTRIBUTION,
         "InvalidationBatch": {
-            "Paths": {"Quantity": 3, "Items": ["/a%20b/c.css", "/about.html", "/old.css"]},
+            "Paths": {
+                "Quantity": 6,
+                "Items": [
+                    "/a%20b/c.css",
+                    "/about.html",
+                    "/docs",
+                    "/docs/",
+                    "/docs/index.html",
+                    "/old.css",
+                ],
+            },
             "CallerReference": f"jaws-{COMMIT}-{int(NOW.timestamp())}",
         },
     }
@@ -269,7 +300,7 @@ def test_a_deploy_makes_prod_equal_the_built_site_and_invalidates_what_changed(
     summary = _summary(tmp_path)
     assert "## Deployed" in summary
     assert f"- https://{DOMAIN}" in summary
-    assert "2 uploaded" in summary and "1 unchanged, 1 deleted" in summary
+    assert "3 uploaded" in summary and "1 unchanged, 1 deleted" in summary
     assert "CloudFront invalidation `I2J0I21PCUYOIK` created" in summary
 
 
@@ -345,6 +376,32 @@ def test_a_failed_upload_stops_before_any_delete_or_invalidation(
     assert "DeleteObjects" not in cloud.names
     assert "CreateInvalidation" not in cloud.names
     assert cloud.keys() == ["prod/old.css"]
+
+
+def test_a_failed_invalidation_fails_the_run_naming_the_paths(
+    cloud: Cloud, private_site_workspace: Path
+) -> None:
+    """After the uploads and the deletes, which stand: the run is red, and says that a
+    re-run finds nothing to change."""
+    _built(private_site_workspace, {"index.html": "<h1>home, again</h1>", "a b.css": "{}"})
+    cloud.put({"prod/index.html": b"<h1>home</h1>", "prod/old.css": b"old"})
+    cloud.fail_invalidation = True
+    result = runner.invoke(cli.app, ["private-site", "deploy", "site"])
+    assert result.exit_code == 1, result.output
+    assert cloud.names[-2:] == ["DeleteObjects", "CreateInvalidation"]
+    assert cloud.keys() == ["prod/a b.css", "prod/index.html"]
+    output = " ".join(result.output.split())
+    assert "TooManyInvalidationsInProgress" in output
+    assert "/, /a%20b.css, /index.html, /old.css" in output
+    assert "a re-run finds nothing to change" in output.lower()
+
+
+def test_the_help_says_a_re_run_does_not_invalidate_again(private_site_workspace: Path) -> None:
+    result = runner.invoke(cli.app, ["private-site", "deploy", "--help"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split()).lower()
+    assert "a re-run finds nothing to change" in text
+    assert "wait for the cache time, or push again with the changed file" in text
 
 
 def test_a_listing_that_fails_is_named_and_nothing_is_uploaded(
