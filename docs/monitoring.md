@@ -102,7 +102,7 @@ roles are scoped to.
 | `slack.channels` | `platform: /jaws/monitoring/slack/platform`, `costs: /jaws/monitoring/slack/costs` | Each channel, and the SSM parameter holding its webhook URL ([secrets](#secrets)) |
 | `slack.routes` | `{ host: platform, pipeline: platform, cost: costs }` | The channel each area's alerts go to. `host` is required, and takes every area without a route |
 | `thresholds` | none: the module's defaults | Alert thresholds overridden by name, the budget alert levels among them ([below](#dashboards-and-alerts)) |
-| `alerts` | `{ budget_forecast: false }` | Alert rules turned off by name; every rule is on unless set `false` ([below](#dashboards-and-alerts)) |
+| `alerts` | `{ budget_forecast: false }` | Alert rules turned on or off by name; every rule is on unless set `false`, except the CPU credit balance alert, `cpu_credits`, which is off unless set `true` ([below](#dashboards-and-alerts)) |
 
 Every key but `ami` is optional, and a part left out is off: without
 `schedule` the node runs all day, without `slack` alerts stay in Grafana, and
@@ -134,7 +134,7 @@ with the key named:
   states both. The budget levels (`budget_spent_percent`,
   `budget_forecast_percent`) are above 0, and a warning is below its critical.
 - **Alerts:** each name is one of the module's rules, set `true` or `false`,
-  so a typo fails the pull request rather than leaving an alert on.
+  so a typo fails the pull request rather than leaving an alert on or off.
 
 ## How it is applied
 
@@ -308,7 +308,7 @@ change with a module release or with `config/monitoring.yaml`.
 | **Monitoring node · Host health** | Monitoring | The last 6 hours: CPU and credits, memory, disks, services, patching, and the cost pipeline's freshness |
 | **Cost · Overview** | Cost | The last 90 days, by provider, account, project and environment: month to date, the forecast against the $100 budget, the trend, where the money goes, the budgets charted, the biggest movers, untagged spend |
 | **Cost · Project** | Cost | One project: its spend by component, service and environment, against its budget |
-| **Cost · Databricks** | Cost | Spend and DBUs by product, workspace and SKU, at list price, and the all-in cost with each workspace's AWS resources |
+| **Cost · Databricks** | Cost | Spend and DBUs by product, workspace and SKU, then by job, SQL warehouse and serving endpoint, at list price, and the all-in cost with each workspace's AWS resources |
 | **Cost · Tasks** | Cost | The last 30 days of task runs: campaigns, one row per run with its cost, spend by workflow, efficiency ([run records](remote-tasks.md#run-records)) |
 
 Amounts are `BilledCost` in USD. Days are UTC calendar days, as AWS bills,
@@ -323,9 +323,22 @@ which `monitoring.slack.routes` sends to a channel:
 
 | Area | Rules | Channel |
 | --- | --- | --- |
-| `host` | CPU, CPU credits, memory, swap, OOM kills, disk space and growth, inodes, Prometheus's size cap, scrape targets, container restarts, TLS expiry, Grafana's own rule failures, a newer AL2023 release | `platform` |
+| `host` | CPU, CPU credits (off by default), memory, swap, OOM kills, disk space and growth, inodes, Prometheus's size cap, scrape targets, container restarts, TLS expiry, Grafana's own rule failures, a newer AL2023 release | `platform` |
 | `pipeline` | `cost-sync` or the normalizer late or failing, AWS charges or Databricks deliveries stale, a task run possibly leaked or over its ceiling | `platform` |
 | `cost` | The month-end forecast over 100 % of a budget, the month to date over 80 % (warning) or 100 % (critical) of one, a day's spend at 2× or 4× its 14-day median (and $2 above it), new untagged spend | `costs` |
+
+Every rule is on by default except the CPU credit balance alert, which is off
+unless `monitoring.alerts.cpu_credits` is `true`: on a burstable type (`t3`,
+`t3a`, `t4g`, `t9g`) a balance running down is the node bursting, as it is
+meant to, and running out slows it without failing it, so the CPU alert still
+covers real overload. The host dashboard's CPU credits tile and graph stay
+either way, drawn at `cpu_credits_percent`. On a type without CPU credits,
+`cpu_credits: true` is accepted and does nothing. The module's [alert
+rules](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.11.0/modules/monitoring-node/README.md#what-the-node-watches)
+list each rule's default. A hub whose node is a burstable type, as the default
+`t9g.medium` is, and that sets nothing loses the CPU credit rule at its first
+release on Jaws's `jaws-monitoring` 0.11.0 pin; `monitoring.alerts.cpu_credits:
+true` keeps it.
 
 Host and pipeline alerts repeat every 4 hours while they fire (the AMI
 reminder once a day); cost alerts post once, then weekly. Resolved alerts post
@@ -341,12 +354,12 @@ used, each with the month-to-date warning and critical levels as dashed
 yellow and red lines. Budgets are kept as today's values only, so past months
 are drawn against today's budget. The budget tiles, and **Cost · Project**'s
 gauges, colour at the same configured levels. The module's [cost
-data](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#cost-data)
+data](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.11.0/modules/monitoring-node/README.md#cost-data)
 describes each chart.
 
 - **To change a threshold for good**, override it by name under
   `monitoring.thresholds`, in a pull request. The names and defaults are the
-  module's ([thresholds](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#thresholds)).
+  module's ([thresholds](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.11.0/modules/monitoring-node/README.md#thresholds)).
   The budget alert levels are two of them, percentages of each budget that
   apply to every budget: `budget_spent_percent` (month to date, warning 80,
   critical 100) and `budget_forecast_percent` (month-end forecast, warning
@@ -359,14 +372,14 @@ describes each chart.
     budget_spent_percent: { warning: 90, critical: 110 }
   ```
 
-- **To turn an alert off for good**, set it `false` under
+- **To turn an alert off or on for good**, set it `false` or `true` under
   `monitoring.alerts`, in a pull request. Names are the module's rules in
-  snake case ([turning rules
-  off](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#turning-rules-off)),
+  snake case ([turning rules on and
+  off](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.11.0/modules/monitoring-node/README.md#turning-rules-on-and-off)),
   such as `budget_forecast`, `budget_spent`, `anomaly`, `untagged_new`, `cpu`
   or `normalizer_late`. A rule turned off is deleted from Grafana, not
-  silenced, and both its severities go together; setting it back to `true`,
-  or removing it, recreates it. To turn off only a warning, raise its
+  silenced, and both its severities go together; turning it on again
+  recreates it. To turn off only a warning, raise its
   threshold instead. The forecast extrapolates the last 7 days, so a burst of
   task runs can make it fire for the rest of the month: turning off
   `budget_forecast` is the way to stop that for good.
@@ -374,6 +387,7 @@ describes each chart.
   ```yaml
   alerts:
     budget_forecast: false
+    cpu_credits: true   # off by default: page on a burstable node's credit balance
   ```
 
 - **Before a planned expensive run**, such as a long GPU training or a big
