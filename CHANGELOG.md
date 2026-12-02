@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0](https://github.com/Jaws-Platform/jaws/compare/v0.91.0...v0.92.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** group the account registry by github organization ([#395](https://github.com/Jaws-Platform/jaws/issues/395)) ([8ad87d1](https://github.com/Jaws-Platform/jaws/commit/8ad87d1d3f9cfca4d8f7a43a12d8bad724496fbf))
+
 ## [0.91.0](https://github.com/Jaws-Platform/jaws/compare/v0.90.0...v0.91.0) (2026-12-02)
 
 
