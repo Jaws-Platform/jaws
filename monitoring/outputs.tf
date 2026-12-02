@@ -14,3 +14,8 @@ output "vpc_id" {
   description = "The stack's own VPC. Null without the monitoring section."
   value       = local.enabled ? module.network[0].vpc_id : null
 }
+
+output "guardrails" {
+  description = "The guardrails (monitoring.cost.guardrails): the AWS Budgets' names, the anomaly monitor and the guard. Null without them."
+  value       = local.enabled ? module.monitoring[0].guardrails : null
+}
