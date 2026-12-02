@@ -112,7 +112,7 @@ locals {
 
 module "infra_ci_plan" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.infra_ci.project
   name_root               = local.context.name_root
@@ -136,7 +136,7 @@ module "infra_ci_plan" {
 
 module "infra_ci_apply" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.infra_ci.project
   name_root               = local.context.name_root
@@ -188,7 +188,7 @@ locals {
 
 module "data_access_ci_plan" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.data_access_ci.project
   name_root               = local.context.name_root
@@ -210,7 +210,7 @@ module "data_access_ci_plan" {
 
 module "data_access_ci_apply" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.data_access_ci.project
   name_root               = local.context.name_root

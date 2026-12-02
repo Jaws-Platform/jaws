@@ -77,7 +77,7 @@ locals {
 module "email_ci_plan" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
@@ -99,7 +99,7 @@ module "email_ci_plan" {
 module "email_ci_apply" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.12.0"
+  version = "0.13.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
