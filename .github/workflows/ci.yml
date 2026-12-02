@@ -73,28 +73,6 @@ jobs:
       - name: terraform fmt -check
         run: terraform fmt -check -recursive -diff
         working-directory: .
-      # A provider cache per job, so `terraform init` stops downloading every provider
-      # on every run (the aws provider alone is ~170 MB). Every Terraform job of this
-      # workflow repeats these two steps through the YAML aliases below.
-      - &terraform-plugin-cache-dir
-        name: Terraform provider cache directory
-        working-directory: .
-        run: |
-          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugin-cache" >> "$GITHUB_ENV"
-          # The lock files hold each platform's zh: hash but an h1: hash for one
-          # platform only, not linux_amd64, and Terraform takes a provider from the
-          # cache only when the lock file holds its h1: hash. Without this it would
-          # download every provider again. The cache holds only what Terraform itself
-          # downloaded and checked against the lock file's zh: hashes, in a run of
-          # this same pull request or of its base branch.
-          echo "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
-      - &terraform-plugin-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
-          key: tf-plugins-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: tf-plugins-${{ runner.os }}-${{ github.job }}-
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -131,8 +109,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -176,8 +152,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -212,8 +186,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -248,8 +220,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -287,8 +257,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -325,8 +293,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -358,8 +324,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -390,8 +354,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -422,8 +384,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
-      - *terraform-plugin-cache-dir
-      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -455,9 +415,6 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      # No provider cache: the script initializes several stacks whose lock files pin
-      # different provider versions and hashes, and one stack's cached copy fails
-      # another's lock file.
       - run: uv sync --locked
       - run: scripts/test-stack-plans.sh
 

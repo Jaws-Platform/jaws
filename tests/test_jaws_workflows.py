@@ -105,24 +105,6 @@ def test_tflint_runs_before_terraform_test() -> None:
             assert max(lints) < min(tests), job_name
 
 
-def test_every_terraform_job_caches_its_providers() -> None:
-    for job_name, found in workflow_document("ci.yml")["jobs"].items():
-        steps = found["steps"]
-        inits = [
-            i
-            for i, step in enumerate(steps)
-            if str(step.get("uses", "")) == "./.github/actions/terraform-init"
-        ]
-        if not inits:
-            continue
-        caches = [
-            i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/cache@")
-        ]
-        assert len(caches) == 1 and caches[0] < min(inits), job_name
-        assert steps[caches[0]]["with"]["path"] == "${{ env.TF_PLUGIN_CACHE_DIR }}", job_name
-        assert "TF_PLUGIN_CACHE_DIR=" in str(steps[caches[0] - 1].get("run", "")), job_name
-
-
 def test_the_release_publishes_only_the_public_image() -> None:
     assert set(workflow_document("release-please.yml")["jobs"]) == {
         "release-please",
