@@ -20,6 +20,28 @@ mock_provider "aws" {
       arn = "arn:aws:iam::222222222222:oidc-provider/token.actions.githubusercontent.com"
     }
   }
+
+  # The sign-in pool (sign-in.tf) checks that it is built in us-east-1.
+  mock_data "aws_region" {
+    defaults = {
+      region = "us-east-1"
+    }
+  }
+
+  # The sign-in domain's certificate: its validation records are keyed by
+  # these, which a plan otherwise leaves unknown.
+  mock_resource "aws_acm_certificate" {
+    override_during = plan
+    defaults = {
+      arn = "arn:aws:acm:us-east-1:222222222222:certificate/00000000-0000-0000-0000-000000000000"
+      domain_validation_options = [{
+        domain_name           = "sign-in.example.com"
+        resource_record_name  = "_validation.sign-in.example.com."
+        resource_record_type  = "CNAME"
+        resource_record_value = "_validation.acm-validations.aws."
+      }]
+    }
+  }
 }
 
 mock_provider "databricks" {
@@ -174,8 +196,8 @@ run "every_registered_project_is_served" {
   }
 
   assert {
-    condition     = local.hosts_task_runners && length(module.spot_service_linked_role) == 1 && jsonencode(local.infra_ci.foundation.service_linked_role_services) == jsonencode(["spot.amazonaws.com"])
-    error_message = "projects run tasks here, so the foundation owns the EC2 Spot service-linked role and the infra roles may manage it"
+    condition     = local.hosts_task_runners && length(module.spot_service_linked_role) == 1 && jsonencode(local.infra_ci.foundation.service_linked_role_services) == jsonencode(["spot.amazonaws.com", "replicator.lambda.amazonaws.com", "logger.cloudfront.amazonaws.com"])
+    error_message = "projects run tasks here, so the foundation owns the EC2 Spot service-linked role and the infra roles may manage it, before Lambda@Edge's two"
   }
 }
 
@@ -485,8 +507,8 @@ run "no_hub_image_without_a_hub" {
   }
 
   assert {
-    condition     = toset(keys(module.infra_ci_apply.policy_arns)) == toset(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull"])
-    error_message = "without a hub the infra apply role's policies are its six"
+    condition     = toset(keys(module.infra_ci_apply.policy_arns)) == toset(["tfstate/write", "foundation/read", "foundation/manage", "ecr/push", "databricks/read", "ecr-public/pull", "private-site/read", "private-site/manage"])
+    error_message = "without a hub the infra apply role's policies are its six and the two private-site grants"
   }
 
   assert {
@@ -565,7 +587,8 @@ run "a_hub_keeps_every_role_within_ten_policies" {
   }
 
   # IAM's default quota: 10 managed policies attached to a role. The infra apply
-  # role goes from six to nine with a hub; every other role gains exactly one (ecr/pull, or ecr/pull-2 on a site role).
+  # role goes from six to nine with a hub, so it takes no private-site policy
+  # (no_private_site_no_pool_and_no_room); every other role gains exactly one (ecr/pull, or ecr/pull-2 on a site role).
   assert {
     condition = alltrue([
       for keys in concat(
@@ -716,8 +739,8 @@ run "an_account_without_task_runners_has_no_spot_role" {
   }
 
   assert {
-    condition     = !local.hosts_task_runners && length(module.spot_service_linked_role) == 0 && length(local.infra_ci.foundation.service_linked_role_services) == 0
-    error_message = "with no task runner the foundation neither owns nor grants anything on the EC2 Spot service-linked role"
+    condition     = !local.hosts_task_runners && length(module.spot_service_linked_role) == 0 && jsonencode(local.infra_ci.foundation.service_linked_role_services) == jsonencode(["replicator.lambda.amazonaws.com", "logger.cloudfront.amazonaws.com"])
+    error_message = "with no task runner the foundation neither owns nor grants anything on the EC2 Spot service-linked role, and still grants Lambda@Edge's"
   }
 }
 
@@ -1809,4 +1832,166 @@ run "the_name_subject_form_is_kept_only_where_the_config_says" {
     )
     error_message = "a mirror that asks keeps its name form in its plan role; one that does not, has none"
   }
+}
+
+# ------------------------------------------------- private sites: the platform's
+# The platform's roles take private-site/read and private-site/manage, and the
+# apply role Lambda@Edge's service-linked roles, whenever the infra apply role
+# has room for two more managed policies, with or without a private site. A
+# private site where it has none stops the plan. With a private site, the
+# foundation builds one user pool for the platform (sign-in.tf).
+
+# The neutral platform: no hub, the old CLI image, and one private site.
+run "the_platform_s_roles_may_build_private_sites" {
+  state_key = "the_platform_s_roles_may_build_private_sites"
+  command   = plan
+
+  assert {
+    condition     = contains(keys(module.infra_ci_plan.policy_arns), "private-site/read") && !contains(keys(module.infra_ci_plan.policy_arns), "private-site/manage")
+    error_message = "the infra plan role reads the private sites, and manages none"
+  }
+
+  assert {
+    condition     = contains(keys(module.infra_ci_apply.policy_arns), "private-site/read") && contains(keys(module.infra_ci_apply.policy_arns), "private-site/manage")
+    error_message = "the infra apply role reads and manages the private sites"
+  }
+
+  assert {
+    condition     = contains(local.infra_ci.foundation.service_linked_role_services, "replicator.lambda.amazonaws.com") && contains(local.infra_ci.foundation.service_linked_role_services, "logger.cloudfront.amazonaws.com")
+    error_message = "the infra apply role may create Lambda@Edge's service-linked roles, which CloudFront creates as the caller when a distribution first takes an edge function"
+  }
+
+  assert {
+    condition     = local.infra_apply_policy_count == 6 && length(module.infra_ci_apply.policy_arns) == local.infra_apply_policy_count + 2 && length(module.infra_ci_apply.policy_arns) <= 10
+    error_message = "without a hub, beside the old CLI image, the apply role holds its six and the two grants: eight, within IAM's ten"
+  }
+
+  assert {
+    condition     = local.infra_apply_policy_count == 5 + length(local.image_repository_arns) * (local.hub == null ? 1 : 2)
+    error_message = "the count takes one ecr/push per image repository the apply role pushes (ecr.tf)"
+  }
+}
+
+run "the_sign_in_pool" {
+  state_key = "the_sign_in_pool"
+  command   = plan
+
+  assert {
+    condition     = length(module.sign_in_pool) == 1 && module.sign_in_pool[0].sign_in_domain == "sign-in.example.com"
+    error_message = "the platform has one user pool, signing in at sign-in.<zone>"
+  }
+
+  assert {
+    condition     = local.sign_in_users == { "owner-one" = { email = "owner@example.com" } }
+    error_message = "the pool's users are the people of aws.access a private site names, with their email"
+  }
+
+  assert {
+    condition     = local.sign_in_groups == { internal = ["owner-one"] }
+    error_message = "each private site's group is its project key, with its sign_in.users as members"
+  }
+
+  assert {
+    condition     = output.sign_in.sign_in_domain == "sign-in.example.com"
+    error_message = "the output sign_in carries the pool's sign-in domain"
+  }
+}
+
+# A hub beside the old CLI image: the infra apply role's nine leave no room.
+run "no_private_site_no_pool_and_no_room" {
+  state_key = "no_private_site_no_pool_and_no_room"
+  command   = plan
+
+  variables {
+    config_path = "tests/fixtures/hub.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = length(local.private_sites) == 0 && length(module.sign_in_pool) == 0 && output.sign_in == null
+    error_message = "without a private site the platform has no user pool"
+  }
+
+  assert {
+    condition     = length([for key in concat(keys(module.infra_ci_plan.policy_arns), keys(module.infra_ci_apply.policy_arns)) : key if startswith(key, "private-site/")]) == 0
+    error_message = "with no room on the apply role, neither infra role takes a private-site policy"
+  }
+
+  assert {
+    condition     = !contains(local.infra_ci.foundation.service_linked_role_services, "replicator.lambda.amazonaws.com") && !contains(local.infra_ci.foundation.service_linked_role_services, "logger.cloudfront.amazonaws.com")
+    error_message = "with no room on the apply role, it may not create Lambda@Edge's service-linked roles either"
+  }
+
+  assert {
+    condition     = !local.private_site_grants && local.infra_apply_policy_count == 9 && length(module.infra_ci_apply.policy_arns) == local.infra_apply_policy_count
+    error_message = "a hub beside the old CLI image leaves the apply role nine of IAM's ten managed policies"
+  }
+
+  assert {
+    condition     = local.infra_apply_policy_count == 5 + length(local.image_repository_arns) * (local.hub == null ? 1 : 2)
+    error_message = "the count takes an ecr/push and an ecr/pull per image repository with a hub (ecr.tf)"
+  }
+}
+
+# A hub and no ecr.repository, as the owner's hub is.
+run "a_hub_without_the_cli_image_has_room" {
+  state_key = "a_hub_without_the_cli_image_has_room"
+  command   = plan
+
+  variables {
+    config_path = "tests/fixtures/no-cli-image.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  assert {
+    condition     = local.private_site_grants && length(module.sign_in_pool) == 1
+    error_message = "a hub without the old CLI image has room for the grants, and builds its private site's pool"
+  }
+
+  assert {
+    condition     = toset(keys(module.infra_ci_apply.policy_arns)) == toset(["tfstate/write", "foundation/read", "foundation/manage", "databricks/read", "ecr-public/pull", "ecr/push", "ecr/pull", "private-site/read", "private-site/manage"])
+    error_message = "the apply role holds exactly nine of IAM's ten managed policies, the two private-site grants among them"
+  }
+
+  assert {
+    condition     = toset(keys(module.infra_ci_plan.policy_arns)) == toset(["tfstate/read", "foundation/read", "databricks/read", "ecr/pull", "private-site/read"])
+    error_message = "the plan role holds exactly five, private-site/read among them"
+  }
+
+  assert {
+    condition     = contains(local.infra_ci.foundation.service_linked_role_services, "replicator.lambda.amazonaws.com") && contains(local.infra_ci.foundation.service_linked_role_services, "logger.cloudfront.amazonaws.com")
+    error_message = "the apply role may create Lambda@Edge's service-linked roles"
+  }
+}
+
+# A hub beside the old CLI image, with a private site: the plan stops, naming
+# ecr.repository, rather than the apply failing mid-way with LimitExceeded.
+run "refuses_a_private_site_without_room" {
+  state_key = "refuses_a_private_site_without_room"
+  command   = plan
+
+  variables {
+    config_path = "tests/fixtures/hub-and-cli-image-with-a-private-site.yaml"
+  }
+
+  override_module {
+    target = module.hub_image
+    outputs = {
+      arn = "arn:aws:ecr:us-east-1:222222222222:repository/jaws-platform"
+    }
+  }
+
+  expect_failures = [data.aws_caller_identity.current]
 }
