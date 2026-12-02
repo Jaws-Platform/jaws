@@ -30,7 +30,7 @@ locals {
 
   # The organization's management account, the payer whose export covers every
   # account: the platform's owner creates the export there.
-  management_account_id = one([for account in values(local.tool_config.aws.accounts) : account.account_id if account.type == "management"])
+  management_account_id = one([for account in values(local.aws_accounts) : account.account_id if account.type == "management"])
 
   billing_bucket = local.monitoring_cost == null ? null : {
     name                          = local.monitoring_cost.bucket

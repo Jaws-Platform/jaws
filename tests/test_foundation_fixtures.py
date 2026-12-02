@@ -5,8 +5,8 @@
 spells, a tag of the platform's own, no task runner, the Databricks host before its URL
 is recorded, an admin role of another account, no monitoring section, a private
 monitoring node, no email section, email with another sender and no DMARC reports,
-another name root (acme) with the Databricks names left out so that they derive, and a
-second repository or a hub. Each fixture under
+another name root (acme) with the Databricks names left out so that they derive, a
+second repository or a hub, and the account registry grouped by organization. Each fixture under
 `foundation/tests/fixtures/` is tests/fixtures/platform/ as one file
 (`jaws.settings.load_document`) with a few values set; this test keeps them from drifting.
 
@@ -194,6 +194,27 @@ def _no_image(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _grouped_registry(config: dict[str, Any]) -> dict[str, Any]:
+    """The registry grouped by GitHub organization (aws.organizations): the same accounts
+    under Example-Org, named <organization>/<type>, and a second organization's pair."""
+    aws = config["aws"]
+    accounts = aws.pop("accounts")
+    renamed = {name: f"Example-Org/{account['type']}" for name, account in accounts.items()}
+    aws["organizations"] = {
+        "Example-Org": {
+            account.pop("type"): account for account in copy.deepcopy(accounts).values()
+        },
+        "Other-Org": {
+            "development": {"account_id": "123456789012"},
+            "production": {"account_id": "111122223333"},
+        },
+    }
+    aws["primary"] = renamed[aws["primary"]]
+    for user in aws["access"]["users"].values():
+        user["grants"] = {renamed[name]: kinds for name, kinds in user["grants"].items()}
+    return config
+
+
 FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "relabelled.yaml": _relabelled,
     "platform-tags.yaml": _platform_tags,
@@ -215,6 +236,7 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "hub-image-is-a-project-repository.yaml": _hub_image_is_a_project_repository,
     "no-cli-image.yaml": _no_cli_image,
     "no-image.yaml": _no_image,
+    "grouped-registry.yaml": _grouped_registry,
 }
 
 

@@ -39,8 +39,26 @@ locals {
   # The datasets/ beside the configuration, as the CLI reads them (jaws.access.infra_root).
   datasets_path = var.datasets_path != null ? var.datasets_path : "${dirname(trimsuffix(local.config_path, "/"))}/datasets"
 
+  # Every account in the registry by name, as the CLI reads it (jaws.settings.AwsSection.registry):
+  # each account of aws.organizations as <organization>/<type>, or aws.accounts as written.
+  aws_accounts = try(merge([
+    for organization, accounts in local.tool_config.aws.organizations : {
+      for type, account in accounts : "${organization}/${type}" => {
+        type           = type
+        account_id     = account.account_id
+        admin_role_arn = try(account.admin_role_arn, null)
+      }
+    }
+    ]...), {
+    for name, account in local.tool_config.aws.accounts : name => {
+      type           = account.type
+      account_id     = account.account_id
+      admin_role_arn = try(account.admin_role_arn, null)
+    }
+  })
+
   # The account this root builds in.
-  primary_account = local.tool_config.aws.accounts[local.tool_config.aws.primary]
+  primary_account = local.aws_accounts[local.tool_config.aws.primary]
 
   # The sections that name things in the account.
   account = {

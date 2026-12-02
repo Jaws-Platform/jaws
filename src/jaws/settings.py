@@ -18,7 +18,7 @@ import os
 import re
 import zoneinfo
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import (
@@ -106,10 +106,13 @@ _ACCOUNT_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _GITHUB_OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 
 
-class Account(_Section):
-    """One account in the registry (`aws.accounts.<name>`)."""
+AccountType = Literal["management", "development", "staging", "production"]
 
-    type: Literal["management", "development", "staging", "production"]
+
+class OrganizationAccount(_Section):
+    """One account of a grouped registry (`aws.organizations.<organization>.<type>`):
+    the key it sits under is its type."""
+
     account_id: str = Field(pattern=r"^\d{12}$")
     #: The owner's Identity Center admin role in the account: the break-glass
     #: principal of the hardened bucket policies, for the primary account.
@@ -120,7 +123,7 @@ class Account(_Section):
     description: str | None = None
 
     @model_validator(mode="after")
-    def _admin_role_is_in_the_account(self) -> Account:
+    def _admin_role_is_in_the_account(self) -> Self:
         if self.admin_role_arn and not self.admin_role_arn.startswith(
             f"arn:aws:iam::{self.account_id}:role/"
         ):
@@ -128,6 +131,13 @@ class Account(_Section):
                 f"admin_role_arn {self.admin_role_arn} is not a role in account {self.account_id}"
             )
         return self
+
+
+class Account(OrganizationAccount):
+    """One account in the registry: `aws.accounts.<name>`, or a grouped account
+    (`aws.organizations.<organization>.<type>`) as `<organization>/<type>`."""
+
+    type: AccountType
 
 
 #: The kinds of access a user can be granted in an account; each is a permission set.
@@ -263,38 +273,73 @@ class AccessSection(_Section):
 
 class AwsSection(_Section):
     """The account registry (config/aws.yaml): every account jaws knows about,
-    and `primary`, the one it builds in."""
+    and `primary`, the one it builds in.
+
+    The registry is written one of two ways. `accounts` is flat: each account under a
+    name of its own, with its `type`. `organizations` groups the accounts by the GitHub
+    organization that owns them, the owners of config/projects.yaml, and the key under
+    an organization is the account's type: the account is named `<organization>/<type>`
+    in `primary` and in the grants of `access`. `registry` reads both the same way."""
 
     primary: str
-    accounts: dict[str, Account] = Field(min_length=1)
+    accounts: dict[str, Account] = {}
+    organizations: dict[
+        str, Annotated[dict[AccountType, OrganizationAccount], Field(min_length=1)]
+    ] = {}
     access: AccessSection | None = None
 
     @field_validator("accounts")
     @classmethod
-    def _accounts_are_named_and_distinct(cls, value: dict[str, Account]) -> dict[str, Account]:
-        seen: dict[str, str] = {}
-        for name, account in value.items():
+    def _accounts_are_named(cls, value: dict[str, Account]) -> dict[str, Account]:
+        for name in value:
             if not _ACCOUNT_NAME.match(name):
                 raise ValueError(f"account name {name!r} must be lowercase kebab-case")
+        return value
+
+    @field_validator("organizations")
+    @classmethod
+    def _organizations_are_github_owners(
+        cls, value: dict[str, dict[AccountType, OrganizationAccount]]
+    ) -> dict[str, dict[AccountType, OrganizationAccount]]:
+        for name in value:
+            if not _GITHUB_OWNER.fullmatch(name):
+                raise ValueError(
+                    f"organization name {name!r} must be a GitHub organization, as GitHub "
+                    "spells it: letters, digits and inner hyphens"
+                )
+        return value
+
+    @model_validator(mode="after")
+    def _registry_is_one_shape_of_distinct_accounts(self) -> AwsSection:
+        if self.accounts and self.organizations:
+            raise ValueError(
+                "the registry is aws.accounts or aws.organizations, not both: "
+                "list every account in one of them"
+            )
+        registry = self.registry
+        if not registry:
+            raise ValueError("aws has no accounts: list them in aws.organizations or aws.accounts")
+        seen: dict[str, str] = {}
+        for name, account in registry.items():
             if account.account_id in seen:
                 raise ValueError(
                     f"accounts {seen[account.account_id]} and {name} are both "
                     f"{account.account_id}: every account in the registry is distinct"
                 )
             seen[account.account_id] = name
-        management = [n for n, a in value.items() if a.type == "management"]
+        management = [n for n, a in registry.items() if a.type == "management"]
         if len(management) > 1:
             raise ValueError(
                 f"accounts {', '.join(management)} are all of type management; "
                 "an organization has one management account"
             )
-        return value
+        return self
 
     @model_validator(mode="after")
     def _primary_is_a_workload_account(self) -> AwsSection:
-        if self.primary not in self.accounts:
+        if self.primary not in self.registry:
             raise ValueError(
-                f"primary {self.primary!r} is not in accounts ({', '.join(self.accounts)})"
+                f"primary {self.primary!r} is not in the registry ({', '.join(self.registry)})"
             )
         if self.primary_account.type == "management":
             raise ValueError(
@@ -314,10 +359,10 @@ class AwsSection(_Section):
                 "aws.access needs an account of type management: Identity Center lives there"
             )
         for user_name, user in access.users.items():
-            unknown = [a for a in user.grants if a not in self.accounts]
+            unknown = [a for a in user.grants if a not in self.registry]
             if unknown:
                 raise ValueError(
-                    f"user {user_name} grants an account not in aws.accounts: {', '.join(unknown)}"
+                    f"user {user_name} grants an account not in the registry: {', '.join(unknown)}"
                 )
             if "administrator" in user.grants.get(management[0], ()) and not user.owner:
                 raise ValueError(
@@ -332,7 +377,7 @@ class AwsSection(_Section):
                 f"({management[0]})"
             )
         prefix = f"AWSReservedSSO_{access.roles.administrator.name}_"
-        for name, account in self.accounts.items():
+        for name, account in self.registry.items():
             arn = account.admin_role_arn
             if arn and not arn.split(_SSO_ROLE_PATH, 1)[-1].startswith(prefix):
                 raise ValueError(
@@ -342,9 +387,21 @@ class AwsSection(_Section):
         return self
 
     @property
+    def registry(self) -> dict[str, Account]:
+        """Every account by name, in file order: `aws.accounts` as written, or each
+        account of `aws.organizations` as `<organization>/<type>`."""
+        if self.accounts:
+            return dict(self.accounts)
+        return {
+            f"{organization}/{account_type}": Account(type=account_type, **account.model_dump())
+            for organization, accounts in self.organizations.items()
+            for account_type, account in accounts.items()
+        }
+
+    @property
     def management(self) -> tuple[str, Account] | None:
         """The management account's name and entry, if the registry has one."""
-        for name, account in self.accounts.items():
+        for name, account in self.registry.items():
             if account.type == "management":
                 return name, account
         return None
@@ -352,7 +409,7 @@ class AwsSection(_Section):
     @property
     def primary_account(self) -> Account:
         """The account jaws builds in: its foundation and every project."""
-        return self.accounts[self.primary]
+        return self.registry[self.primary]
 
     @property
     def account_id(self) -> str:
@@ -366,7 +423,7 @@ class AwsSection(_Section):
 
     def of_type(self, account_type: str) -> dict[str, Account]:
         """The registry's accounts of one type, by name, in file order."""
-        return {n: a for n, a in self.accounts.items() if a.type == account_type}
+        return {n: a for n, a in self.registry.items() if a.type == account_type}
 
 
 #: The tag keys that a project file, jaws, the modules, Databricks or a task set

@@ -208,7 +208,7 @@ def test_two_accounts_cannot_share_an_id(tmp_path: Path) -> None:
 def test_the_primary_account_must_be_in_the_registry(tmp_path: Path) -> None:
     aws = _registry()
     aws["primary"] = "prod"
-    with pytest.raises(ConfigError, match="primary 'prod' is not in accounts"):
+    with pytest.raises(ConfigError, match="primary 'prod' is not in the registry"):
         _load_aws(tmp_path, aws)
 
 
