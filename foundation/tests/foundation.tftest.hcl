@@ -328,7 +328,8 @@ run "the_platform_repository_is_trusted_as_before" {
 # role, monitoring-apply and email-apply as theirs. Exactly those three apply
 # roles trust it, in both subject forms; every other role trusts prod alone.
 run "only_the_release_s_rollout_roles_trust_prod_rollout" {
-  command = plan
+  state_key = "only_the_release_s_rollout_roles_trust_prod_rollout"
+  command   = plan
 
   variables {
     config_path = "tests/fixtures/two-repositories.yaml"
