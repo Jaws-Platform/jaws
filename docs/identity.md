@@ -152,6 +152,8 @@ Add only the blocks you need to an existing `~/.aws/config`: appending the whole
 
 ## Offboarding
 
+`aws.access.users` also feeds the private sites' sign-in: a private site's `sign_in.users` names its keys, and the platform's user pool holds each person any site names, with that entry's email ([private-sites.md](private-sites.md)). Offboarding a person a private site names starts with its `sign_in.users` and the cut-off there ([private-sites.md](private-sites.md#cutting-a-user-off)): a private site naming a key that is no longer in `aws.access.users` is a configuration error.
+
 Remove the user from `aws.access.users` in a hub pull request, merge it, and run `jaws identity plan`. It names the user under "Deletes the Identity Center user" and lists their assignments under "Deletes". Nothing on the state bucket changes, unless the user was an owner: then the policy's person check drops their name. `jaws identity apply` names the user again in its prompt and counts the assignments; type `yes`. That deletes their Identity Center user, their passkeys and all their assignments. To end only some of their access, remove the grants and leave the user.
 
 ## Daily use

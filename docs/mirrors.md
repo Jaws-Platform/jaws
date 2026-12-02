@@ -12,7 +12,7 @@ bucket-shaped kinds is where the truth lives:
 | Kind | Source of truth | Written by | Read by |
 |---|---|---|---|
 | `site` | the repository, built | the project's release | the public, through CloudFront |
-| `mirror` | the repository, as it is | the project's workflow, from its default branch | nobody yet; named readers [later](#not-built-yet) |
+| `mirror` | the repository, as it is | the project's workflow, from its default branch | the private sites its [`readers`](#readers) name, through their CloudFront |
 | `dataset` | the bucket itself | task instances, append-only | named readers |
 
 A mirror project is only a mirror. It has no stack, no state prefix and no apply
@@ -68,10 +68,38 @@ projects:
   because whoever may write a bucket's lifecycle may expire everything in it.
 - A mirror has no `domain`, `instance_types`, `task_profiles`, `datasets`,
   `max_run_cost_usd` or `databricks`, and only a mirror has a `mirror` entry.
-- `mirror.readers` is reserved, and refused until readers are built.
+- `mirror.readers` is [below](#readers).
 - The hub is usually public: the project's name, description, repository name
   and bucket name show in its configuration, logs and plan comments. A file's
   name and contents never do.
+
+## Readers
+
+`mirror.readers` maps private-site projects on this platform to folders of the
+mirror they may serve ([private-sites.md](private-sites.md)):
+
+```yaml
+        mirror:
+          readers:
+            internal: [documents/policies/, documents/onboarding/]
+```
+
+- A reader is a `private-site` project in the same registry. Anything else is an
+  error. Role readers are [not built yet](#not-built-yet).
+- A folder is a key prefix of segments of `[A-Za-z0-9._-]`, each followed by `/`,
+  none `.` or `..`, not the root, and none overlapping another of the same reader.
+  A reader names at least one. A private site serves at most 24 folders across all
+  its mirrors.
+- The site serves a folder at `/files/<mirror>/<folder>`, to its signed-in users
+  only, and a path ending in `/` lists it, recursively, in pages of up to 1,000
+  keys. The mirror's bucket policy gains `s3:GetObject` and `s3:ListBucket` on those
+  folders for that site's distribution alone. Removing a folder revokes it at the
+  hub's release. A folder need not exist yet.
+- The bucket stays on SSE-S3, which the distribution reads with no key policy.
+- **HTML or SVG in a granted folder runs on the site's own origin,** with the
+  visitor's session. Whoever can push the mirror's `main` controls it, so grant
+  folders of files you trust
+  ([private-sites.md](private-sites.md#who-can-do-what)).
 
 ## The project's file
 
@@ -95,8 +123,8 @@ mirror:
   overlap.
 - **A key is the file's path in the repository.** `documents/legal/x.pdf` in the
   repository is `documents/legal/x.pdf` in the bucket. There is no prefix
-  setting and no renaming, so a folder is also the unit a reader would one day
-  be granted.
+  setting and no renaming, so a folder is also the unit a reader is
+  granted.
 - A mirror's file has nothing else: no `domain`, `site`, `dev`, `preview` or
   `components`.
 - The CLI checks the file against the hub's entry: the project must be
@@ -148,7 +176,7 @@ jobs:
   `sync / sync / <prefix> mirror sync`.
 - **A run that can't assume its role fails,** plan or sync. A sync that skipped
   would leave every push green while the bucket stopped following the
-  repository, and nothing reads the copy, so nobody would notice. Add the two
+  repository, and a bucket nobody looks at would show no sign of it. Add the two
   workflows after the hub's release has built the roles.
 
 ### What a sync does
@@ -259,7 +287,7 @@ Before step 2's release the roles don't exist, and both workflows would fail.
 
 ## Reading the data
 
-Nothing automated reads a mirror. An administrator can, with the admin profile:
+No Jaws workflow reads a mirror's objects, and only a private site named in `readers` serves folders of one. An administrator can read it, with the admin profile:
 
 ```sh
 aws s3 ls --recursive s3://jaws-handbook-mirror/documents/
@@ -319,8 +347,9 @@ ref, and holds too little to erase anything.
   denies everyone else, whatever their IAM allows. `private-bucket`'s `access`
   can't express a mirror yet: under it only administrators delete, and a sync
   removes current objects.
-- **Readers.** `mirror.readers` in the hub's entry would name roles and a folder
-  each, granted through the bucket policy as a dataset's readers are.
+- **Role readers.** `mirror.readers` names private sites only. Naming roles and a
+  folder each, granted through the bucket policy as a dataset's readers are, would
+  take another key.
 - **Settings the project owns.** A project stack that plans the bucket on the
   project's own pull requests and applies it at its release, as a site does.
   The bucket would move from the foundation's state to the project's, with no
