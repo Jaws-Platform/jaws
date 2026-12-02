@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.0](https://github.com/Jaws-Platform/jaws/compare/v0.92.0...v0.93.0) (2026-12-02)
+
+
+### Features
+
+* **foundation:** trust prod-rollout for the infra, monitoring and email apply roles ([#400](https://github.com/Jaws-Platform/jaws/issues/400)) ([f1a438e](https://github.com/Jaws-Platform/jaws/commit/f1a438ef43d3415b271fe49aa9dc4f8e23e0b706))
+
 ## [0.92.0](https://github.com/Jaws-Platform/jaws/compare/v0.91.0...v0.92.0) (2026-12-02)
 
 
