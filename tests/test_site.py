@@ -18,6 +18,7 @@ from jaws.site import (
 from tests.conftest import FIXTURES
 
 GUITAR = FIXTURES / "sites" / "guitar-knowledge-base.yaml"
+PRIVATE_SITE = FIXTURES / "private-sites" / "internal.yaml"
 
 
 def _raw(mutate: dict[str, Any] | None = None, drop: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -136,8 +137,9 @@ def test_both_stated_tool_tags_are_named(tmp_path: Path) -> None:
         FIXTURES / "bots" / "braveheart.yaml",
         FIXTURES / "bots" / "math-prover.yaml",
         FIXTURES / "bots" / "databricks-poc.yaml",
+        PRIVATE_SITE,
     ],
-    ids=["site", "bot", "research", "databricks"],
+    ids=["site", "bot", "research", "databricks", "private-site"],
 )
 @pytest.mark.parametrize("tag", TOOL_TAGS)
 def test_every_kind_refuses_a_tool_tag(tmp_path: Path, fixture: Path, tag: str) -> None:
@@ -272,3 +274,60 @@ def test_a_site_file_cannot_state_a_platform_tag_in_another_case(
     config = load_site_config(_write(tmp_path, _raw({"tags.department": "mine"})))
     with pytest.raises(ConfigError, match=r"tags\.department is set by jaws"):
         Site.from_config(config, tagged)
+
+
+# -- a private site's file ----------------------------------------------------------
+
+
+def _private_site(**changes: Any) -> dict[str, Any]:
+    raw: dict[str, Any] = yaml.safe_load(PRIVATE_SITE.read_text())
+    return {**raw, **changes}
+
+
+def test_a_file_with_a_private_site_section_is_a_private_site() -> None:
+    config = load_site_config(PRIVATE_SITE)
+    assert config.kind == "private-site"
+    assert config.private_site is not None
+    assert config.domain is None and config.site is None and config.mirror is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"domain": "internal.example.com"},
+        {"site": {"output_dir": "site"}},
+        {"dev": {"domain": "dev.internal.example.com"}},
+        {"preview": {"enabled": False}},
+        {
+            "components": [
+                {"kind": "dataset", "name": "a", "bucket": "jaws-internal-a", "prefix": "data/"}
+            ]
+        },
+        {"mirror": {"paths": ["documents/"]}},
+    ],
+    ids=["domain", "site", "dev", "preview", "components", "mirror"],
+)
+def test_a_private_site_has_nothing_beside_its_section(
+    tmp_path: Path, extra: dict[str, Any]
+) -> None:
+    with pytest.raises(
+        ConfigError,
+        match="a private-site project has only its private_site section: remove domain, site, "
+        "dev, preview, components and mirror",
+    ):
+        load_site_config(_write(tmp_path, _private_site(**extra)))
+
+
+def test_a_private_site_section_holds_nothing(tmp_path: Path) -> None:
+    """The domain and the users are the hub's: the repository can't state them."""
+    with pytest.raises(ConfigError, match=r"private_site\.domain: Extra inputs are not permitted"):
+        load_site_config(_write(tmp_path, _private_site(private_site={"domain": "x"})))
+
+
+def test_site_commands_refuse_a_private_site(settings: Settings) -> None:
+    with pytest.raises(
+        ConfigError,
+        match=r"^internal is a private site: the foundation builds it, so this command does "
+        r"not apply\. Use `jaws private-site deploy`$",
+    ):
+        Site.from_config(load_site_config(PRIVATE_SITE), settings)

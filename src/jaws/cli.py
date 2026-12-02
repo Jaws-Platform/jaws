@@ -73,6 +73,7 @@ from .errors import ConfigError, PreflightError, RunError, SitesError
 from .events import EventLog, base_fields
 from .log import annotate_error, artifacts_dir, phase, setup_logging
 from .mirror import Mirror
+from .private_site import PrivateSite
 from .product import PLAN_COMMENT_MAX_BYTES
 from .project import Project, Role
 from .settings import (
@@ -206,6 +207,7 @@ class Run:
     _site: Site | None = None
     _project: Project | None = None
     _mirror: Mirror | None = None
+    _private_site: PrivateSite | None = None
 
     @property
     def project(self) -> Project:
@@ -224,8 +226,9 @@ class Run:
 
     @property
     def kind(self) -> str:
-        """The file's kind, before anything is derived from it: a mirror project has
-        no stack, so the kind-aware commands ask this before they ask for `project`."""
+        """The file's kind, before anything is derived from it: a mirror project and a
+        private site have no stack, so the kind-aware commands ask this before they ask
+        for `project`."""
         return load_site_config(self.site_file).kind
 
     @property
@@ -239,6 +242,21 @@ class Run:
                 ", ".join(self._mirror.paths),
             )
         return self._mirror
+
+    @property
+    def private_site(self) -> PrivateSite:
+        if self._private_site is None:
+            self._private_site = PrivateSite.from_config(
+                load_site_config(self.site_file), self.settings
+            )
+            self.logger.debug(
+                "private site %s: bucket %s, domain %s, sync role %s",
+                self._private_site.project,
+                self._private_site.bucket,
+                self._private_site.domain,
+                self._private_site.sync_role,
+            )
+        return self._private_site
 
     @property
     def site(self) -> Site:
@@ -433,13 +451,26 @@ def validate(ctx: typer.Context) -> None:
     """Validate the tool configuration and the project file, then `terraform validate` offline."""
 
     def body(run: Run) -> None:
-        if run.kind == "mirror":
+        kind = run.kind
+        if kind == "mirror":
             # No stack to render: the file against the hub's entry is the whole check.
             mirror = run.mirror
             with phase("validate"):
                 run.logger.info("project file ok: project %s, kind mirror", mirror.project)
                 run.logger.info(
                     "derived: bucket %s, paths %s", mirror.bucket, ", ".join(mirror.paths)
+                )
+            return
+        if kind == "private-site":
+            # The foundation builds it from the hub's entry: the file against that entry
+            # is the whole check.
+            private_site = run.private_site
+            with phase("validate"):
+                run.logger.info(
+                    "project file ok: project %s, kind private-site", private_site.project
+                )
+                run.logger.info(
+                    "derived: bucket %s, domain %s", private_site.bucket, private_site.domain
                 )
             return
         project = run.project

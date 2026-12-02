@@ -1,0 +1,11 @@
+version: 1
+project: internal
+repository: example-owner/internal
+
+tags:
+  Project: internal
+  Environment: prod
+  Repository: example-owner/internal
+  Owner: example-owner
+
+private_site: {}
