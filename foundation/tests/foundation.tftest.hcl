@@ -2104,10 +2104,11 @@ run "a_private_site_gets_its_site_and_its_sync_role" {
 # (ci_sync_role.tftest.hcl) pins it, ref:refs/heads/<branch> under StringEquals
 # in GitHub's immutable subject form when both IDs are set. ci-sync-role takes
 # no additional repository, so no hub can be trusted beside the project. This
-# pins what the foundation gives it: the project's repository and both its IDs,
-# and no branch, so main.
-run "a_private_site_s_sync_role_trusts_only_its_main" {
-  state_key = "a_private_site_s_sync_role_trusts_only_its_main"
+# checks only the role's name and the locals the foundation builds its inputs
+# from: the project's repository and both its IDs, and not the name form.
+# Pinning the module's real arguments, branch included, is Jaws-Platform/jaws#419.
+run "a_private_site_s_sync_role_is_named_and_its_locals_hold_its_repository" {
+  state_key = "a_private_site_s_sync_role_is_named_and_its_locals_hold_its_repository"
   command   = plan
 
   assert {
@@ -2118,15 +2119,16 @@ run "a_private_site_s_sync_role_trusts_only_its_main" {
       local.private_sites["internal"].repository_id == "20000015" &&
       !local.private_sites["internal"].trust_name_subject
     )
-    error_message = "the sync role trusts the project's own repository, by both its GitHub IDs, and not in the name form"
+    error_message = "the sync role is named for its project, and its locals hold the project's own repository, by both its GitHub IDs, and not the name form"
   }
 }
 
 # site-bucket refuses the account's root form, which bucket_admin_principal_arns
 # (state.tf) holds. With the apply role's ARN known, the real root module plans
-# here, and its validation reads both admins.
-run "a_private_site_s_bucket_admins_are_full_role_arns" {
-  state_key = "a_private_site_s_bucket_admins_are_full_role_arns"
+# here, and its validation reads both admins. This checks the local the module is
+# given; pinning the module's real argument is Jaws-Platform/jaws#419.
+run "a_private_site_s_bucket_admins_local_holds_full_role_arns" {
+  state_key = "a_private_site_s_bucket_admins_local_holds_full_role_arns"
   command   = plan
 
   override_module {
