@@ -68,10 +68,29 @@ def _foreign_admin(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
-def _no_access(config: dict[str, Any]) -> dict[str, Any]:
-    """A platform that does not manage Identity Center: no owner, so no person check."""
-    config["aws"].pop("access")
+def _without_private_sites(config: dict[str, Any]) -> dict[str, Any]:
+    """No private site: none onboarded, no mirror readers, and no mirror entry left empty."""
+    for group in config["projects"].values():
+        group["projects"] = {
+            key: project
+            for key, project in group["projects"].items()
+            if project["type"] != "private-site"
+        }
+        for project in group["projects"].values():
+            mirror = project.get("mirror")
+            if mirror is None:
+                continue
+            mirror.pop("readers", None)
+            if not mirror:
+                del project["mirror"]
     return config
+
+
+def _no_access(config: dict[str, Any]) -> dict[str, Any]:
+    """A platform that does not manage Identity Center: no owner, so no person check, and
+    no private site, whose users are people of aws.access."""
+    config["aws"].pop("access")
+    return _without_private_sites(config)
 
 
 def _no_monitoring(config: dict[str, Any]) -> dict[str, Any]:

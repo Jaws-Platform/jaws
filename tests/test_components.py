@@ -379,6 +379,20 @@ def test_dataset_readers_are_role_arns(tmp_path: Path, settings: Settings) -> No
     )
 
 
+@pytest.mark.parametrize("reader", ["main-site/ci-apply", "handbook/ci-sync", "internal/ci-sync"])
+def test_a_dataset_reader_is_never_a_site_a_mirror_or_a_private_site(
+    tmp_path: Path, settings: Settings, reader: str
+) -> None:
+    raw = _raw()
+    _dataset(raw)["readers"] = [reader]
+    project = reader.split("/")[0]
+    with pytest.raises(
+        ConfigError,
+        match=rf"names project '{project}', which is not a bot, research or databricks project",
+    ):
+        _load(tmp_path, raw, settings)
+
+
 def test_dataset_transition_days_bounds(tmp_path: Path, settings: Settings) -> None:
     raw = _raw()
     _dataset(raw)["transition_days"] = -1

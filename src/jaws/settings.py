@@ -1594,25 +1594,66 @@ class EmailSection(_Section):
         return self
 
 
+#: A folder a mirror grants a private site: a key prefix in the mirror's bucket, made of
+#: segments of [A-Za-z0-9._-], each followed by `/`. It becomes a CloudFront path
+#: pattern, where `*` and `?` are wildcards, an IAM resource in the bucket's policy and
+#: a prefix the sign-in function matches, and this is the one set every layer accepts.
+MIRROR_FOLDER = re.compile(r"^([A-Za-z0-9._-]+/)+$")
+#: The mirror folders one private site may serve, across all its mirrors: CloudFront's
+#: default quota of 25 cache behaviors a distribution, less the site's own.
+MAX_MIRROR_FOLDERS = 24
+
+
+class SignInSettings(_Section):
+    """Who may sign in to a private site (`sign_in`)."""
+
+    #: Keys of aws.access.users: a user's email and name are already there.
+    users: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("users")
+    @classmethod
+    def _each_user_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for user in value:
+            if value.count(user) > 1:
+                raise ValueError(f"lists {user} twice")
+        return value
+
+
+def _reader_folder_problem(reader: str, folders: tuple[str, ...]) -> str | None:
+    """Why the folders a mirror grants `reader` would not be read alike by the edge
+    function, the distribution's routes and the bucket policy, or None."""
+    where = f"mirror.readers.{reader}"
+    if not folders:
+        return f"{where} grants no folder: give it at least one, or drop the reader"
+    for index, folder in enumerate(folders):
+        if not MIRROR_FOLDER.fullmatch(folder):
+            return (
+                f"{where}: folder {folder!r} is not a key prefix of segments of "
+                "[A-Za-z0-9._-], each followed by /, such as documents/policies/"
+            )
+        if any(segment in (".", "..") for segment in folder.split("/")):
+            return f"{where}: folder {folder!r} has a . or .. segment"
+        for earlier in folders[:index]:
+            if folder == earlier:
+                return f"{where}: folder {folder!r} is listed twice"
+            if folder.startswith(earlier) or earlier.startswith(folder):
+                return f"{where}: folder {folder!r} overlaps {earlier!r}: grant one of the two"
+    return None
+
+
 class MirrorSettings(_Section):
     """What a mirror project's bucket is approved for (docs/mirrors.md).
 
-    A mirror's bucket is always versioned and its current objects never expire; this
-    is the one setting, and it lives in the hub because whoever may set a bucket's
-    lifecycle may erase its history.
+    A mirror's bucket is always versioned and its current objects never expire, and it
+    lives in the hub because whoever may set a bucket's lifecycle may erase its history.
+    Its readers are the private sites that may serve folders of it.
     """
 
     #: Days before a noncurrent version expires. None keeps every version.
     expire_noncurrent_days: int | None = Field(default=None, ge=1)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _readers_are_reserved(cls, value: object) -> object:
-        if isinstance(value, dict) and "readers" in value:
-            raise ValueError(
-                "readers is reserved: a mirror's readers are not built yet (docs/mirrors.md)"
-            )
-        return value
+    #: The private-site projects that may serve folders of this mirror, each with its
+    #: folders (`MIRROR_FOLDER`), at /files/<mirror>/<folder>.
+    readers: dict[str, tuple[str, ...]] = {}
 
 
 class ProjectGuardrails(_Section):
@@ -1635,10 +1676,14 @@ class ProjectGuardrails(_Section):
 #: What a project is, which decides the stack and roles the foundation gives it:
 #: a static site, a released Lichess bot, a research project (remote tasks and
 #: datasets, never released; the bot stack without a release role), a
-#: Databricks workspace, or a mirror (a bucket that follows a repository; no
-#: stack at all: the foundation builds its bucket and its two roles).
-PROJECT_TYPES = ("site", "bot", "research", "databricks", "mirror")
+#: Databricks workspace, a mirror (a bucket that follows a repository; no
+#: stack at all: the foundation builds its bucket and its two roles), or a
+#: private site (a static site behind the platform's sign-in, which the
+#: foundation builds whole; its repository only uploads files).
+PROJECT_TYPES = ("site", "bot", "research", "databricks", "mirror", "private-site")
 _PROJECT_KEY = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+#: What a project of a type that runs no tasks may not be approved for.
+_TASK_FIELDS = ("instance_types", "task_profiles", "datasets", "max_run_cost_usd")
 
 
 class OnboardedProject(ProjectGuardrails):
@@ -1646,7 +1691,7 @@ class OnboardedProject(ProjectGuardrails):
     (the guardrails it inherits)."""
 
     description: str = Field(min_length=1)
-    type: Literal["site", "bot", "research", "databricks", "mirror"]
+    type: Literal["site", "bot", "research", "databricks", "mirror", "private-site"]
     #: The repository's name under its owner (`projects.<owner>`).
     repository: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     #: Its numeric GitHub ID, which the CI roles' OIDC trust names.
@@ -1655,37 +1700,51 @@ class OnboardedProject(ProjectGuardrails):
     #: immutable one, for a repository that still issues it (`jaws platform subjects`
     #: says which do). Remove it once the repository has opted in on GitHub.
     trust_name_subject: bool = False
-    #: A site's domain.
+    #: A site's or a private site's domain.
     domain: str | None = Field(
         default=None, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
     )
+    #: Who may sign in to a private site. Only a private site has it, and it must.
+    sign_in: SignInSettings | None = None
 
     @model_validator(mode="after")
     def _fields_fit_the_type(self) -> OnboardedProject:
-        if self.type == "site":
+        if self.type in ("site", "private-site"):
             if self.domain is None:
-                raise ValueError("a site needs its domain")
-            approved = [
-                name
-                for name in ("instance_types", "task_profiles", "datasets", "max_run_cost_usd")
-                if getattr(self, name)
-            ]
+                raise ValueError(f"a {self.type.replace('-', ' ')} needs its domain")
+        elif self.domain is not None:
+            raise ValueError(
+                f"only a site or a private site has a domain, and this is a {self.type} project"
+            )
+        if self.type == "site":
+            approved = [name for name in _TASK_FIELDS if getattr(self, name)]
             if approved:
                 raise ValueError(
                     f"a site runs no tasks and has no datasets: drop {', '.join(approved)}"
                 )
-        elif self.domain is not None:
-            raise ValueError(f"only a site has a domain, and this is a {self.type} project")
-        if self.type == "mirror":
+        if self.type == "private-site":
+            if self.sign_in is None:
+                raise ValueError("a private site needs its sign_in")
             approved = [
-                name
-                for name in ("instance_types", "task_profiles", "datasets", "max_run_cost_usd")
-                if getattr(self, name)
+                name for name in (*_TASK_FIELDS, "databricks", "mirror") if getattr(self, name)
             ]
+            if approved:
+                raise ValueError(
+                    "a private site runs no tasks and has no datasets, databricks or mirror "
+                    f"entry: drop {', '.join(approved)}"
+                )
+        elif self.sign_in is not None:
+            raise ValueError(f"only a private site has sign_in, and this is a {self.type} project")
+        if self.type == "mirror":
+            approved = [name for name in _TASK_FIELDS if getattr(self, name)]
             if approved:
                 raise ValueError(
                     f"a mirror runs no tasks and has no datasets: drop {', '.join(approved)}"
                 )
+            for reader, folders in (self.mirror.readers if self.mirror else {}).items():
+                problem = _reader_folder_problem(reader, folders)
+                if problem is not None:
+                    raise ValueError(problem)
         elif self.mirror is not None:
             raise ValueError(f"only a mirror has a mirror entry, and this is a {self.type} project")
         if (self.databricks is None) == (self.type == "databricks"):
@@ -1803,18 +1862,19 @@ class Settings(_Section):
 
     @model_validator(mode="after")
     def _mirror_buckets_are_free(self) -> Settings:
-        """A mirror's bucket is <name_root>-<key>-mirror, a site's <name_root>-<key>, and
-        a dataset's whatever its project approves: no two may be one bucket."""
+        """A mirror's bucket is <name_root>-<key>-mirror, a site's or a private site's
+        <name_root>-<key>, and a dataset's whatever its project approves: no two may be
+        one bucket."""
         name_root = self.context.name_root
         for key, project in self._projects.items():
             if project.type != "mirror":
                 continue
             bucket = f"{name_root}-{key}-mirror"
             site = self._projects.get(f"{key}-mirror")
-            if site is not None and site.type == "site":
+            if site is not None and site.type in ("site", "private-site"):
                 raise ValueError(
-                    f"the bucket {bucket} is the mirror {key}'s and the site {key}-mirror's: "
-                    "rename one of the two projects"
+                    f"the bucket {bucket} is the mirror {key}'s and the "
+                    f"{site.type.replace('-', ' ')} {key}-mirror's: rename one of the two projects"
                 )
             for other, entry in self._projects.items():
                 if bucket in entry.datasets:
@@ -1824,10 +1884,96 @@ class Settings(_Section):
                     )
         return self
 
+    @model_validator(mode="after")
+    def _private_sites_fit_the_platform(self) -> Settings:
+        """A private site's users are people of aws.access, its domain is its own, its
+        names fit, and the mirror folders it serves are within its distribution's quota."""
+        projects = self._projects
+        private = [key for key, project in projects.items() if project.type == "private-site"]
+        name_root, zone, sign_in = self.context.name_root, self.dns.zone, self.sign_in_domain
+        monitoring = self.monitoring.domain if self.monitoring is not None else None
+        taken = "the platform's sign-in domain, which the private sites' user pool takes"
+        for key in private:
+            site = projects[key]
+            assert site.domain is not None and site.sign_in is not None  # _fields_fit_the_type
+            access = self.aws.access
+            if access is None:
+                raise ValueError(
+                    f"private site {key}: its sign_in.users are keys of aws.access.users, and "
+                    "there is no aws.access section (config/aws.yaml)"
+                )
+            for user in site.sign_in.users:
+                if user not in access.users:
+                    raise ValueError(
+                        f"private site {key}: sign_in.users names {user}, which is not a key "
+                        "of aws.access.users (config/aws.yaml)"
+                    )
+            domain = site.domain
+            where = f"private site {key}: domain {domain}"
+            if domain != zone and not domain.endswith(f".{zone}"):
+                raise ValueError(
+                    f"{where} is not the dns zone {zone} or a name in it (config/sites.yaml), "
+                    "where the foundation creates its record"
+                )
+            if domain == sign_in:
+                raise ValueError(f"{where} is {taken}")
+            for other, project in projects.items():
+                if other != key and project.domain == domain:
+                    raise ValueError(f"{where} is project {other}'s domain too")
+                if project.type == "site" and domain.endswith(f".preview.{project.domain}"):
+                    raise ValueError(
+                        f"{where} is under preview.{project.domain}, whose records the site "
+                        f"{other}'s CI roles may rewrite"
+                    )
+            if domain == monitoring:
+                raise ValueError(f"{where} is monitoring.domain too")
+            function = f"{name_root}-{key}-sign-in"
+            if len(function) > 64:
+                raise ValueError(
+                    f"private site {key}: its sign-in function {function} is {len(function)} "
+                    "characters; Lambda and IAM allow at most 64, so shorten the project key"
+                )
+        if private:
+            for other, project in projects.items():
+                if project.domain == sign_in:
+                    raise ValueError(f"project {other}: domain {sign_in} is {taken}")
+            if monitoring == sign_in:
+                raise ValueError(f"monitoring.domain {sign_in} is {taken}")
+        served: dict[str, int] = {}
+        for mirror, project in projects.items():
+            for reader, folders in (project.mirror.readers if project.mirror else {}).items():
+                if reader not in private:
+                    raise ValueError(
+                        f"mirror {mirror}: mirror.readers names {reader}, which is not a "
+                        "private-site project in config/projects.yaml"
+                    )
+                control = f"{name_root}-{reader}/files/{mirror}"
+                if len(control) > 64:
+                    raise ValueError(
+                        f"private site {reader}: its origin access control for mirror {mirror}, "
+                        f"{control}, is {len(control)} characters; CloudFront allows at most 64, "
+                        "so shorten one of the two project keys"
+                    )
+                served[reader] = served.get(reader, 0) + len(folders)
+        for reader, count in served.items():
+            if count > MAX_MIRROR_FOLDERS:
+                raise ValueError(
+                    f"private site {reader} reads {count} mirror folders across its mirrors; "
+                    f"it may read at most {MAX_MIRROR_FOLDERS}, CloudFront's default quota of "
+                    "25 cache behaviors a distribution less the site's own"
+                )
+        return self
+
     @property
     def projects(self) -> dict[str, OnboardedProject]:
         """Every onboarded project by its key, whichever owner it is under."""
         return self._projects
+
+    @property
+    def sign_in_domain(self) -> str:
+        """The platform's sign-in domain, its user pool's custom domain in the zone. Every
+        private site signs in there."""
+        return f"sign-in.{self.dns.zone}"
 
     def repository(self, project: str) -> str:
         """An onboarded project's repository, as `<owner>/<name>`."""

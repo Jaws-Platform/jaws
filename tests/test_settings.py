@@ -28,10 +28,12 @@ from tests.conftest import (
     FIXTURES,
     TEST_OWNER,
     fixture_config,
+    offboard,
     project_entry,
     repo_config,
     with_guardrails,
 )
+from tests.test_foundation_fixtures import _without_private_sites
 
 
 def test_repository_config_loads() -> None:
@@ -177,6 +179,8 @@ def test_the_registry_records_every_account_by_type(settings: Settings) -> None:
 def _load_aws(tmp_path: Path, aws: dict[str, Any]) -> Settings:
     raw = repo_config()
     raw["aws"] = aws
+    if "access" not in aws:  # a private site's users are people of aws.access
+        _without_private_sites(raw)
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(raw))
     return load_settings(path, environ={})
@@ -398,7 +402,8 @@ def _with_projects(tmp_path: Path, projects: dict[str, object]) -> Path:
 def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
     real = load_settings(CONFIG_DIR, environ={})
     by_type = {t: sorted(k for k, p in real.projects.items() if p.type == t)
-               for t in ("site", "bot", "research", "databricks", "mirror")}  # fmt: skip
+               for t in ("site", "bot", "research", "databricks", "mirror",
+                         "private-site")}  # fmt: skip
     assert by_type == {
         "site": ["cs-survival-guide", "guitar-knowledge-base", "main-site"],
         "bot": ["braveheart-bot"],
@@ -412,6 +417,7 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
         ],
         "databricks": ["braveheart-databricks"],
         "mirror": ["field-notes", "handbook"],
+        "private-site": ["internal"],
     }
     assert all(p.description for p in real.projects.values())
     assert real.repository("pi-prover") == "Pi-Mathematical-Reasoning/pi"
@@ -427,7 +433,7 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
             _entry({"task_profiles": ["cpu"]}, type="site", domain="x.example.com"),
             "drop task_profiles",
         ),
-        (_entry({}, domain="x.example.com"), "only a site has a domain"),
+        (_entry({}, domain="x.example.com"), "only a site or a private site has a domain"),
         (_entry({}, type="databricks"), "needs its databricks entry"),
         (_entry({}, type="pipeline"), r"\.type"),
         (_entry({}, repository_id="R_123"), "repository_id"),
@@ -492,8 +498,10 @@ def test_no_dataset_may_take_a_mirror_s_bucket(tmp_path: Path) -> None:
             _entry({"mirror": {"expire_noncurrent_days": 0}}, type="mirror"),
             "expire_noncurrent_days",
         ),
-        (_entry({"mirror": {"readers": ["docs/"]}}, type="mirror"), "reserved"),
-        (_entry({}, type="mirror", domain="x.example.com"), "only a site has a domain"),
+        (
+            _entry({}, type="mirror", domain="x.example.com"),
+            "only a site or a private site has a domain",
+        ),
         (
             _entry({"datasets": {"jaws-p-data": {"prefix": "data/"}}}, type="mirror"),
             "a mirror runs no tasks and has no datasets: drop datasets",
@@ -509,7 +517,6 @@ def test_no_dataset_may_take_a_mirror_s_bucket(tmp_path: Path) -> None:
     ],
     ids=[
         "expiry-below-one",
-        "readers-reserved",
         "domain",
         "datasets",
         "instance-types",
@@ -524,6 +531,285 @@ def test_a_mirror_entry_fits_its_type(
 ) -> None:
     with pytest.raises(ConfigError, match=message):
         load_settings(_with_projects(tmp_path, {"p": entry}), environ={})
+
+
+# -- private sites and mirror readers ------------------------------------------------
+
+
+def _readers(raw: dict[str, Any], mirror: str) -> dict[str, Any]:
+    """A raw mirror entry's readers, made empty if it has none."""
+    readers: dict[str, Any] = (
+        project_entry(raw, mirror).setdefault("mirror", {}).setdefault("readers", {})
+    )
+    return readers
+
+
+def _rekey(raw: dict[str, Any], old: str, new: str) -> None:
+    """Rename project `old` to `new` in a raw config, and in every mirror's readers."""
+    for group in raw["projects"].values():
+        projects = group["projects"]
+        if old in projects:
+            group["projects"] = {new if k == old else k: v for k, v in projects.items()}
+        for entry in group["projects"].values():
+            readers = (entry.get("mirror") or {}).get("readers") or {}
+            if old in readers:
+                readers[new] = readers.pop(old)
+
+
+def test_a_private_site_entry_loads() -> None:
+    settings = load_settings(CONFIG_DIR, environ={})
+    internal = settings.projects["internal"]
+    assert internal.type == "private-site"
+    assert internal.domain == "internal.example.com"
+    assert internal.sign_in is not None
+    assert internal.sign_in.users == ("owner-one",)
+    assert settings.repository("internal") == "example-owner/internal"
+    assert settings.sign_in_domain == "sign-in.example.com"
+
+
+@pytest.mark.parametrize("field", ["domain", "sign_in"])
+def test_a_private_site_needs_its_domain_and_sign_in(tmp_path: Path, field: str) -> None:
+    raw = repo_config()
+    del project_entry(raw, "internal")[field]
+    with pytest.raises(ConfigError, match=rf"a private site needs its {field}"):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize(("key", "kind"), [("main-site", "site"), ("handbook", "mirror")])
+def test_only_a_private_site_has_sign_in(tmp_path: Path, key: str, kind: str) -> None:
+    raw = repo_config()
+    project_entry(raw, key)["sign_in"] = {"users": ["owner-one"]}
+    with pytest.raises(
+        ConfigError, match=rf"only a private site has sign_in, and this is a {kind} project"
+    ):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize("field", ["instance_types", "datasets", "databricks", "mirror"])
+def test_a_private_site_runs_no_tasks(tmp_path: Path, field: str) -> None:
+    raw = repo_config()
+    value = {
+        "instance_types": ["c8a.xlarge"],
+        "datasets": {"jaws-internal-data": {"prefix": "data/"}},
+        "databricks": copy.deepcopy(project_entry(raw, "braveheart-databricks")["databricks"]),
+        "mirror": {},
+    }[field]
+    project_entry(raw, "internal")[field] = value
+    with pytest.raises(ConfigError, match=rf"a private site runs no tasks.*: drop {field}$"):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (
+            lambda raw: project_entry(raw, "internal").update(sign_in={"users": ["someone"]}),
+            r"private site internal: sign_in\.users names someone, which is not a key of "
+            r"aws\.access\.users",
+        ),
+        (
+            lambda raw: raw["aws"].pop("access"),
+            r"private site internal: .*aws\.access",
+        ),
+        (
+            lambda raw: project_entry(raw, "internal").update(sign_in={"users": []}),
+            r"internal\.sign_in\.users",
+        ),
+        (
+            lambda raw: project_entry(raw, "internal").update(
+                sign_in={"users": ["owner-one", "owner-one"]}
+            ),
+            r"internal\.sign_in\.users: .*owner-one twice",
+        ),
+    ],
+    ids=["unknown-user", "no-access", "no-users", "repeated-user"],
+)
+def test_sign_in_users_are_access_users(tmp_path: Path, edit: Any, message: str) -> None:
+    raw = repo_config()
+    edit(raw)
+    with pytest.raises(ConfigError, match=message):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize(
+    ("domain", "reason"),
+    [
+        ("internal.example.org", r"is not the dns zone example\.com or a name in it"),
+        ("guitar.example.com", r"is project guitar-knowledge-base's domain too"),
+        ("sign-in.example.com", r"is the platform's sign-in domain"),
+        ("grafana.example.com", r"is monitoring\.domain"),
+        (
+            "docs.preview.guitar.example.com",
+            r"is under preview\.guitar\.example\.com, .*guitar-knowledge-base",
+        ),
+    ],
+    ids=["outside-the-zone", "another-project-s", "sign-in", "monitoring", "a-site-s-preview"],
+)
+def test_a_private_site_s_domain_is_its_own(tmp_path: Path, domain: str, reason: str) -> None:
+    raw = repo_config()
+    assert raw["monitoring"]["domain"] == "grafana.example.com"
+    project_entry(raw, "internal")["domain"] = domain
+    with pytest.raises(
+        ConfigError, match=rf"private site internal: domain {re.escape(domain)} {reason}"
+    ):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (
+            lambda raw: project_entry(raw, "main-site").update(domain="sign-in.example.com"),
+            r"project main-site: domain sign-in\.example\.com is the platform's sign-in domain",
+        ),
+        (
+            lambda raw: raw["monitoring"].update(domain="sign-in.example.com"),
+            r"monitoring\.domain sign-in\.example\.com is the platform's sign-in domain",
+        ),
+    ],
+    ids=["a-site", "monitoring"],
+)
+def test_no_project_takes_the_sign_in_domain_beside_a_private_site(
+    tmp_path: Path, edit: Any, message: str
+) -> None:
+    raw = repo_config()
+    edit(raw)
+    with pytest.raises(ConfigError, match=message):
+        _load_raw(tmp_path, raw)
+    offboard(raw, "internal")
+    del project_entry(raw, "handbook")["mirror"]
+    assert "internal" not in _load_raw(tmp_path, raw).projects
+
+
+def test_mirror_readers_load() -> None:
+    projects = load_settings(CONFIG_DIR, environ={}).projects
+    handbook, notes = projects["handbook"].mirror, projects["field-notes"].mirror
+    assert handbook is not None
+    assert handbook.readers == {"internal": ("documents/policies/", "documents/onboarding/")}
+    assert handbook.expire_noncurrent_days is None
+    assert notes is not None
+    assert notes.readers == {}
+
+
+@pytest.mark.parametrize(
+    "folders",
+    [
+        [""],
+        ["/"],
+        ["documents"],
+        ["/documents/"],
+        ["documents//x/"],
+        ["./documents/"],
+        ["documents/../x/"],
+        ["docs/*/"],
+        ["docs?/"],
+        ["doc s/"],
+        ["dokumente/ü/"],
+        ["documents/\n"],
+        ["documents/", "documents/tax/"],
+        ["documents/tax/", "documents/"],
+        ["documents/", "documents/"],
+    ],
+    ids=[
+        "empty",
+        "root",
+        "no-slash",
+        "absolute",
+        "empty-segment",
+        "dot",
+        "dot-dot",
+        "star",
+        "question-mark",
+        "space",
+        "non-ascii",
+        "newline",
+        "overlap",
+        "overlap-the-other-way",
+        "repeated",
+    ],
+)
+def test_a_reader_folder_is_a_plain_key_prefix(tmp_path: Path, folders: list[str]) -> None:
+    raw = repo_config()
+    _readers(raw, "handbook")["internal"] = folders
+    with pytest.raises(
+        ConfigError,
+        match=rf"handbook: .*mirror\.readers\.internal: .*{re.escape(repr(folders[-1]))}",
+    ):
+        _load_raw(tmp_path, raw)
+
+
+def test_a_reader_has_a_folder(tmp_path: Path) -> None:
+    raw = repo_config()
+    _readers(raw, "handbook")["internal"] = []
+    with pytest.raises(ConfigError, match=r"readers\.internal grants no folder"):
+        _load_raw(tmp_path, raw)
+
+
+@pytest.mark.parametrize("reader", ["main-site", "nobody"])
+def test_a_reader_is_a_private_site(tmp_path: Path, reader: str) -> None:
+    raw = repo_config()
+    _readers(raw, "handbook")[reader] = ["documents/"]
+    with pytest.raises(
+        ConfigError,
+        match=rf"mirror handbook: mirror\.readers names {reader}, which is not a private-site "
+        "project",
+    ):
+        _load_raw(tmp_path, raw)
+
+
+def test_a_private_site_reads_at_most_24_folders(tmp_path: Path) -> None:
+    raw = repo_config()
+    _readers(raw, "handbook")["internal"] = [f"handbook-{n}/" for n in range(12)]
+    _readers(raw, "field-notes")["internal"] = [f"notes-{n}/" for n in range(12)]
+    _load_raw(tmp_path, raw)
+    _readers(raw, "field-notes")["internal"].append("notes-12/")
+    with pytest.raises(
+        ConfigError, match=r"private site internal reads 25 mirror folders .*at most 24"
+    ):
+        _load_raw(tmp_path, raw)
+
+
+def test_a_private_site_s_names_fit(tmp_path: Path) -> None:
+    """Its sign-in function and role, and each of its mirrors' origin access controls."""
+    root = repo_config()["context"]["name_root"]
+
+    def renamed(length: int) -> dict[str, Any]:
+        raw = repo_config()
+        del project_entry(raw, "handbook")["mirror"]  # its origin access control is longer
+        _rekey(raw, "internal", "p" * (length - len(f"{root}--sign-in")))
+        return raw
+
+    _load_raw(tmp_path, renamed(64))
+    with pytest.raises(ConfigError, match=r"sign-in function .* is 65 characters.*at most 64"):
+        _load_raw(tmp_path, renamed(65))
+
+    def read_by(length: int) -> dict[str, Any]:
+        raw = repo_config()
+        mirror = "m" * (length - len(f"{root}-internal/files/"))
+        project_entry(raw, "handbook")["mirror"]["readers"] = {}
+        _rekey(raw, "handbook", mirror)
+        _readers(raw, mirror)["internal"] = ["documents/"]
+        return raw
+
+    _load_raw(tmp_path, read_by(64))
+    with pytest.raises(
+        ConfigError,
+        match=r"private site internal: its origin access control for mirror m+, .* is 65 "
+        r"characters.*at most 64",
+    ):
+        _load_raw(tmp_path, read_by(65))
+
+
+def test_a_private_site_may_not_take_a_mirror_s_bucket(tmp_path: Path) -> None:
+    """A private site's bucket is <name_root>-<key>, as a site's is."""
+    raw = repo_config()
+    _rekey(raw, "internal", "handbook-mirror")
+    with pytest.raises(
+        ConfigError,
+        match=r"the bucket jaws-handbook-mirror is the mirror handbook's and the private site "
+        "handbook-mirror's",
+    ):
+        _load_raw(tmp_path, raw)
 
 
 def test_a_project_key_is_unique_across_owners(tmp_path: Path) -> None:

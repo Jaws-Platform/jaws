@@ -10,6 +10,7 @@ import yaml
 from jaws.errors import ConfigError
 from jaws.settings import Settings, load_settings
 from tests.conftest import CONFIG_DIR, repo_config
+from tests.test_foundation_fixtures import _without_private_sites
 
 
 def _user(**over: Any) -> dict[str, Any]:
@@ -34,6 +35,7 @@ def _load(tmp_path: Path, access: dict[str, Any] | None) -> Settings:
     raw = repo_config()
     if access is None:
         raw["aws"].pop("access", None)
+        _without_private_sites(raw)  # a private site's users are people of aws.access
     else:
         raw["aws"]["access"] = copy.deepcopy(access)
     path = tmp_path / "config.yaml"

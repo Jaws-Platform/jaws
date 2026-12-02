@@ -68,6 +68,9 @@ MIRRORS = [
     {"project": "handbook", "repository": "example-owner/handbook", "type": "mirror"},
     {"project": "field-notes", "repository": "example-owner/field-notes", "type": "mirror"},
 ]
+PRIVATE_SITES = [
+    {"project": "internal", "repository": "example-owner/internal", "type": "private-site"},
+]
 
 
 @pytest.mark.parametrize(
@@ -77,6 +80,7 @@ MIRRORS = [
         (["databricks"], DATABRICKS),
         (["site"], SITES),
         (["mirror"], MIRRORS),
+        (["private-site"], PRIVATE_SITES),
     ],
 )
 def test_config_projects_lists_the_fixture_s_projects_of_the_given_types(
@@ -89,7 +93,18 @@ def test_config_projects_lists_the_fixture_s_projects_of_the_given_types(
     assert result.stdout.strip() == json.dumps(listed, separators=(",", ":"))
 
 
+def test_a_private_site_is_listed_only_as_a_private_site() -> None:
+    others = ["site", "bot", "research", "databricks", "mirror"]
+    result = runner.invoke(cli.app, ["--config", str(CONFIG_DIR), "config", "projects", *others])
+    assert result.exit_code == 0, result.output
+    listed = json.loads(result.stdout)
+    assert listed and "internal" not in {entry["project"] for entry in listed}
+
+
 def test_config_projects_refuses_an_unknown_type() -> None:
     result = runner.invoke(cli.app, ["--config", str(CONFIG_DIR), "config", "projects", "app"])
     assert result.exit_code == 2
-    assert "unknown project type: app (site, bot, research, databricks or mirror)" in result.output
+    assert (
+        "unknown project type: app (site, bot, research, databricks, mirror or private-site)"
+        in result.output
+    )
