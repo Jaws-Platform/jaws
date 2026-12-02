@@ -5,6 +5,10 @@
 # library's own test (databricks-dataset-access) pins one binding per consumer
 # and one authoritative grants resource per location.
 
+test {
+  parallel = true
+}
+
 mock_provider "databricks" {
   alias = "account"
 
@@ -76,7 +80,8 @@ variables {
 }
 
 run "two_consumers_are_bound_through_one_module_instance" {
-  command = plan
+  state_key = "two_consumers_are_bound_through_one_module_instance"
+  command   = plan
 
   assert {
     condition     = length(module.access) == 1
@@ -110,7 +115,8 @@ run "two_consumers_are_bound_through_one_module_instance" {
 }
 
 run "a_dataset_without_a_location_waits_and_is_reported" {
-  command = plan
+  state_key = "a_dataset_without_a_location_waits_and_is_reported"
+  command   = plan
 
   override_data {
     target = data.databricks_external_locations.all
@@ -134,7 +140,8 @@ run "a_dataset_without_a_location_waits_and_is_reported" {
 }
 
 run "a_host_that_lists_no_location_reports_every_dataset_as_waiting" {
-  command = plan
+  state_key = "a_host_that_lists_no_location_reports_every_dataset_as_waiting"
+  command   = plan
 
   # How the provider reports an empty list of locations.
   override_data {
@@ -154,7 +161,8 @@ run "a_host_that_lists_no_location_reports_every_dataset_as_waiting" {
 }
 
 run "a_consumer_without_a_workspace_is_left_out_and_reported" {
-  command = plan
+  state_key = "a_consumer_without_a_workspace_is_left_out_and_reported"
+  command   = plan
 
   override_data {
     target = data.databricks_mws_workspaces.all
@@ -173,7 +181,8 @@ run "a_consumer_without_a_workspace_is_left_out_and_reported" {
 }
 
 run "a_dataset_nobody_reads_keeps_its_instance_and_binds_nothing" {
-  command = plan
+  state_key = "a_dataset_nobody_reads_keeps_its_instance_and_binds_nothing"
+  command   = plan
 
   variables {
     datasets = {
@@ -198,7 +207,8 @@ run "a_dataset_nobody_reads_keeps_its_instance_and_binds_nothing" {
 }
 
 run "a_fingerprint_that_is_not_a_digest_is_refused" {
-  command = plan
+  state_key = "a_fingerprint_that_is_not_a_digest_is_refused"
+  command   = plan
 
   variables {
     fingerprint = "not-a-digest"
@@ -208,7 +218,8 @@ run "a_fingerprint_that_is_not_a_digest_is_refused" {
 }
 
 run "a_host_url_that_is_not_a_databricks_workspace_is_refused" {
-  command = plan
+  state_key = "a_host_url_that_is_not_a_databricks_workspace_is_refused"
+  command   = plan
 
   variables {
     host_workspace_url = "http://dbc-01234567-89ab.cloud.databricks.com"
@@ -221,7 +232,8 @@ run "a_host_url_that_is_not_a_databricks_workspace_is_refused" {
 # ready datasets; each dataset's schema and volume granted to its own.
 
 run "two_datasets_of_one_producer_with_different_consumers" {
-  command = plan
+  state_key = "two_datasets_of_one_producer_with_different_consumers"
+  command   = plan
 
   override_data {
     target = data.databricks_external_locations.all
@@ -268,7 +280,8 @@ run "two_datasets_of_one_producer_with_different_consumers" {
 }
 
 run "a_dataset_whose_catalog_or_schema_is_missing_waits" {
-  command = plan
+  state_key = "a_dataset_whose_catalog_or_schema_is_missing_waits"
+  command   = plan
 
   override_data {
     target = data.databricks_catalogs.all
@@ -286,7 +299,8 @@ run "a_dataset_whose_catalog_or_schema_is_missing_waits" {
 # VOLUME then would fail, after the rest of its apply (the location's READ
 # FILES revoked among it) had gone through.
 run "a_dataset_whose_volume_is_missing_waits" {
-  command = plan
+  state_key = "a_dataset_whose_volume_is_missing_waits"
+  command   = plan
 
   # How the provider reports an empty list of volumes.
   override_data {
@@ -301,7 +315,8 @@ run "a_dataset_whose_volume_is_missing_waits" {
 }
 
 run "another_volume_in_the_schema_is_not_the_dataset" {
-  command = plan
+  state_key = "another_volume_in_the_schema_is_not_the_dataset"
+  command   = plan
 
   override_data {
     target = data.databricks_volumes.in
@@ -315,7 +330,8 @@ run "another_volume_in_the_schema_is_not_the_dataset" {
 }
 
 run "the_last_edge_into_a_producer_unbinds_its_catalog" {
-  command = plan
+  state_key = "the_last_edge_into_a_producer_unbinds_its_catalog"
+  command   = plan
 
   variables {
     datasets = {
