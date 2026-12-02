@@ -246,7 +246,7 @@ by that image's ID.
   builds and uploads the artifact in an earlier job.
 - The hub plans nothing for a private site project: `platform-ci.yml`'s project
   plans leave private sites out, since the foundation plans everything one has,
-  and `platform-bot-apply.yml` and `platform-databricks-apply.yml` refuse one.
+  and `platform-bot-apply.yml` and `platform-databricks-apply.yml` never apply one: each lists the projects of its own types (`config projects bot research`, and the Databricks projects), so a private site is never in its list.
 - **A release plans and applies the foundation in one job.** The edge function's
   package is built at plan time under the working copy's `.terraform/`, so the
   apply must run in the plan's working copy (`jaws platform apply foundation` does
