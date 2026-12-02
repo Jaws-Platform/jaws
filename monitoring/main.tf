@@ -72,7 +72,8 @@ locals {
       routes   = local.monitoring.slack.routes
     }
     thresholds = try(local.monitoring.thresholds, null)
-    # Rules turned off by name: each is deleted from Grafana, not silenced.
+    # Rules turned on or off by name (cpu_credits is off unless set true): a
+    # rule that is off is deleted from Grafana, not silenced.
     alerts = try(local.monitoring.alerts, null)
   }
 
@@ -141,7 +142,7 @@ module "network" {
 module "monitoring" {
   count   = local.enabled ? 1 : 0
   source  = "Jaws-Platform/jaws-monitoring/aws"
-  version = "0.10.0"
+  version = "0.11.0"
 
   name        = local.name
   bucket_name = local.cost.bucket_name

@@ -1063,12 +1063,14 @@ def test_bad_monitoring_config_names_its_key(tmp_path: Path, edit: Any, key: str
                             "budget_forecast_percent": {"warning": 110}}),
         _set("alerts", {"budget_forecast": False, "untagged_new": True, "cpu": False}),
         _set("alerts", {}),
+        _set("alerts", {"cpu_credits": True}),
     ],
     ids=[
         "always-on", "no-slack", "host-only", "private", "cost-on-host", "weekdays",
         "midnight-start", "utc", "project-budget", "account-budget", "zero-floor",
         "thresholds", "other-graviton", "provider-budgets", "providers-without-total",
         "provider-budget-of-a-provider-on", "budget-levels", "alerts-off", "no-alerts",
+        "credit-alert-on",
     ],
 )  # fmt: skip
 def test_good_monitoring_config_loads(tmp_path: Path, edit: Any) -> None:

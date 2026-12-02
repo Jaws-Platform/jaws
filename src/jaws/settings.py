@@ -1147,7 +1147,9 @@ MONITORING_THRESHOLDS = {
 #: 100), and a warning below its critical.
 _BUDGET_THRESHOLDS = ("budget_spent_percent", "budget_forecast_percent")
 #: The monitoring module's alert rules by name (its README's rule keys in snake
-#: case), each of which monitoring.alerts can turn off.
+#: case), each of which monitoring.alerts can turn on or off. Every rule is on
+#: unless set false, except cpu_credits, which the module keeps off unless set
+#: true.
 MONITORING_ALERTS = (
     "cpu",
     "cpu_credits",
@@ -1376,7 +1378,8 @@ class MonitoringSection(_Section):
     slack: MonitoringSlack | None = None
     #: Overrides of the module's thresholds, by name.
     thresholds: dict[str, MonitoringThreshold] = {}
-    #: Alert rules turned off, by name: every rule is on unless set false.
+    #: Alert rules turned on or off, by name: every rule is on unless set false,
+    #: except cpu_credits, which is off unless set true (the module's defaults).
     alerts: dict[str, StrictBool] = {}
 
     @field_validator("alerts")
