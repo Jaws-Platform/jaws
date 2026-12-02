@@ -96,11 +96,13 @@ roles are scoped to.
 | `cost.protect_raw` | `false` | Deny every delete under `raw/`. Becomes `true` once the first deliveries are checked ([first-time setup](#first-time-setup)) |
 | `cost.aws` | `true` | The organization's AWS bill, which the owner's billing export delivers |
 | `cost.databricks` | `true` | Databricks billing, from the foundation's job on the shared workspace (once Databricks is enabled and its shared host recorded) |
-| `cost.budgets.total` | `100` | The monthly budget, in USD. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; the example sets none |
+| `cost.budgets.providers` | `{ aws: 80, databricks: 20 }` | Monthly budgets per provider, in USD: `aws`, `databricks`, each only while its bill is on (`cost.aws`, `cost.databricks`). Provider spend partitions the total, so nothing counts twice |
+| `cost.budgets.total` | `100` | The monthly budget for the whole, in USD. Left out, it is the providers' sum when they have budgets, and there is none when they don't. Set below the sum, it caps the whole tighter than its parts. `budgets.projects` and `budgets.accounts` (by account ID or name) take budgets too; the example sets none |
 | `cost.anomaly_floor_usd` | `2` | A day must also be this many USD above its 14-day median to count as an anomaly |
 | `slack.channels` | `platform: /jaws/monitoring/slack/platform`, `costs: /jaws/monitoring/slack/costs` | Each channel, and the SSM parameter holding its webhook URL ([secrets](#secrets)) |
 | `slack.routes` | `{ host: platform, pipeline: platform, cost: costs }` | The channel each area's alerts go to. `host` is required, and takes every area without a route |
-| `thresholds` | none: the module's defaults | Alert thresholds overridden by name ([below](#dashboards-and-alerts)) |
+| `thresholds` | none: the module's defaults | Alert thresholds overridden by name, the budget alert levels among them ([below](#dashboards-and-alerts)) |
+| `alerts` | `{ budget_forecast: false }` | Alert rules turned off by name; every rule is on unless set `false` ([below](#dashboards-and-alerts)) |
 
 Every key but `ami` is optional, and a part left out is off: without
 `schedule` the node runs all day, without `slack` alerts stay in Grafana, and
@@ -123,12 +125,16 @@ with the key named:
 - **Slack:** every route names a channel, `routes.host` is set, and every
   channel's parameter is under `/<name_root>/monitoring/` (`/jaws/monitoring/` for
   the `jaws` root).
-- **Cost:** budgets above 0, an anomaly floor of at least 0, at least one
-  provider on, and a valid bucket name.
+- **Cost:** budgets above 0, a provider budget only for `aws` or
+  `databricks` and only while that provider's bill is on, an anomaly floor of
+  at least 0, at least one provider on, and a valid bucket name.
 - **The node:** `ami` is an AL2023 arm64 image name (not an ID),
   `instance_type` a Graviton type, and `domain` a name in the `dns` zone.
 - **Thresholds:** each is one of the module's, and a warning-and-critical pair
-  states both.
+  states both. The budget levels (`budget_spent_percent`,
+  `budget_forecast_percent`) are above 0, and a warning is below its critical.
+- **Alerts:** each name is one of the module's rules, set `true` or `false`,
+  so a typo fails the pull request rather than leaving an alert on.
 
 ## How it is applied
 
@@ -300,7 +306,7 @@ change with a module release or with `config/monitoring.yaml`.
 | Dashboard | Folder | Shows |
 | --- | --- | --- |
 | **Monitoring node · Host health** | Monitoring | The last 6 hours: CPU and credits, memory, disks, services, patching, and the cost pipeline's freshness |
-| **Cost · Overview** | Cost | The last 90 days, by provider, account, project and environment: month to date, the forecast against the $100 budget, the trend, where the money goes, the biggest movers, untagged spend |
+| **Cost · Overview** | Cost | The last 90 days, by provider, account, project and environment: month to date, the forecast against the $100 budget, the trend, where the money goes, the budgets charted, the biggest movers, untagged spend |
 | **Cost · Project** | Cost | One project: its spend by component, service and environment, against its budget |
 | **Cost · Databricks** | Cost | Spend and DBUs by product, workspace and SKU, at list price, and the all-in cost with each workspace's AWS resources |
 | **Cost · Tasks** | Cost | The last 30 days of task runs: campaigns, one row per run with its cost, spend by workflow, efficiency ([run records](remote-tasks.md#run-records)) |
@@ -319,20 +325,55 @@ which `monitoring.slack.routes` sends to a channel:
 | --- | --- | --- |
 | `host` | CPU, CPU credits, memory, swap, OOM kills, disk space and growth, inodes, Prometheus's size cap, scrape targets, container restarts, TLS expiry, Grafana's own rule failures, a newer AL2023 release | `platform` |
 | `pipeline` | `cost-sync` or the normalizer late or failing, AWS charges or Databricks deliveries stale, a task run possibly leaked or over its ceiling | `platform` |
-| `cost` | The month-end forecast or the month to date over a budget, a day's spend at 2× or 4× its 14-day median (and $2 above it), new untagged spend | `costs` |
+| `cost` | The month-end forecast over 100 % of a budget, the month to date over 80 % (warning) or 100 % (critical) of one, a day's spend at 2× or 4× its 14-day median (and $2 above it), new untagged spend | `costs` |
 
 Host and pipeline alerts repeat every 4 hours while they fire (the AMI
 reminder once a day); cost alerts post once, then weekly. Resolved alerts post
 too.
 
+Each budget (the total, each provider, each project and account budget) is
+its own alert instance, labelled by scope and name (`total/total`,
+`provider/aws`, `project/web`), so Slack says which budget crossed. **Cost ·
+Overview**'s Budgets row charts the budgets its **Budget** picker chooses (the
+total and the providers by default): this month's running spend and forecast
+against the budget, the last 12 months against it, and every budget's share
+used, each with the month-to-date warning and critical levels as dashed
+yellow and red lines. Budgets are kept as today's values only, so past months
+are drawn against today's budget. The budget tiles, and **Cost · Project**'s
+gauges, colour at the same configured levels. The module's [cost
+data](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#cost-data)
+describes each chart.
+
 - **To change a threshold for good**, override it by name under
   `monitoring.thresholds`, in a pull request. The names and defaults are the
-  module's ([thresholds](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.8.1/modules/monitoring-node/README.md#thresholds)):
+  module's ([thresholds](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#thresholds)).
+  The budget alert levels are two of them, percentages of each budget that
+  apply to every budget: `budget_spent_percent` (month to date, warning 80,
+  critical 100) and `budget_forecast_percent` (month-end forecast, warning
+  100). They may be over 100:
 
   ```yaml
   thresholds:
-    cpu_percent: { warning: 70, critical: 90 } # a pair states both
-    untagged_daily_usd: { warning: 1 }         # a warning-only rule
+    cpu_percent: { warning: 70, critical: 90 }               # a pair states both
+    untagged_daily_usd: { warning: 1 }                       # a warning-only rule
+    budget_spent_percent: { warning: 90, critical: 110 }
+  ```
+
+- **To turn an alert off for good**, set it `false` under
+  `monitoring.alerts`, in a pull request. Names are the module's rules in
+  snake case ([turning rules
+  off](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/blob/v0.10.0/modules/monitoring-node/README.md#turning-rules-off)),
+  such as `budget_forecast`, `budget_spent`, `anomaly`, `untagged_new`, `cpu`
+  or `normalizer_late`. A rule turned off is deleted from Grafana, not
+  silenced, and both its severities go together; setting it back to `true`,
+  or removing it, recreates it. To turn off only a warning, raise its
+  threshold instead. The forecast extrapolates the last 7 days, so a burst of
+  task runs can make it fire for the rest of the month: turning off
+  `budget_forecast` is the way to stop that for good.
+
+  ```yaml
+  alerts:
+    budget_forecast: false
   ```
 
 - **Before a planned expensive run**, such as a long GPU training or a big

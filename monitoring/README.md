@@ -19,7 +19,9 @@ foundation does, and builds nothing without its `monitoring` section:
 | The zone of the Grafana record | `config/sites.yaml` `dns.zone_id`, only with `monitoring.domain` |
 | The Grafana admin | the owner's `/jaws/monitoring/grafana-admin-user` and `grafana-admin-password` (`jaws monitoring secrets`) |
 | Slack | `monitoring.slack`: each channel's webhook parameter, and the routes |
-| The billing bucket, budgets and anomaly floor | `monitoring.cost` (the foundation creates the bucket) |
+| The billing bucket, budgets (total, per provider, project and account) and anomaly floor | `monitoring.cost` (the foundation creates the bucket) |
+| Alert thresholds, the budget alert levels among them | `monitoring.thresholds` |
+| Alert rules turned off | `monitoring.alerts` |
 | The AWS bill | `raw/provider=aws/source=data-exports/jaws-focus-daily`, where the owner's billing export delivers, with `monitoring.cost.aws` |
 | Databricks billing | the foundation's job, with `monitoring.cost.databricks`, Databricks enabled and its shared host recorded; usage without a `Project` tag takes its workspace's project |
 | Task runs | `raw/provider=jaws/source=task-runs`, written by `task run` and `task sweep`, joined on `RunId` and `TaskId` |

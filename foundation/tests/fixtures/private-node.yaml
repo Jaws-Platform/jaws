@@ -170,6 +170,9 @@ monitoring:
     databricks: true
     budgets:
       total: 100
+      providers:
+        aws: 80
+        databricks: 20
     anomaly_floor_usd: 2
   slack:
     channels:
@@ -179,6 +182,8 @@ monitoring:
       host: platform
       pipeline: platform
       cost: costs
+  alerts:
+    budget_forecast: false
 platform:
   repositories:
   - repository: Jaws-Platform/jaws

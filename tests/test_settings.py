@@ -894,6 +894,8 @@ def test_the_monitoring_section_loads() -> None:
     }
     assert slack.routes == {"host": "platform", "pipeline": "platform", "cost": "costs"}
     assert monitoring.thresholds == {}
+    assert cost.budgets.providers == {"aws": 80, "databricks": 20}
+    assert monitoring.alerts == {"budget_forecast": False}
 
 
 def _load_monitoring(tmp_path: Path, edit: Any) -> Settings:
@@ -974,6 +976,12 @@ def _both(*edits: Any) -> Any:
          r"monitoring\.cost\.budgets\.projects\.braveheart-trainer"),
         (_set("cost.budgets.accounts", {"production": -1}),
          r"monitoring\.cost\.budgets\.accounts\.production"),
+        (_set("cost.budgets.providers", {"aws": 0}),
+         r"monitoring\.cost\.budgets\.providers\.aws"),
+        (_set("cost.budgets.providers", {"gcp": 10}),
+         r"monitoring\.cost\.budgets\.providers\.gcp"),
+        (_both(_set("cost.databricks", False), _set("cost.budgets.providers", {"databricks": 50})),
+         r"monitoring\.cost\.budgets\.providers\.databricks.*monitoring\.cost\.databricks"),
         (_set("cost.anomaly_floor_usd", -1), r"monitoring\.cost\.anomaly_floor_usd"),
         (_set("cost.bucket", "Jaws_Billing"), r"monitoring\.cost\.bucket"),
         (_set("cost.bucket", "jb"), r"monitoring\.cost\.bucket"),
@@ -993,6 +1001,19 @@ def _both(*edits: Any) -> Any:
          r"monitoring\.thresholds\.cpu_percent"),
         (_set("thresholds", {"prometheus_size_percent": {"warning": 80, "critical": 95}}),
          r"monitoring\.thresholds\.prometheus_size_percent"),
+        (_set("thresholds", {"budget_spent_percent": {"warning": 100, "critical": 100}}),
+         r"monitoring\.thresholds\.budget_spent_percent.*below"),
+        (_set("thresholds", {"budget_spent_percent": {"warning": 120, "critical": 100}}),
+         r"monitoring\.thresholds\.budget_spent_percent.*below"),
+        (_set("thresholds", {"budget_spent_percent": {"warning": 0, "critical": 100}}),
+         r"monitoring\.thresholds\.budget_spent_percent.*above 0"),
+        (_set("thresholds", {"budget_forecast_percent": {"warning": -10}}),
+         r"monitoring\.thresholds\.budget_forecast_percent.*above 0"),
+        (_set("thresholds", {"budget_forecast_percent": {"warning": 90, "critical": 100}}),
+         r"monitoring\.thresholds\.budget_forecast_percent"),
+        # Alerts turned off by name: each is one of the module's rules.
+        (_set("alerts", {"budget_forcast": False}), r"monitoring\.alerts\.budget_forcast"),
+        (_set("alerts", {"budget_forecast": "no"}), r"monitoring\.alerts\.budget_forecast"),
         # Anything else is a typo.
         (_set("instance_typo", "t9g.small"), r"monitoring\.instance_typo"),
         (_set("cost.protect", True), r"monitoring\.cost\.protect"),
@@ -1003,10 +1024,14 @@ def _both(*edits: Any) -> Any:
         "unknown-day", "raw-cron", "route-to-missing-channel", "no-host-route",
         "unknown-area", "channel-outside-prefix", "channel-relative", "channel-name",
         "no-channels", "zero-budget", "negative-budget", "zero-project-budget",
-        "negative-account-budget", "negative-floor", "bucket-name", "bucket-too-short",
+        "negative-account-budget", "zero-provider-budget", "unknown-provider-budget",
+        "budget-for-provider-off", "negative-floor", "bucket-name", "bucket-too-short",
         "no-provider", "ami-id", "ami-x86", "ami-not-al2023", "not-graviton",
         "domain-outside-zone", "unknown-threshold", "threshold-missing-critical",
-        "threshold-warning-only", "unknown-key", "unknown-cost-key",
+        "threshold-warning-only", "budget-spent-warning-at-critical",
+        "budget-spent-warning-above-critical", "budget-spent-at-zero",
+        "budget-forecast-below-zero", "budget-forecast-with-critical", "unknown-alert",
+        "alert-not-a-boolean", "unknown-key", "unknown-cost-key",
     ],
 )  # fmt: skip
 def test_bad_monitoring_config_names_its_key(tmp_path: Path, edit: Any, key: str) -> None:
@@ -1031,11 +1056,19 @@ def test_bad_monitoring_config_names_its_key(tmp_path: Path, edit: Any, key: str
         _set("thresholds", {"cpu_percent": {"warning": 50, "critical": 80},
                             "untagged_daily_usd": {"warning": 1}}),
         _set("instance_type", "m8gd.large"),
+        _set("cost.budgets.providers", {"aws": 250, "databricks": 50}),
+        _both(_drop("cost.budgets.total"), _set("cost.budgets.providers", {"aws": 250})),
+        _both(_set("cost.databricks", False), _set("cost.budgets.providers", {"aws": 250})),
+        _set("thresholds", {"budget_spent_percent": {"warning": 90, "critical": 120},
+                            "budget_forecast_percent": {"warning": 110}}),
+        _set("alerts", {"budget_forecast": False, "untagged_new": True, "cpu": False}),
+        _set("alerts", {}),
     ],
     ids=[
         "always-on", "no-slack", "host-only", "private", "cost-on-host", "weekdays",
         "midnight-start", "utc", "project-budget", "account-budget", "zero-floor",
-        "thresholds", "other-graviton",
+        "thresholds", "other-graviton", "provider-budgets", "providers-without-total",
+        "provider-budget-of-a-provider-on", "budget-levels", "alerts-off", "no-alerts",
     ],
 )  # fmt: skip
 def test_good_monitoring_config_loads(tmp_path: Path, edit: Any) -> None:
