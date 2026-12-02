@@ -141,8 +141,9 @@ identity_app = typer.Typer(
     no_args_is_help=True,
 )
 accounts_app = typer.Typer(
-    help="The accounts' alternate contacts (billing, security, operations), from aws.contacts "
-    "and each account's contacts. Run only from the owner's shell.",
+    help="The accounts' alternate contacts (billing, security, operations) and primary "
+    "contact, from aws.contacts, aws.primary_contact and each account's own. Run only from "
+    "the owner's shell.",
     no_args_is_help=True,
 )
 mirror_app = typer.Typer(
@@ -3363,12 +3364,24 @@ def _accounts(run: Run, apply: bool) -> None:
                 targets=accounts.targets(tfvars, released),
             )
         summary = accounts.summarize(terraform.show_json(planfile), released)
+        written = accounts.written_primary(summary)
+        if written:
+            # The primary contact decides the account's recovery, so the summary shows
+            # each changed field, old and new, read from AWS: on the terminal, never logged.
+            client = session.client("account")
+            for key in written:
+                account = key.rpartition("/")[0]
+                wanted = tfvars["primary_contacts"][account]
+                current = accounts.read_primary(
+                    client, wanted["account_id"], tfvars["management_account_id"]
+                )
+                summary.fields[key] = accounts.primary_changes(wanted, current)
         typer.echo(accounts.render_summary(summary))
         proceed = False
         if summary.has_changes and apply:
             replaced = ", ".join(summary.replaces + summary.deletes) or "nothing"
             answer = typer.prompt(
-                "Apply these changes to the accounts' alternate contacts? This deletes or "
+                "Apply these changes to the accounts' contacts? This deletes or "
                 f"replaces: {replaced}. Type yes",
                 default="",
                 show_default=False,
@@ -3391,8 +3404,8 @@ def _accounts(run: Run, apply: bool) -> None:
 
 @accounts_app.command("plan")
 def accounts_plan(ctx: typer.Context) -> None:
-    """Show what the configuration would change in the accounts' alternate contacts
-    (exit 2 if anything)."""
+    """Show what the configuration would change in the accounts' contacts (exit 2 if
+    anything)."""
     _command(lambda run: _accounts(run, apply=False))(ctx)
 
 

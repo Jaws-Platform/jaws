@@ -178,6 +178,83 @@ class AlternateContacts(_Section):
         return found
 
 
+#: An ISO 3166-1 alpha-2 country code's shape, as AWS's ContactInformation takes it.
+_COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
+#: A website: an http or https URL with a host and no spaces.
+_WEBSITE_URL = re.compile(r"^https?://[^\s/?#]+(?:[/?#]\S*)?$")
+
+
+def _not_blank(value: str | None) -> str | None:
+    if value is not None and not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+class PrimaryContactAddress(_Section):
+    """The primary contact's mailing address. AWS requires `line1`, `city`,
+    `postal_code` and `country_code`, and these are its length limits
+    (PutContactInformation)."""
+
+    line1: str = Field(min_length=1, max_length=60)
+    line2: str | None = Field(default=None, min_length=1, max_length=60)
+    line3: str | None = Field(default=None, min_length=1, max_length=60)
+    city: str = Field(min_length=1, max_length=50)
+    district_or_county: str | None = Field(default=None, min_length=1, max_length=50)
+    state_or_region: str | None = Field(default=None, min_length=1, max_length=50)
+    postal_code: str = Field(min_length=1, max_length=20)
+    country_code: str
+
+    @field_validator(
+        "line1", "line2", "line3", "city", "district_or_county", "state_or_region", "postal_code"
+    )
+    @classmethod
+    def _filled(cls, value: str | None) -> str | None:
+        return _not_blank(value)
+
+    @field_validator("country_code")
+    @classmethod
+    def _country(cls, value: str) -> str:
+        if not _COUNTRY_CODE.fullmatch(value):
+            raise ValueError(
+                f"{value!r} is not a country code: two capital letters (ISO 3166-1 alpha-2), "
+                "such as US"
+            )
+        return value
+
+
+class PrimaryContact(_Section):
+    """An account's primary contact (`aws.primary_contact`, or an account's
+    `primary_contact`). AWS writes it as one whole record and cannot clear it, so a
+    configured contact is always complete: an override replaces the default whole."""
+
+    full_name: str = Field(min_length=1, max_length=50)
+    company_name: str | None = Field(default=None, min_length=1, max_length=50)
+    website_url: str | None = Field(default=None, max_length=256)
+    address: PrimaryContactAddress
+    phone: str = Field(min_length=1, max_length=20)
+
+    @field_validator("full_name", "company_name")
+    @classmethod
+    def _filled(cls, value: str | None) -> str | None:
+        return _not_blank(value)
+
+    @field_validator("website_url")
+    @classmethod
+    def _website(cls, value: str | None) -> str | None:
+        if value is not None and not _WEBSITE_URL.fullmatch(value):
+            raise ValueError(f"{value!r} is not a URL: http:// or https:// and a host")
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str) -> str:
+        if not _CONTACT_PHONE.fullmatch(value) or not any(c.isdigit() for c in value):
+            raise ValueError(
+                f"{value!r} is not a phone number: digits, spaces and the characters + - ( )"
+            )
+        return value
+
+
 class OrganizationAccount(_Section):
     """One account of a grouped registry (`aws.organizations.<organization>.<type>`):
     the key it sits under is its type."""
@@ -192,6 +269,8 @@ class OrganizationAccount(_Section):
     description: str | None = None
     #: This account's own alternate contacts, each over `aws.contacts` of its type.
     contacts: AlternateContacts | None = None
+    #: This account's own primary contact, replacing `aws.primary_contact` whole.
+    primary_contact: PrimaryContact | None = None
 
     @model_validator(mode="after")
     def _admin_role_is_in_the_account(self) -> Self:
@@ -360,6 +439,8 @@ class AwsSection(_Section):
     access: AccessSection | None = None
     #: The platform's default alternate contacts, for every account in the registry.
     contacts: AlternateContacts | None = None
+    #: The platform's default primary contact, for every account in the registry.
+    primary_contact: PrimaryContact | None = None
 
     @field_validator("accounts")
     @classmethod
@@ -517,6 +598,19 @@ class AwsSection(_Section):
             }
             if resolved:
                 found[name] = resolved
+        return found
+
+    def primary_contacts(self) -> dict[str, PrimaryContact]:
+        """The primary contacts Jaws manages, by account name.
+
+        An account's primary contact is its own `primary_contact`, whole, else
+        `aws.primary_contact`, else unmanaged. With neither anywhere this is empty:
+        nothing is managed."""
+        found: dict[str, PrimaryContact] = {}
+        for name, account in self.registry.items():
+            contact = account.primary_contact or self.primary_contact
+            if contact is not None:
+                found[name] = contact
         return found
 
 

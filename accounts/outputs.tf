@@ -7,3 +7,8 @@ output "managed" {
     }
   }
 }
+
+output "managed_primary" {
+  description = "The primary contacts Jaws manages, keyed by account name: each one's account ID, without the contact's own values."
+  value       = { for name, c in var.primary_contacts : name => { account_id = c.account_id } }
+}
