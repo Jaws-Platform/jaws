@@ -27,6 +27,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from . import (
     access,
+    accounts,
     aws,
     checks,
     costs,
@@ -132,6 +133,11 @@ monitoring_secrets_app = typer.Typer(
     "(values are never printed).",
     no_args_is_help=True,
 )
+accounts_app = typer.Typer(
+    help="The accounts' alternate contacts (aws.contacts and each account's contacts), set "
+    "from the management account. Run only from the owner's shell.",
+    no_args_is_help=True,
+)
 identity_app = typer.Typer(
     help="IAM Identity Center access: who can sign in to which accounts, as which role "
     "(aws.access). Run only from the owner's shell.",
@@ -169,6 +175,7 @@ app.add_typer(monitoring_app, name="monitoring")
 monitoring_app.add_typer(monitoring_secrets_app, name="secrets")
 app.add_typer(platform_app, name="platform")
 app.add_typer(identity_app, name="identity")
+app.add_typer(accounts_app, name="accounts")
 app.add_typer(mirror_app, name="mirror")
 app.add_typer(email_app, name="email")
 email_app.add_typer(email_credentials_app, name="credentials")
@@ -3243,5 +3250,107 @@ def identity_profiles(
         name = user if user is not None else identity.caller_user(arn)
         inst = identity.instance(session.client("sso-admin"))
         typer.echo(identity.profiles(settings, name, inst.portal_url), nl=False)
+
+    _command(body)(ctx)
+
+
+# -- accounts -----------------------------------------------------------------------
+
+
+def _accounts(run: Run, apply: bool) -> None:
+    """Plan the accounts stack, show the summary and, when `apply` and the owner types
+    yes, forget the contacts that left the configuration and apply what was shown."""
+    settings = run.settings
+    # The stack's state is under its own key in the identity stack's owners-only bucket.
+    identity.access(settings)
+    session = boto3.session.Session(region_name=identity.region(settings))
+    with phase("preflight"):
+        arn = identity.check_owner_shell(
+            session.client("sts"), settings, os.environ, command="jaws accounts"
+        )
+        run.logger.info("running as %s", arn)
+    labels = accounts.names(settings)
+    terraform = accounts.AccountsTerraform(settings, run.logger, accounts.render_tfvars(settings))
+    with platform._working_copy(terraform) as workdir:
+        with phase("init"):
+            terraform.init()
+        planfile = workdir / "tfplan"
+        with phase("plan"):
+            terraform.plan(out=planfile, detailed_exitcode=True)
+        summary = accounts.summarize(terraform.show_json(planfile))
+        typer.echo(accounts.render_summary(summary, labels))
+        if summary.replaces:
+            # A replacement clears the contact before setting it again: never applied.
+            raise PreflightError(
+                "the plan replaces an alternate contact, which would clear it first: "
+                "nothing was applied"
+            )
+        proceed = False
+        if summary.has_changes and apply:
+            forgotten = ", ".join(labels.get(key, key) for key in summary.forgets) or "nothing"
+            answer = typer.prompt(
+                "Apply these alternate contacts? This stops managing (and leaves in AWS): "
+                f"{forgotten}. Type yes",
+                default="",
+                show_default=False,
+            )
+            proceed = answer == "yes"
+            if proceed:
+                _apply_accounts(terraform, planfile, summary)
+    if not summary.has_changes:
+        return
+    if not apply:
+        raise typer.Exit(stack.PLAN_CHANGES)
+    if not proceed:
+        typer.echo("Not applied.")
+        raise typer.Exit(1)
+    typer.echo("Applied.")
+
+
+def _apply_accounts(
+    terraform: accounts.AccountsTerraform, planfile: Path, shown: accounts.Summary
+) -> None:
+    """Apply what the owner was shown. A contact that left the configuration is
+    forgotten from the state, never deleted, which would clear it in AWS: that changes
+    the state, so the stack is planned again, and only a plan of exactly the shown
+    sets and updates, deleting nothing, is applied."""
+    if shown.forgets:
+        with phase("forget"):
+            for key in shown.forgets:
+                terraform.state_rm(accounts.address(key))
+        with phase("plan"):
+            terraform.plan(out=planfile, detailed_exitcode=True)
+        again = accounts.summarize(terraform.show_json(planfile))
+        if (again.creates, again.updates, again.forgets, again.replaces) != (
+            shown.creates,
+            shown.updates,
+            [],
+            [],
+        ):
+            raise PreflightError(
+                "after forgetting the contacts that left the configuration, the plan differs "
+                "from the one shown, so nothing else was applied: run jaws accounts apply again"
+            )
+        if not again.has_changes:
+            return
+    with phase("apply"):
+        terraform.apply(planfile)
+
+
+@accounts_app.command("plan")
+def accounts_plan(ctx: typer.Context) -> None:
+    """Show what the configuration would change in the alternate contacts (exit 2 if
+    anything)."""
+    _command(lambda run: _accounts(run, apply=False))(ctx)
+
+
+@accounts_app.command("apply")
+def accounts_apply(ctx: typer.Context) -> None:
+    """Plan, show the changes and, once you type yes, apply them. Needs a terminal."""
+
+    def body(run: Run) -> None:
+        if not _stdin_is_tty():
+            raise PreflightError("apply needs an interactive terminal to confirm")
+        _accounts(run, apply=True)
 
     _command(body)(ctx)

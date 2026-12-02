@@ -11,7 +11,13 @@ from __future__ import annotations
 from tests.conftest import REPO_ROOT
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-BACKENDS = ("foundation/backend", "monitoring/backend", "data-access/backend", "identity/backend")
+BACKENDS = (
+    "foundation/backend",
+    "monitoring/backend",
+    "data-access/backend",
+    "identity/backend",
+    "accounts/backend",
+)
 
 
 def test_the_owner_s_platform_is_not_in_the_product() -> None:

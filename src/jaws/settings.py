@@ -158,7 +158,7 @@ class AlternateContacts(_Section):
     @classmethod
     def _no_null_type(cls, data: Any) -> Any:
         # `security: null` is kept free for an explicit deletion, should one ever be
-        # needed (docs/identity.md); until then it is refused rather than read as unset.
+        # needed (docs/accounts.md); until then it is refused rather than read as unset.
         if isinstance(data, dict):
             for kind in CONTACT_TYPES:
                 if kind in data and data[kind] is None:

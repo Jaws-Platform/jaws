@@ -63,7 +63,7 @@ def test_the_image_carries_no_configuration() -> None:
 
 
 #: The platform's own stacks, at the repository root; the project stacks are stacks/*.
-PLATFORM_STACKS = ("foundation", "monitoring", "data-access", "identity")
+PLATFORM_STACKS = ("foundation", "monitoring", "data-access", "identity", "accounts")
 
 
 def test_the_image_ships_every_stack_where_the_cli_looks() -> None:

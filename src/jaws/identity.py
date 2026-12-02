@@ -387,13 +387,17 @@ _ASSUMED_ROLE = re.compile(
 
 
 def check_owner_shell(
-    sts: STSClient, settings: Settings, environ: Mapping[str, str], require_owner: bool = True
+    sts: STSClient,
+    settings: Settings,
+    environ: Mapping[str, str],
+    require_owner: bool = True,
+    command: str = "jaws identity",
 ) -> str:
     """The caller's ARN, once it is the owner's shell: not CI, the management account,
     not a CI role and, unless `require_owner` is false, root or an owner's session of
-    the administrator permission set."""
+    the administrator permission set. `command` is what the refusals name."""
     if environ.get("GITHUB_ACTIONS") or environ.get("CI"):
-        raise PreflightError("jaws identity runs only from the owner's shell, never in CI")
+        raise PreflightError(f"{command} runs only from the owner's shell, never in CI")
     management_name = profile_name((settings.aws.management or ("management",))[0])
     # The profile `jaws identity profiles` writes; before that, the owner's own.
     profile = (
@@ -404,7 +408,7 @@ def check_owner_shell(
     expected = management_account_id(settings)
     if account != expected:
         raise PreflightError(
-            f"the credentials ({arn}) belong to account {account}, but Identity Center lives in "
+            f"the credentials ({arn}) belong to account {account}, but {command} runs in "
             f"the management account {expected}: use {profile}"
         )
     name_root = settings.context.name_root
@@ -412,7 +416,7 @@ def check_owner_shell(
     role = match["role"] if match else ""
     if re.fullmatch(rf"{re.escape(name_root)}-[^/]*-ci-[^/]*", role):
         raise PreflightError(
-            f"{arn} is a CI role; jaws identity runs from the owner's shell: use {profile}"
+            f"{arn} is a CI role; {command} runs from the owner's shell: use {profile}"
         )
     if not require_owner:
         return arn
