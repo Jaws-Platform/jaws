@@ -9,11 +9,26 @@ deploys its built site with `private-site deploy`.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import quote
+
 from pydantic import BaseModel, ConfigDict
 
-from .errors import ConfigError
+from . import sync
+from .errors import ConfigError, PreflightError
 from .settings import Settings, SyncSection
 from .site import SiteConfig, platform_tag_problems
+
+if TYPE_CHECKING:
+    from mypy_boto3_cloudfront import CloudFrontClient
+
+#: Past this many changed paths, a deploy invalidates `/*` instead.
+MAX_INVALIDATION_PATHS = 100
+
+#: The site's paths under which its distribution serves the mirrors' folders
+#: (`/files/<mirror>/<folder>`), so the site's own files never go there.
+MIRRORS_ROUTE = "files/"
 
 
 class PrivateSite(BaseModel):
@@ -75,3 +90,89 @@ class PrivateSite(BaseModel):
             sync_role=f"{name_root}-{project}-ci-sync",
             sync_settings=settings.sync,
         )
+
+
+def find_distribution(cloudfront: CloudFrontClient, domain: str) -> str:
+    """The ID of the one distribution whose aliases hold `domain`.
+
+    No role the project can assume reads the foundation's outputs, so the deploy
+    pages through every distribution's summary (`cloudfront:ListDistributions`) and
+    stops, before it uploads anything, unless exactly one carries the domain.
+    `CreateInvalidation` is granted on that one distribution alone.
+    """
+    matches: list[str] = []
+    try:
+        for page in cloudfront.get_paginator("list_distributions").paginate():
+            for summary in page.get("DistributionList", {}).get("Items", []):
+                aliases = summary.get("Aliases", {}).get("Items", [])
+                if domain in aliases:
+                    matches.append(summary["Id"])
+    except Exception as exc:  # boto3 raises several ClientError subclasses
+        raise PreflightError(
+            f"cannot find the CloudFront distribution serving {domain}: "
+            f"cloudfront:ListDistributions failed: {exc}"
+        ) from exc
+    if not matches:
+        raise PreflightError(
+            f"no CloudFront distribution serves {domain}: the hub's release builds it, so "
+            "a private site deploys once the release that adds it has applied. Nothing "
+            "was uploaded"
+        )
+    if len(matches) > 1:
+        raise PreflightError(
+            f"{len(matches)} CloudFront distributions serve {domain} "
+            f"({', '.join(sorted(matches))}), and a private site deploys to exactly one. "
+            "Nothing was uploaded"
+        )
+    return matches[0]
+
+
+def scan(dist: Path, sync_settings: SyncSection) -> list[sync.LocalFile]:
+    """Every file of the built site at `dist`, with its headers, sorted.
+
+    The walk never follows a link. A symbolic link, to a file or a folder, is
+    refused: it could reach anything on the runner. So is any file under `files/`,
+    where the site's distribution serves its mirrors' folders. Every such path is
+    named at once, sorted, before anything is uploaded. A missing folder and one
+    without `index.html` are refused too. A page gets `html_cache_control` and
+    every other file `cache_control`: a private site has no immutable paths.
+    """
+    problems: list[tuple[str, str]] = []
+    # Without following links, `walk` lists a link to a folder among the files.
+    for folder, folders, files in dist.walk():
+        for name in (*folders, *files):
+            if (folder / name).is_symlink():
+                problems.append(((folder / name).relative_to(dist).as_posix(), "a symbolic link"))
+        for name in files:
+            rel = (folder / name).relative_to(dist).as_posix()
+            if rel.startswith(MIRRORS_ROUTE) and not (folder / name).is_symlink():
+                problems.append(
+                    (rel, f"under {MIRRORS_ROUTE}, where the site serves its mirrors' folders")
+                )
+    if problems:
+        raise PreflightError(
+            f"{dist} holds what a private site never deploys, so nothing was uploaded: "
+            + "; ".join(f"{rel} is {reason}" for rel, reason in sorted(problems))
+        )
+    return sync.scan_local(
+        dist,
+        cache_control=sync_settings.cache_control,
+        immutable_cache_control=sync_settings.immutable_cache_control,
+        immutable_paths=(),
+        html_cache_control=sync_settings.html_cache_control,
+    )
+
+
+def invalidation_paths(plan: sync.SyncPlan) -> list[str]:
+    """The paths a deploy invalidates: every key it uploaded or deleted, sorted.
+
+    Each is percent-encoded, so a key holding a space or a `*` is never read as a
+    wildcard. A page's own key is enough: the edge function rewrites `/docs/` to
+    `/docs/index.html` before the cache, so that is the cache key. Nothing changed
+    gives none, and past `MAX_INVALIDATION_PATHS` it is `/*`.
+    """
+    keys = [plan.prefix + item.rel_path for item in plan.upload] + plan.delete
+    paths = sorted({"/" + quote(key.removeprefix(plan.prefix), safe="/") for key in keys})
+    if len(paths) > MAX_INVALIDATION_PATHS:
+        return ["/*"]
+    return paths

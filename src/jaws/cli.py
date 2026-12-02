@@ -53,6 +53,7 @@ from . import (
 )
 from . import bot as botlib
 from . import mirror as mirrors
+from . import private_site as private_sites
 from .checks import render as checks_render
 from .checks.framework import (
     CheckContext,
@@ -150,6 +151,9 @@ accounts_app = typer.Typer(
 mirror_app = typer.Typer(
     help="Mirror projects: a bucket that follows folders of a repository.", no_args_is_help=True
 )
+private_site_app = typer.Typer(
+    help="Private sites: a static site behind the platform's sign-in.", no_args_is_help=True
+)
 email_app = typer.Typer(
     help="Organizational email (config/email.yaml): the mailboxes and aliases on the "
     "platform's domain, reconciled with the email provider.",
@@ -181,6 +185,7 @@ app.add_typer(platform_app, name="platform")
 app.add_typer(identity_app, name="identity")
 app.add_typer(accounts_app, name="accounts")
 app.add_typer(mirror_app, name="mirror")
+app.add_typer(private_site_app, name="private-site")
 app.add_typer(email_app, name="email")
 email_app.add_typer(email_credentials_app, name="credentials")
 
@@ -1198,6 +1203,81 @@ def mirror_sync(ctx: typer.Context) -> None:
             result = mirrors.execute(client, mirror.bucket, planned, commit, run.logger)
         _mirror_outputs(planned)
         github.append_summary(report.mirror_sync_summary(mirror.bucket, planned, result, commit))
+
+    _command(body)(ctx)
+
+
+# -- private sites ----------------------------------------------------------------
+
+
+@private_site_app.command("deploy")
+def private_site_deploy(
+    ctx: typer.Context,
+    dist: Annotated[Path, typer.Argument(help="The built site: the folder holding index.html.")],
+) -> None:
+    """Make the site's prod/ equal the built site: upload what changed, HTML last, then
+    remove what is gone, and invalidate the paths that changed."""
+
+    def body(run: Run) -> None:
+        site = run.private_site
+        with phase("preflight"):
+            session = boto3.session.Session(region_name=site.region)
+            aws.check_role(
+                session.client("sts"),
+                site.sync_role,
+                run.logger,
+                account_id=run.settings.aws.account_id,
+            )
+            cloudfront = session.client("cloudfront")
+            distribution_id = private_sites.find_distribution(cloudfront, site.domain)
+            run.logger.info(
+                "private site %s: bucket %s, distribution %s for %s",
+                site.project,
+                site.bucket,
+                distribution_id,
+                site.domain,
+            )
+        with phase("plan"):
+            local = private_sites.scan(dist, site.sync_settings)
+            client = session.client("s3")
+            # The role may list under prod/ only.
+            try:
+                remote = sync.list_remote(client, site.bucket, PROD_PREFIX)
+            except Exception as exc:  # boto3 raises several ClientError subclasses
+                raise PreflightError(
+                    f"cannot list s3://{site.bucket}/{PROD_PREFIX}: {exc}"
+                ) from exc
+            planned = sync.plan_sync(PROD_PREFIX, local, remote)
+            run.logger.info(
+                "sync plan for s3://%s/%s: %d to upload, %d unchanged, %d to delete",
+                site.bucket,
+                PROD_PREFIX,
+                len(planned.upload),
+                len(planned.skip),
+                len(planned.delete),
+            )
+        with phase("sync"):
+            result = sync.execute_sync(client, site.bucket, planned, run.logger)
+        invalidation: str | None = None
+        paths = private_sites.invalidation_paths(planned)
+        if paths:
+            with phase("invalidate"):
+                invalidation = aws.invalidate_distribution(
+                    cloudfront,
+                    distribution_id,
+                    # Never reused: CloudFront refuses a reference it has seen with other paths.
+                    reference=f"jaws-{github.head_sha() or 'local'}-{int(_now().timestamp())}",
+                    paths=paths,
+                )
+                run.logger.info(
+                    "invalidation %s created on %s for %d paths",
+                    invalidation,
+                    distribution_id,
+                    len(paths),
+                )
+        else:
+            run.logger.info("nothing changed: no invalidation")
+        github.append_summary(report.sync_summary("Deployed", site.url, result, invalidation))
 
     _command(body)(ctx)
 

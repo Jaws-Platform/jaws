@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import boto3
@@ -18,6 +19,7 @@ from jaws.aws import (
 from jaws.errors import PreflightError
 
 if TYPE_CHECKING:
+    from mypy_boto3_cloudfront import CloudFrontClient
     from mypy_boto3_sts import STSClient
 
 ROLE_ARN = "arn:aws:sts::222222222222:assumed-role/jaws-guitar-knowledge-base-ci-plan/gha-plan-pr-1"
@@ -107,6 +109,41 @@ def test_invalidate_distribution() -> None:
     )
     invalidation = invalidate_distribution(cloudfront, distribution["Distribution"]["Id"], "ref")
     assert invalidation
+
+
+def _cloudfront(items: list[str]) -> tuple[CloudFrontClient, Stubber]:
+    """A CloudFront client that expects one invalidation of exactly `items`."""
+    cloudfront = boto3.client("cloudfront", region_name="us-east-1")
+    stub = Stubber(cloudfront)
+    batch = {"Paths": {"Quantity": len(items), "Items": items}, "CallerReference": "ref"}
+    stub.add_response(
+        "create_invalidation",
+        {
+            "Location": "https://cloudfront.amazonaws.com/2020-05-31/distribution/E1/invalidation/I1",
+            "Invalidation": {
+                "Id": "I2J0I21PCUYOIK",
+                "Status": "InProgress",
+                "CreateTime": datetime(2026, 12, 2, tzinfo=UTC),
+                "InvalidationBatch": batch,
+            },
+        },
+        {"DistributionId": "E1234567890ABC", "InvalidationBatch": batch},
+    )
+    stub.activate()
+    return cloudfront, stub
+
+
+def test_invalidate_distribution_invalidates_the_paths_given() -> None:
+    paths = ["/a%20b.html", "/index.html", "/old.css"]
+    cloudfront, stub = _cloudfront(paths)
+    assert invalidate_distribution(cloudfront, "E1234567890ABC", "ref", paths) == "I2J0I21PCUYOIK"
+    stub.assert_no_pending_responses()
+
+
+def test_invalidate_distribution_invalidates_everything_by_default() -> None:
+    cloudfront, stub = _cloudfront(["/*"])
+    assert invalidate_distribution(cloudfront, "E1234567890ABC", "ref") == "I2J0I21PCUYOIK"
+    stub.assert_no_pending_responses()
 
 
 def test_check_role_refuses_another_accounts_credentials(logger: logging.Logger) -> None:
