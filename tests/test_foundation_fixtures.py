@@ -151,6 +151,20 @@ def _hub(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _name_subjects(config: dict[str, Any]) -> dict[str, Any]:
+    """Repositories that still issue GitHub's name subject form: the platform's own (but
+    not the second one beside it), a site, a bot and a mirror keep it beside the
+    immutable form."""
+    config = _two_repositories(config)
+    config["platform"]["repositories"][0]["trust_name_subject"] = True
+    projects = config["projects"]["example-owner"]["projects"]
+    projects["main-site"]["trust_name_subject"] = True
+    projects["handbook"]["trust_name_subject"] = True
+    bots = config["projects"]["Braveheart-Chess"]["projects"]
+    bots["braveheart-bot"]["trust_name_subject"] = True
+    return config
+
+
 def _hub_not_trusted(config: dict[str, Any]) -> dict[str, Any]:
     """A hub that is not among platform.repositories: the plan must stop."""
     config["platform"]["hub"] = dict(HUB)
@@ -230,6 +244,7 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "databricks-defaults.yaml": _databricks_defaults,
     "two-repositories.yaml": _two_repositories,
     "hub.yaml": _hub,
+    "name-subjects.yaml": _name_subjects,
     "hub-not-trusted.yaml": _hub_not_trusted,
     "hub-image-outside-the-name-root.yaml": _hub_image_outside_the_name_root,
     "hub-image-is-the-cli-image.yaml": _hub_image_is_the_cli_image,

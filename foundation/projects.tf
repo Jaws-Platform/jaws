@@ -18,7 +18,9 @@ locals {
       repository    = project.repository
       repository_id = project.repository_id
       owner_id      = project.owner_id
-      domain        = project.domain
+      # GitHub's name subject form too, for a repository that still issues it.
+      trust_name_subject = project.trust_name_subject
+      domain             = project.domain
     } if project.type == "site"
   }
 
@@ -84,14 +86,15 @@ locals {
 module "site_ci_plan" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   # The hub plans every site too, once platform.hub names it.
   additional_repositories = local.hub_trust
@@ -108,14 +111,15 @@ module "site_ci_plan" {
 module "site_ci_preview" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-preview-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   policies = concat(["static-site/previews"], local.site_image_pull)
 
@@ -128,15 +132,16 @@ module "site_ci_preview" {
 module "site_ci_apply" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
-  environment       = "prod"
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
+  environment        = "prod"
 
   policies = concat(["tfstate/write", "static-site/read", "static-site/deploy"], local.site_image_pull)
 

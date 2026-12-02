@@ -77,13 +77,14 @@ locals {
 module "email_ci_plan" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.10.0"
+  version = "0.11.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
 
@@ -98,13 +99,14 @@ module "email_ci_plan" {
 module "email_ci_apply" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.10.0"
+  version = "0.11.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"

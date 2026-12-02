@@ -311,22 +311,21 @@ run "the_platform_repository_is_trusted_as_before" {
 
   assert {
     condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:${local.platform_repository.repository}:pull_request",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
     ]
-    error_message = "with one repository the plan role trusts its pull requests in both subject forms and nothing else: the trust policy jaws-ci 0.4.0 built"
+    error_message = "with one repository the plan role trusts its pull requests in the immutable subject form and nothing else"
   }
 
   assert {
-    condition     = alltrue([for key, role in module.site_ci_plan : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2])
-    error_message = "without a hub a site's plan role trusts only its own repository"
+    condition     = alltrue([for key, role in module.site_ci_plan : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 1])
+    error_message = "without a hub a site's plan role trusts only its own repository, in the immutable form"
   }
 }
 
 # A hub release's jobs after its one reviewed apply run in prod-rollout, a
 # main-only environment without a reviewer: image and current as the infra apply
 # role, monitoring-apply and email-apply as theirs. Exactly those three apply
-# roles trust it, in both subject forms; every other role trusts prod alone.
+# roles trust it, in the immutable subject form; every other role trusts prod alone.
 run "only_the_release_s_rollout_roles_trust_prod_rollout" {
   state_key = "only_the_release_s_rollout_roles_trust_prod_rollout"
   command   = plan
@@ -343,15 +342,13 @@ run "only_the_release_s_rollout_roles_trust_prod_rollout" {
         [for role in module.email_ci_apply : role.assume_role_policy],
         ) : alltrue([
           for subject in [
-            "repo:${local.platform_repository.repository}:environment:prod-rollout",
-            "repo:Example-Hub/platform:environment:prod-rollout",
             "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod-rollout",
             "repo:Example-Hub@10000099/platform@20000099:environment:prod-rollout",
             "repo:Example-Hub@10000099/platform@20000099:environment:prod",
           ] : contains(jsondecode(policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], subject)
       ])
     ])
-    error_message = "the infra, monitoring and email apply roles trust prod and prod-rollout, for each repository in both subject forms"
+    error_message = "the infra, monitoring and email apply roles trust prod and prod-rollout, for each repository in the immutable subject form"
   }
 
   assert {
@@ -384,12 +381,10 @@ run "a_second_repository_is_trusted_alongside_the_first" {
 
   assert {
     condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:${local.platform_repository.repository}:pull_request",
-      "repo:Example-Hub/platform:pull_request",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
       "repo:Example-Hub@10000099/platform@20000099:pull_request",
     ]
-    error_message = "the plan role trusts both repositories' pull requests, the classic subjects (first, second) before the immutable ones"
+    error_message = "the plan role trusts both repositories' pull requests, in the immutable form only (first, second)"
   }
 
   assert {
@@ -423,7 +418,7 @@ run "a_second_repository_is_trusted_alongside_the_first" {
   }
 
   assert {
-    condition     = alltrue([for key, role in module.site_ci_plan : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2])
+    condition     = alltrue([for key, role in module.site_ci_plan : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 1])
     error_message = "without a hub a site's plan role still trusts only its own repository"
   }
 }
@@ -446,13 +441,13 @@ run "the_hub_plans_every_site" {
   assert {
     condition = alltrue([
       for key, role in module.site_ci_plan :
-      length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 4 && contains(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], "repo:Example-Hub@10000099/platform@20000099:pull_request")
+      length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2 && contains(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], "repo:Example-Hub@10000099/platform@20000099:pull_request")
     ])
     error_message = "with a hub each site's plan role trusts the hub's pull requests too"
   }
 
   assert {
-    condition     = alltrue([for key, role in module.site_ci_apply : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2])
+    condition     = alltrue([for key, role in module.site_ci_apply : length(jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 1])
     error_message = "a site's apply role still trusts only its own repository"
   }
 }
@@ -1428,7 +1423,6 @@ run "the_email_roles_read_and_manage_its_credentials" {
 
   assert {
     condition = jsondecode(module.email_ci_plan[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:Jaws-Platform/jaws:pull_request",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:pull_request",
     ]
     error_message = "the plan role trusts the platform's pull requests"
@@ -1436,8 +1430,6 @@ run "the_email_roles_read_and_manage_its_credentials" {
 
   assert {
     condition = jsondecode(module.email_ci_apply[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:Jaws-Platform/jaws:environment:prod",
-      "repo:Jaws-Platform/jaws:environment:prod-rollout",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod-rollout",
     ]
@@ -1691,7 +1683,6 @@ run "a_mirror_s_plan_role_trusts_its_own_pull_requests" {
 
   assert {
     condition = jsonencode(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == jsonencode([
-      "repo:example-owner/handbook:pull_request",
       "repo:example-owner@10000002/handbook@20000013:pull_request",
     ])
     error_message = "a mirror's plan role trusts its own repository's pull requests, in both subject forms, and nothing else"
@@ -1736,7 +1727,7 @@ run "with_a_hub_a_mirror_s_roles_pull_its_image_and_still_trust_only_the_project
   }
 
   assert {
-    condition     = length(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 2
+    condition     = length(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]) == 1
     error_message = "the hub's repository is never trusted by a mirror's plan role"
   }
 }
@@ -1748,5 +1739,74 @@ run "a_mirror_has_no_stack_of_its_own" {
   assert {
     condition     = length(setintersection(keys(local.mirrors), concat(keys(local.projects), keys(local.bots), keys(local.databricks_projects)))) == 0
     error_message = "a mirror is no site, bot, research or Databricks project: it gets no apply role and no state prefix"
+  }
+}
+
+# A repository that still issues GitHub's name subject form keeps it where the
+# configuration says so (trust_name_subject), beside the immutable form, and
+# nowhere else.
+run "the_name_subject_form_is_kept_only_where_the_config_says" {
+  state_key = "the_name_subject_form_is_kept_only_where_the_config_says"
+  command   = plan
+
+  variables {
+    config_path = "tests/fixtures/name-subjects.yaml"
+  }
+
+  assert {
+    condition = jsondecode(module.infra_ci_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+      "repo:Jaws-Platform/jaws:pull_request",
+      "repo:Jaws-Platform@${local.platform_repository.owner_id}/jaws@${local.platform_repository.repository_id}:pull_request",
+      "repo:Example-Hub@10000099/platform@20000099:pull_request",
+    ]
+    error_message = "the platform's own repository keeps its name form; the second, which does not ask, is trusted in the immutable form only"
+  }
+
+  assert {
+    condition = alltrue([
+      for policy in concat(
+        [module.infra_ci_apply.assume_role_policy, module.data_access_ci_plan.assume_role_policy, module.data_access_ci_apply.assume_role_policy],
+        [for role in module.monitoring_ci_plan : role.assume_role_policy],
+        [for role in module.email_ci_apply : role.assume_role_policy],
+        [for key, role in module.bot_ci_plan : role.assume_role_policy],
+        [for key, role in module.databricks_ci_apply : role.assume_role_policy],
+        ) : length([
+          for subject in jsondecode(policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] : subject if startswith(subject, "repo:Jaws-Platform/jaws:")
+          ]) > 0 && length([
+          for subject in jsondecode(policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] : subject if startswith(subject, "repo:Example-Hub/platform:")
+      ]) == 0
+    ])
+    error_message = "every role of the platform's own keeps the first repository's name form, and none the second's"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.site_ci_plan["main-site"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+        "repo:example-owner/site:pull_request",
+        "repo:example-owner@${local.registry["main-site"].owner_id}/site@${local.registry["main-site"].repository_id}:pull_request",
+      ] &&
+      jsondecode(module.site_ci_apply["main-site"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+        "repo:example-owner/site:environment:prod",
+        "repo:example-owner@${local.registry["main-site"].owner_id}/site@${local.registry["main-site"].repository_id}:environment:prod",
+      ]
+    )
+    error_message = "a site that asks keeps its name form in its plan and apply roles"
+  }
+
+  assert {
+    condition = jsondecode(module.site_ci_plan["cs-survival-guide"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+      "repo:example-owner@${local.registry["cs-survival-guide"].owner_id}/cs-survival-guide@${local.registry["cs-survival-guide"].repository_id}:pull_request",
+    ]
+    error_message = "a site that does not ask is trusted in the immutable form only"
+  }
+
+  assert {
+    condition = (
+      contains(jsondecode(module.mirror_ci_plan["handbook"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], "repo:example-owner/handbook:pull_request") &&
+      jsondecode(module.mirror_ci_plan["field-notes"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+        "repo:example-owner@${local.registry["field-notes"].owner_id}/field-notes@${local.registry["field-notes"].repository_id}:pull_request",
+      ]
+    )
+    error_message = "a mirror that asks keeps its name form in its plan role; one that does not, has none"
   }
 }

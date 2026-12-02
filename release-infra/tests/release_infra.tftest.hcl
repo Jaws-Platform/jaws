@@ -55,10 +55,9 @@ run "trusts_only_this_repository_s_publish_environment" {
 
   assert {
     condition = jsondecode(module.publish_role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:${local.repository.name}:environment:publish",
       "repo:${split("/", local.repository.name)[0]}@${local.repository.owner_id}/${split("/", local.repository.name)[1]}@${local.repository.repository_id}:environment:publish",
     ]
-    error_message = "only Jaws-Platform/jaws's publish environment may assume the role, in both subject forms"
+    error_message = "only Jaws-Platform/jaws's publish environment may assume the role, in the immutable subject form"
   }
 
   assert {

@@ -23,7 +23,9 @@ locals {
       repository    = project.repository
       repository_id = project.repository_id
       owner_id      = project.owner_id
-      bucket        = "${local.context.name_root}-${key}-mirror"
+      # GitHub's name subject form too, for a repository that still issues it.
+      trust_name_subject = project.trust_name_subject
+      bucket             = "${local.context.name_root}-${key}-mirror"
       # Days before a noncurrent version expires; null keeps every version.
       expire_noncurrent_days = try(project.mirror.expire_noncurrent_days, null)
     } if project.type == "mirror"
@@ -48,14 +50,15 @@ module "mirror_bucket" {
 module "mirror_ci_plan" {
   for_each = local.mirrors
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   policies = concat(["mirror/read"], local.hub_image_pull)
 
@@ -68,14 +71,15 @@ module "mirror_ci_plan" {
 module "mirror_ci_sync" {
   for_each = local.mirrors
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-sync-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   policies = concat(["mirror/sync"], local.hub_image_pull)
 
