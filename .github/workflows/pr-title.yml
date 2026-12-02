@@ -1,0 +1,37 @@
+name: PR title
+
+# The only check that reads the pull request's title, so the only one that runs
+# again when the title or the description is edited. ci.yml runs on no
+# `edited`: an edit would otherwise run every job again.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+# One run per PR at a time, and none cancelled once it runs (ruling 20,
+# tests/test_workflow_roles.py), so the run for the latest title reports last.
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Squash merges use the PR title as the commit message, so it goes
+      # through the same commitlint config as a commit: type, scope, case and
+      # length. Dependabot's `chore(deps): Bump ...` titles pass as they are.
+      - name: Lint the title as a commit header
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | npx commitlint --verbose

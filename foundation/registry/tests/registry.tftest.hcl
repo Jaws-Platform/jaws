@@ -3,12 +3,17 @@
 # for tests/fixtures/datasets (tests/test_access_registry.py checks the Python half):
 # two implementations, one expected output, no source-text matching.
 
+test {
+  parallel = true
+}
+
 variables {
   name_root = "jaws"
 }
 
 run "derives_what_python_derives" {
-  command = plan
+  state_key = "derives_what_python_derives"
+  command   = plan
 
   variables {
     directory = "../../tests/fixtures/datasets"
@@ -21,7 +26,8 @@ run "derives_what_python_derives" {
 }
 
 run "an_empty_registry_is_empty" {
-  command = plan
+  state_key = "an_empty_registry_is_empty"
+  command   = plan
 
   variables {
     directory = "tests/fixtures/empty"
@@ -34,7 +40,8 @@ run "an_empty_registry_is_empty" {
 }
 
 run "a_key_over_40_characters_is_refused" {
-  command = plan
+  state_key = "a_key_over_40_characters_is_refused"
+  command   = plan
 
   variables {
     directory = "tests/fixtures/long"
@@ -44,7 +51,8 @@ run "a_key_over_40_characters_is_refused" {
 }
 
 run "two_ids_with_one_key_are_refused" {
-  command = plan
+  state_key = "two_ids_with_one_key_are_refused"
+  command   = plan
 
   variables {
     directory = "tests/fixtures/clash"
@@ -54,7 +62,8 @@ run "two_ids_with_one_key_are_refused" {
 }
 
 run "a_misplaced_file_is_refused" {
-  command = plan
+  state_key = "a_misplaced_file_is_refused"
+  command   = plan
 
   variables {
     directory = "tests/fixtures/misplaced"
@@ -64,7 +73,8 @@ run "a_misplaced_file_is_refused" {
 }
 
 run "a_file_without_exactly_description_and_prefix_is_refused" {
-  command = plan
+  state_key = "a_file_without_exactly_description_and_prefix_is_refused"
+  command   = plan
 
   variables {
     directory = "tests/fixtures/extra-key"
@@ -77,7 +87,8 @@ run "a_file_without_exactly_description_and_prefix_is_refused" {
 # the shared host lists, and says which locations to read and which overlap.
 
 run "a_host_that_lists_no_location_leaves_nothing_to_check" {
-  command = plan
+  state_key = "a_host_that_lists_no_location_leaves_nothing_to_check"
+  command   = plan
 
   variables {
     directory           = "../../tests/fixtures/datasets"
@@ -91,7 +102,8 @@ run "a_host_that_lists_no_location_leaves_nothing_to_check" {
 }
 
 run "every_live_location_but_the_onboarded_ones_is_checked" {
-  command = plan
+  state_key = "every_live_location_but_the_onboarded_ones_is_checked"
+  command   = plan
 
   variables {
     directory           = "../../tests/fixtures/datasets"
@@ -105,7 +117,8 @@ run "every_live_location_but_the_onboarded_ones_is_checked" {
 }
 
 run "a_live_location_equal_to_inside_or_containing_a_dataset_overlaps" {
-  command = plan
+  state_key = "a_live_location_equal_to_inside_or_containing_a_dataset_overlaps"
+  command   = plan
 
   variables {
     directory = "../../tests/fixtures/datasets"
@@ -129,7 +142,8 @@ run "a_live_location_equal_to_inside_or_containing_a_dataset_overlaps" {
 }
 
 run "a_catalog_named_like_a_workspace_catalog_is_refused" {
-  command = plan
+  state_key = "a_catalog_named_like_a_workspace_catalog_is_refused"
+  command   = plan
 
   variables {
     directory         = "../../tests/fixtures/datasets"

@@ -5,6 +5,10 @@
 # (local.*), the module's outputs, and the tags; the module's own tests
 # (terraform-aws-jaws-monitoring) cover what it builds from them.
 
+test {
+  parallel = true
+}
+
 variables {
   config_path = "../tests/fixtures/platform"
 }
@@ -100,7 +104,8 @@ mock_provider "aws" {
 mock_provider "archive" {}
 
 run "the_stack_reads_its_config" {
-  command = plan
+  state_key = "the_stack_reads_its_config"
+  command   = plan
 
   assert {
     condition     = local.node.instance_type == "t9g.medium" && local.node.ami_name == "al2023-ami-2023.12.20261026.1-kernel-6.18-arm64"
@@ -163,7 +168,8 @@ run "the_stack_reads_its_config" {
 }
 
 run "the_node_is_named_for_the_platform" {
-  command = plan
+  state_key = "the_node_is_named_for_the_platform"
+  command   = plan
 
   assert {
     condition     = local.name == "jaws-monitoring"
@@ -201,7 +207,8 @@ run "the_node_is_named_for_the_platform" {
 }
 
 run "the_stack_runs_on_its_schedule" {
-  command = plan
+  state_key = "the_stack_runs_on_its_schedule"
+  command   = plan
 
   # Terraform's yamldecode reads a bare on: and off: key as YAML 1.1 booleans, the
   # keys "true" and "false"; the stack reads them either way.
@@ -217,7 +224,8 @@ run "the_stack_runs_on_its_schedule" {
 }
 
 run "grafana_shows_a_page_off_hours" {
-  command = plan
+  state_key = "grafana_shows_a_page_off_hours"
+  command   = plan
 
   # The fixture's monitoring config has a schedule and a domain, so the module's
   # off-hours page plans: a CloudFront page the name points at while the node is stopped.
@@ -228,7 +236,8 @@ run "grafana_shows_a_page_off_hours" {
 }
 
 run "refuses_a_zone_that_does_not_offer_the_instance_type" {
-  command = plan
+  state_key = "refuses_a_zone_that_does_not_offer_the_instance_type"
+  command   = plan
 
   override_data {
     target = data.aws_ec2_instance_type_offerings.zone
@@ -241,7 +250,8 @@ run "refuses_a_zone_that_does_not_offer_the_instance_type" {
 }
 
 run "refuses_another_accounts_credentials" {
-  command = plan
+  state_key = "refuses_another_accounts_credentials"
+  command   = plan
 
   override_data {
     target = data.aws_caller_identity.current
@@ -254,7 +264,8 @@ run "refuses_another_accounts_credentials" {
 }
 
 run "stops_without_a_configuration" {
-  command = plan
+  state_key = "stops_without_a_configuration"
+  command   = plan
 
   variables {
     config_path = null
@@ -264,7 +275,8 @@ run "stops_without_a_configuration" {
 }
 
 run "stamps_the_platform_s_own_tags" {
-  command = plan
+  state_key = "stamps_the_platform_s_own_tags"
+  command   = plan
 
   variables {
     config_path = "../foundation/tests/fixtures/platform-tags.yaml"
@@ -277,7 +289,8 @@ run "stamps_the_platform_s_own_tags" {
 }
 
 run "a_grouped_registry_builds_in_its_primary_account" {
-  command = plan
+  state_key = "a_grouped_registry_builds_in_its_primary_account"
+  command   = plan
 
   # aws.organizations (foundation/tests/fixtures/grouped-registry.yaml): primary Example-Org/production.
   variables {
@@ -291,7 +304,8 @@ run "a_grouped_registry_builds_in_its_primary_account" {
 }
 
 run "takes_its_identity_from_the_configuration" {
-  command = plan
+  state_key = "takes_its_identity_from_the_configuration"
+  command   = plan
 
   # Values no code spells (foundation/tests/fixtures/relabelled.yaml).
   variables {
@@ -305,7 +319,8 @@ run "takes_its_identity_from_the_configuration" {
 }
 
 run "the_shared_host_and_secrets_follow_the_name_root" {
-  command = plan
+  state_key = "the_shared_host_and_secrets_follow_the_name_root"
+  command   = plan
 
   # The acme platform (foundation/tests/fixtures/databricks-defaults.yaml).
   variables {

@@ -3,6 +3,10 @@
 # Never planned against real state by an agent or by CI (AGENTS.md). Every run
 # is a plan: the repository's prevent_destroy forbids an apply here.
 
+test {
+  parallel = true
+}
+
 mock_provider "aws" {
   override_during = plan
 
@@ -27,7 +31,8 @@ mock_provider "aws" {
 }
 
 run "the_role_may_push_and_prune_that_repository_and_nothing_else" {
-  command = plan
+  state_key = "the_role_may_push_and_prune_that_repository_and_nothing_else"
+  command   = plan
 
   assert {
     condition = jsonencode(jsondecode(module.publish_role.inline_policies["push"].policy).Statement) == jsonencode([
@@ -45,7 +50,8 @@ run "the_role_may_push_and_prune_that_repository_and_nothing_else" {
 }
 
 run "trusts_only_this_repository_s_publish_environment" {
-  command = plan
+  state_key = "trusts_only_this_repository_s_publish_environment"
+  command   = plan
 
   assert {
     condition = jsondecode(module.publish_role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
@@ -62,7 +68,8 @@ run "trusts_only_this_repository_s_publish_environment" {
 }
 
 run "publishes_one_repository_named_jaws" {
-  command = plan
+  state_key = "publishes_one_repository_named_jaws"
+  command   = plan
 
   assert {
     condition     = aws_ecrpublic_repository.jaws.repository_name == "jaws"
@@ -81,7 +88,8 @@ run "publishes_one_repository_named_jaws" {
 }
 
 run "refuses_credentials_of_another_account" {
-  command = plan
+  state_key = "refuses_credentials_of_another_account"
+  command   = plan
 
   override_data {
     target = data.aws_caller_identity.current
@@ -94,7 +102,8 @@ run "refuses_credentials_of_another_account" {
 }
 
 run "is_tagged_as_jaws_s_own" {
-  command = plan
+  state_key = "is_tagged_as_jaws_s_own"
+  command   = plan
 
   assert {
     condition = jsonencode(module.context.tags) == jsonencode({

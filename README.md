@@ -700,11 +700,12 @@ The platform's roles trust the repositories in `platform.repositories` (`config/
 
 ## CI/CD
 
-**On pull requests** (`.github/workflows/ci.yml`):
+**On pull requests** (`.github/workflows/ci.yml`, and `.github/workflows/pr-title.yml` for the title):
 
 - `Commit messages`: commitlint over every commit in `base..head`
-- `PR title`: Conventional Commit check on the title
+- `PR title`: Conventional Commit check on the title. It has a workflow of its own and is the only check that runs again when the title or the description is edited
 - `Terraform fmt, validate, tflint` (`foundation/`) and `Site stack validate, tflint` (`stacks/site/`)
+- `Foundation tests`: `terraform test` in `foundation/` and `foundation/registry/`, against mock providers
 - `Python lint, types, tests`: ruff, mypy and pytest for the infra CLI
 - `Image build and smoke test`: builds the generic image, checks that it holds no configuration and says where it looks for one, validates a fixture site offline inside it with the neutral fixture configuration mounted at `JAWS_CONFIG`, checks the Terraform version, initializes and validates every stack inside it offline, checks the mirror holds one version of each provider and that no backend or stack test ships, and enforces the compressed-size budget (300 MiB)
 - `Bot stack validate, tflint` (`stacks/bot/`), `Databricks account stack validate, tflint` (`stacks/databricks-account/`) and `Databricks workspace stack validate, tflint` (`stacks/databricks-workspace/`)
@@ -712,7 +713,7 @@ The platform's roles trust the repositories in `platform.repositories` (`config/
 - `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers)
 - `Identity stack validate, tflint, test` (`identity/`, against a mock provider)
 
-Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release.
+Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release. The roots' test plans run in parallel: each `run` block plans in a state of its own (`state_key`) under `test { parallel = true }`, except `identity/`, whose applies run in order.
 
 **Releases and the public image** (`.github/workflows/release-please.yml`, on push to `main`):
 
