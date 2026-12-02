@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.95.0](https://github.com/Jaws-Platform/jaws/compare/v0.94.0...v0.95.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **monitoring:** cpu credit alert off by default, monitoring.alerts.cpu_credits: true keeps it ([#412](https://github.com/Jaws-Platform/jaws/issues/412))
+* **foundation:** trust only github's immutable oidc subject unless a repo keeps the name form ([#409](https://github.com/Jaws-Platform/jaws/issues/409))
+
+### Features
+
+* **accounts:** manage the accounts' alternate contacts with jaws accounts plan and apply ([#408](https://github.com/Jaws-Platform/jaws/issues/408)) ([830ddfa](https://github.com/Jaws-Platform/jaws/commit/830ddfa721e83c6b51d3f72b6fde979f9a620895))
+* **accounts:** manage the accounts' primary contact with jaws accounts plan and apply ([#410](https://github.com/Jaws-Platform/jaws/issues/410)) ([d882503](https://github.com/Jaws-Platform/jaws/commit/d882503e281fda879d3002555a0007ad6f23b842))
+* **cli:** add opt-in alternate contacts to the account registry ([#404](https://github.com/Jaws-Platform/jaws/issues/404)) ([f670d5f](https://github.com/Jaws-Platform/jaws/commit/f670d5f10b8ec2bb7814feb8168138759c8cfd94))
+* **foundation:** trust only github's immutable oidc subject unless a repo keeps the name form ([#409](https://github.com/Jaws-Platform/jaws/issues/409)) ([bde3793](https://github.com/Jaws-Platform/jaws/commit/bde3793977f04567d68c2bfc93dc13b2b100df8c))
+* **monitoring:** add provider budgets, budget alert levels and alert toggles ([#407](https://github.com/Jaws-Platform/jaws/issues/407)) ([c85bd42](https://github.com/Jaws-Platform/jaws/commit/c85bd42b06f6323e37ad4e3352dd4b6a1295c6c4))
+* **monitoring:** cpu credit alert off by default, monitoring.alerts.cpu_credits: true keeps it ([#412](https://github.com/Jaws-Platform/jaws/issues/412)) ([355d1f2](https://github.com/Jaws-Platform/jaws/commit/355d1f21eaf8c283a8c8ca6a6979d73f1515982a))
+
+
+### Documentation
+
+* **repo:** design and plan private sites ([#413](https://github.com/Jaws-Platform/jaws/issues/413)) ([0f5f72b](https://github.com/Jaws-Platform/jaws/commit/0f5f72b853ab13498b253ca91dff3e7a99ca78c5))
+
 ## [0.94.0](https://github.com/Jaws-Platform/jaws/compare/v0.93.0...v0.94.0) (2026-12-02)
 
 
