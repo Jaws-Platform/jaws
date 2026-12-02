@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.96.0](https://github.com/Jaws-Platform/jaws/compare/v0.95.0...v0.96.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** add private-site deploy ([2c145d0](https://github.com/Jaws-Platform/jaws/commit/2c145d01f9b65ba2a519a83c2cf5a20fb28fa43f))
+* **cli:** add the private-site project type and mirror readers to the registry ([49024c7](https://github.com/Jaws-Platform/jaws/commit/49024c77711a8ef4d3a1627d1d0bcac650ff9f32))
+* **cli:** read a private site's project file ([fa73a8c](https://github.com/Jaws-Platform/jaws/commit/fa73a8c49ba558d423441a71344fbd7f61367f4a))
+* **foundation:** build each private site, its sync role and its mirrors' readers ([e3ee651](https://github.com/Jaws-Platform/jaws/commit/e3ee6516873119364544f1aaa63cf46e06948535))
+* **foundation:** build the sign-in pool and the platform roles' private-site grants ([13efdd9](https://github.com/Jaws-Platform/jaws/commit/13efdd997b8d3869435553155bf3b7ce1b4ea695))
+* **workflows:** add the private-site deploy workflow ([e065883](https://github.com/Jaws-Platform/jaws/commit/e065883b9b77b70631cf8d44d049a1414a4b775f))
+
+
+### Bug Fixes
+
+* **cli:** give the real recoveries in the failed-invalidation message ([a60e4e5](https://github.com/Jaws-Platform/jaws/commit/a60e4e5bffcb61a7497543236220275f7a6c66b5))
+* **cli:** invalidate private-site paths as cloudfront matches them ([811c03e](https://github.com/Jaws-Platform/jaws/commit/811c03e4d75b0b64d573a022ed6164950d5955d3))
+* **cli:** refuse a private site at a public site's preview name, and bound folder length ([d1b7718](https://github.com/Jaws-Platform/jaws/commit/d1b7718edfe0a90a6d3f6c2fc1c3c127845bdaf3))
+* **cli:** refuse a private site under a public site's domain ([ac7e6cf](https://github.com/Jaws-Platform/jaws/commit/ac7e6cfed7de29650d00c7647077a40b3609cc7d))
+
+
+### Documentation
+
+* **repo:** describe private-site invalidation paths and families as built ([604fc59](https://github.com/Jaws-Platform/jaws/commit/604fc5909e19ba8b96d51d1259064c255995f9d4))
+* **repo:** document private sites ([26c94e9](https://github.com/Jaws-Platform/jaws/commit/26c94e974ffbb5c9ff22013003d448e3cbb1a6ea))
+* **repo:** give the real recovery for a failed private-site invalidation ([64100ae](https://github.com/Jaws-Platform/jaws/commit/64100ae0655030ac7530c223a311b9e6925ba19f))
+* **repo:** plan the jaws integration for private sites ([#416](https://github.com/Jaws-Platform/jaws/issues/416)) ([c47ec7c](https://github.com/Jaws-Platform/jaws/commit/c47ec7c4d2d78eb0fd7e80ec6023378d997e461b))
+
 ## [0.95.0](https://github.com/Jaws-Platform/jaws/compare/v0.94.0...v0.95.0) (2026-12-02)
 
 
