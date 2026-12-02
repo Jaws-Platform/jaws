@@ -84,6 +84,10 @@ the keys Databricks reserves for itself.
   - The resources it creates for projects (their CI roles, dataset buckets,
     mirror buckets and Databricks objects) are the foundation's and carry its
     tags. A mirror bucket is told apart by `Component = mirror` and its `Name`.
+  - A private site's resources carry the foundation's tags too, and each
+    taggable one its module's name as `Component`: `site-bucket`, `distribution`,
+    `sign-in-function` (the edge function) and, for the platform's pool and its
+    certificate, `user-pool` ([private-sites.md](private-sites.md)).
   - The shared Databricks workspace's `CostCenter` is the name root, `jaws`.
 - **Owner access:**
   - `Organization` is the platform's organization (its hub's

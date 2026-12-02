@@ -226,6 +226,55 @@ plans nothing for a mirror project itself: `platform-ci.yml`'s project plans
 leave mirrors out, since a mirror has no stack and the hub reads no mirror
 project's repository ([mirrors.md](mirrors.md#a-private-repository)).
 
+### `private-site-deploy.yml`
+
+It takes the identity, all three required, `check-prefix`, `artifact` (the name of
+an artifact the calling workflow uploaded earlier, with `index.html` at its root)
+and `debug`. It takes no role input: the role always comes from the identity.
+
+Its job checks the calling repository out with the run's own token, builds the
+sync role with `platform-role` (`sync`), assumes it, resolves the image once with
+`platform-image`, downloads the artifact and runs `jaws private-site deploy` on it
+by that image's ID.
+
+- It runs for a push to the default branch only, and refuses any other event
+  before it assumes a role. It first compares its commit with the default
+  branch's head; a run that is behind stops as a success, with a notice.
+- Its job holds the group `private-site-deploy` and is never cancelled.
+- A role that can't be assumed fails the job.
+- The caller grants `contents: read` and `id-token: write`, and the project
+  builds and uploads the artifact in an earlier job.
+- The hub plans nothing for a private site project: `platform-ci.yml`'s project
+  plans leave private sites out, since the foundation plans everything one has,
+  and `platform-bot-apply.yml` and `platform-databricks-apply.yml` refuse one.
+- **A release plans and applies the foundation in one job.** The edge function's
+  package is built at plan time under the working copy's `.terraform/`, so the
+  apply must run in the plan's working copy (`jaws platform apply foundation` does
+  both, in one process, and `platform-release.yml`'s `apply` job is its only
+  caller).
+
+A hub's caller, with placeholder values:
+
+```yaml
+name: private-site-deploy
+on:
+  workflow_call:
+    inputs:
+      artifact: { required: true, type: string }
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: Jaws-Platform/jaws/.github/workflows/private-site-deploy.yml@vX.Y.Z
+    with:
+      platform-image: jaws-platform
+      account-id: "123456789012"
+      name-root: jaws
+      check-prefix: example
+      artifact: ${{ inputs.artifact }}
+```
+
 ### The check names
 
 A job's check name is `<caller job> / <check-prefix> <job>`: `jaws plan`,
@@ -235,7 +284,7 @@ hub's copy has one more level: its own job's name, then the hub's caller's, then
 the prefix and the job, for example `plan / plan / example plan` for the caller
 above. So when a project switches to calling the hub, its required checks must
 name that longer form. A mirror project's checks are `<prefix> mirror plan` and
-`<prefix> mirror sync`: `plan / plan / example mirror plan` through a hub.
+`<prefix> mirror sync`: `plan / plan / example mirror plan` through a hub. A private site's check is `<prefix> private-site deploy`: `deploy / deploy / example private-site deploy` through a hub.
 
 ## The hub's pull requests
 

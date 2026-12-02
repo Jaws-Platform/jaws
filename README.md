@@ -8,7 +8,7 @@
 
 Jaws provisions a platform on AWS for every kind of project: static sites,
 Lichess bots, research projects with remote tasks and datasets, Databricks
-workspaces, and mirrors of a repository's files. A platform is configured in its hub, a repository of its own: the hub
+workspaces, mirrors of a repository's files, and private sites behind a sign-in. A platform is configured in its hub, a repository of its own: the hub
 holds the platform's tool configuration (`config/`) and onboarded datasets
 (`datasets/`), builds the platform's image from Jaws's, and plans and applies the
 platform with Jaws's workflows ([docs/platform-workflows.md](docs/platform-workflows.md)).
@@ -22,6 +22,7 @@ For that platform, Jaws builds:
 - bot and research projects: for each one onboarded, CI roles (a research project has no release role), and the bot stack (`stacks/bot`) that runs a repository's GitHub releases as a permanent Lichess bot ([guide](docs/lichess-bot.md))
 - Databricks workspace projects: for each one onboarded, its roles and two stacks ([guide](docs/databricks.md))
 - mirror projects: for each one onboarded, a private, versioned bucket and two CI roles, one that lists it from pull requests and one that writes it from the repository's `main` ([guide](docs/mirrors.md))
+- private sites: for each one onboarded, a bucket, a CloudFront distribution at its domain behind an edge function that checks a Cognito sign-in, and a role that publishes it from the repository's `main`; once for the platform, the user pool and its sign-in domain ([guide](docs/private-sites.md))
 - the monitoring and cost platform: the billing bucket every bill lands in, and the monitoring stack (`monitoring/`), a node serving Grafana with cost and host dashboards and Slack alerts, applied by a hub's release after the foundation ([guide](docs/monitoring.md))
 - organizational email, when the platform has an `email` section: the domain's MX, SPF, verification, DKIM and DMARC records in its zone, two CI roles, and mailboxes and aliases that `jaws email` reconciles at the email provider (Zoho Mail) at a hub's release ([guide](docs/email.md))
 - dataset access (`data-access/`): the reconcile that binds and grants each agreed dataset handshake, applied by a hub's sweep ([guide](docs/databricks.md#datasets-and-access))
@@ -96,6 +97,8 @@ repository's own carries any. The design is in
 | Databricks projects: `validate`, `plan`, `apply`, `destroy --yes`, `outputs` | none, `ci-plan`, `ci-apply`, `ci-apply`, `ci-plan` | Run across the account and workspace stacks: config and live checks, a deferred or stale workspace plan, apply with a readiness wait and after checks, destroy that empties the catalog bucket first, both stacks' outputs merged |
 | Mirror projects: `validate` | none | Check the file against the hub's entry, offline. A mirror has no stack, so every stack command refuses its file |
 | `mirror plan` | `ci-plan` | Mirror projects: list the bucket, compare it with the files under the declared folders, and write the plan comment and `changes=true\|false`. It writes nothing to the bucket ([docs/mirrors.md](docs/mirrors.md)) |
+| Private site projects: `validate` | none | Check the file against the hub's entry, offline. A private site has no stack, so every stack command refuses its file |
+| `private-site deploy DIST` | `ci-sync` | Private site projects: find the distribution by the site's domain, scan the built site in `DIST`, upload what changed to `prod/`, remove what is gone and invalidate the changed paths. Only the project repository's `main` can assume the role ([docs/private-sites.md](docs/private-sites.md)) |
 | `mirror sync` | `ci-sync` | Mirror projects: upload the added and changed files, then remove the keys the repository no longer has, and write the run summary. Only the project repository's `main` can assume the role |
 
 Every command checks that the credentials are the role it expects, that the
@@ -138,6 +141,7 @@ image tag, whatever it pinned.)
 | `site-deploy.yml` | `release` in the caller's `prod` environment at the tag | `artifact`, `tag`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); optionally `apply-role-arn`; `id-token: write` |
 | `mirror-plan.yml` | `mirror plan`, and posts the sticky plan comment; pull requests only | `platform-image`, `account-id` and `name-root` (and a `check-prefix`); `id-token: write`, `pull-requests: write`; optionally `app-client-id` and the `app-private-key` secret |
 | `mirror-sync.yml` | `mirror sync`, for a push to the default branch, at its head only | `platform-image`, `account-id` and `name-root` (and a `check-prefix`); `id-token: write` |
+| `private-site-deploy.yml` | `private-site deploy`, for a push to the default branch, at its head only | `artifact`, `platform-image`, `account-id` and `name-root` (and a `check-prefix`); `contents: read`, `id-token: write` |
 
 **In a hub.** A project calls the hub's copy of each workflow at `@live` and
 names no version. The hub's caller spells the platform's identity
@@ -277,6 +281,19 @@ requests, which comments what merging would add, change and remove, and
 `mirror-sync.yml` on its default branch, which does it. Neither role can delete
 a version or change the bucket. The file, the entry, who can do what, and how
 to read a prior version: [docs/mirrors.md](docs/mirrors.md).
+
+### Private site projects
+
+A repository whose file has a `private_site` section, and nothing else, is a
+private site: a static site that only signed-in members of its group may read,
+served by CloudFront at its own domain behind an edge function that checks the
+platform's Cognito sign-in (password and TOTP). It has no stack. The foundation
+builds its bucket, distribution and sync role from the hub's entry, which also
+holds its domain and its users. The project's workflow builds the site and calls
+`private-site-deploy.yml`, and a mirror's `readers` can grant it folders. The
+onboarding order (the first private site goes in a later hub release than the
+upgrade), the sign-in, who can do what and giving one up:
+[docs/private-sites.md](docs/private-sites.md).
 
 ### The pull request comments
 
@@ -519,6 +536,7 @@ files](#the-tool-configuration-config)).
 | `docs/databricks.md` | Databricks workspace projects: setup, checks, apply and destroy, layout, costs, known gaps and the runbook |
 | `mirrors.tf`, `src/jaws/mirror.py`, `docs/mirrors.md` | Mirror projects (type `mirror`): the bucket and the plan and sync roles; the file's model and the sync engine; the guide |
 | `foundation/email.tf`, `src/jaws/email/`, `docs/email.md` | Organizational email: the zone's mail records and the two roles (`foundation/email.tf`); the section's catalog, the provider interface, the reconcile, the Zoho adapter and the credentials; the guide |
+| `foundation/sign-in.tf`, `foundation/private-sites.tf`, `src/jaws/private_site.py`, `docs/private-sites.md` | Private sites (type `private-site`): the platform's user pool and sign-in domain; each site's bucket, distribution, edge function and sync role; the file's model and the deploy; the guide |
 | `docs/monitoring.md` | The monitoring stack: configuration, applies, the owner's setup, Grafana, the schedule, alerts, recovery, new providers and channels, costs |
 | `monitoring.tf` | The billing bucket, the Databricks billing job and the monitoring stack's CI roles, with `config/monitoring.yaml`'s `monitoring` section |
 | `stacks/databricks-account/`, `stacks/databricks-workspace/`, `foundation/databricks.tf` | The two stacks of a Databricks project; the metastore, audit log delivery and each Databricks project's roles (type `databricks` in `config/projects.yaml`) |
@@ -597,7 +615,7 @@ Every statement is a deny matched on `aws:PrincipalArn`, so it grants nothing: i
 ## Projects registry
 
 `config/projects.yaml` is the one place a project is onboarded: every site, bot,
-research project, Databricks workspace and mirror. Projects are grouped by the GitHub
+research project, Databricks workspace, mirror and private site. Projects are grouped by the GitHub
 account that owns their repository, an organization or a user, which states its
 numeric ID once:
 
@@ -608,7 +626,7 @@ projects:
     projects:
       braveheart-trainer:            # the key: kebab-case, unique across owners
         description: The trainer for Braveheart's NNUE nets, with bullet on GPU instances
-        type: research               # site, bot, research, databricks or mirror
+        type: research               # site, bot, research, databricks, mirror or private-site
         repository: braveheart-trainer
         repository_id: "<repository-id>"  # gh api repos/<owner>/<repo> --jq .id
         # trust_name_subject: true       # only while it still issues GitHub's name subject form
@@ -628,7 +646,8 @@ projects:
 | `bot` | the bot stack's roles, a release role included (`bots.tf`) |
 | `research` | the bot stack's roles without a release role, with `compute/*` instead of `container/*` (`bots.tf`) |
 | `databricks` | Databricks plan and apply roles (`databricks.tf`); needs its `databricks` entry |
-| `mirror` | a mirror bucket, a plan role and a sync role, and no stack (`mirrors.tf`); may have a `mirror` entry |
+| `mirror` | a mirror bucket, a plan role and a sync role, and no stack (`mirrors.tf`); may have a `mirror` entry, whose `readers` grant private sites its folders |
+| `private-site` | a bucket, a distribution with an edge function, a sync role and its group in the platform's user pool, and no stack (`private-sites.tf`, `sign-in.tf`); needs `domain` and `sign_in` |
 
 The rest of an entry is the project's central guardrails, reviewed here:
 `instance_types`, `task_profiles`, `datasets` and `max_run_cost_usd` for a bot
@@ -636,7 +655,7 @@ or research project ([guide](docs/research-projects.md#central-guardrails)),
 and `databricks` for a Databricks project
 ([guide](docs/databricks.md#onboarding-a-project)). The CLI refuses an entry
 that does not fit its type: a site needs a `domain` and has no task or dataset
-guardrails, only a site has a domain, and only a Databricks project has a
+guardrails, only a site or a private site has a domain, and only a Databricks project has a
 `databricks` entry. Keys are lowercase kebab-case and unique across owners.
 
 The foundation reads the file as `local.registry` (`config.tf`), and
@@ -739,8 +758,8 @@ assumes none of them.
 
 | Role | Trusted for | Permissions |
 | --- | --- | --- |
-| `jaws-infra-ci-plan` | `pull_request` | `tfstate/read` (this stack's state key, write of its `.tflock` only), `foundation/read` |
-| `jaws-infra-ci-apply` | `environment:prod`, `environment:prod-rollout` | `tfstate/write`, `foundation/read`, `foundation/manage`: everything needed to manage this stack, see below; `ecr/push` for the infra CLI image; `ecr-public/pull` for a hub release's base pulls from ECR Public |
+| `jaws-infra-ci-plan` | `pull_request` | `tfstate/read` (this stack's state key, write of its `.tflock` only), `foundation/read`; `private-site/read` where the apply role has room for its pair (the room rule, below) |
+| `jaws-infra-ci-apply` | `environment:prod`, `environment:prod-rollout` | `tfstate/write`, `foundation/read`, `foundation/manage`: everything needed to manage this stack, see below; `ecr/push` for the infra CLI image; `ecr-public/pull` for a hub release's base pulls from ECR Public; `private-site/read` and `private-site/manage` for the private sites and the sign-in pool, when it has room: IAM attaches at most ten managed policies to a role, so beside a hub the old CLI image's repository (`ecr.repository`) leaves nine and the pair is not attached, and a private site then fails the plan naming `ecr.repository` ([docs/private-sites.md](docs/private-sites.md#onboarding-in-order)) |
 | `jaws-monitoring-ci-plan` | `pull_request` | `tfstate/read` (the monitoring stack's state key), `monitoring/read`, `compute/read` |
 | `jaws-monitoring-ci-apply` | `environment:prod`, `environment:prod-rollout` | `tfstate/write`, `monitoring/read`, `monitoring/node`, `monitoring/config`, `monitoring/functions`, `monitoring/backup` (the `jaws-monitoring` stack, its Grafana record, and with a domain `monitoring/off-hours-page`: the certificate's validation CNAME `_*.<domain>` and the `Project`-tagged ACM certificate, CloudFront distribution and function; nothing else in the zone), `compute/read`, `compute/manage` (its VPC) |
 
@@ -748,7 +767,7 @@ assumes none of them.
 
 The policies come from the library's `ci-policies` catalog, whose README holds the full policy text and justification. In short, the apply role is the highest-privilege identity in the setup because it creates IAM roles, and it is constrained so that a compromised `prod` environment cannot reach beyond the `jaws-*` namespace:
 
-- IAM actions are limited to roles and policies named `jaws-*`. It cannot touch any other principal, and it cannot modify the shared GitHub OIDC provider. The one exception is the account's EC2 Spot service-linked role (`AWSServiceRoleForEC2Spot`), in an account with a task runner: the apply role may create it (`iam:CreateServiceLinkedRole`, only for `spot.amazonaws.com`) and tag it, and the plan role may read it. Neither may delete it. EC2 needs the role before the first Spot launch in an account, and a task launch role must not be able to create it.
+- IAM actions are limited to roles and policies named `jaws-*`. It cannot touch any other principal, and it cannot modify the shared GitHub OIDC provider. The exceptions are service-linked roles, which IAM names itself. The account's EC2 Spot service-linked role (`AWSServiceRoleForEC2Spot`), in an account with a task runner: the apply role may create it (`iam:CreateServiceLinkedRole`, only for `spot.amazonaws.com`) and tag it, and the plan role may read it. With the private-site grants, the apply role may also create the two Lambda@Edge service-linked roles, which CloudFront creates as the caller when a distribution first takes an edge function (only for `replicator.lambda.amazonaws.com` and `logger.cloudfront.amazonaws.com`). Neither role may delete any of them. EC2 needs the role before the first Spot launch in an account, and a task launch role must not be able to create it.
 - `iam:AttachRolePolicy` only accepts a `jaws-*` customer-managed policy, so it cannot hand out `AdministratorAccess` to a role it creates. It can still edit the inline and customer-managed policies of `jaws-*` roles, itself included, so treat a compromise of `prod` as a compromise of the account.
 - S3 access is limited to the state bucket's configuration (no `DeleteBucket`) and to the `jaws-*` buckets themselves, never their objects. The state bucket matches that pattern, so object access would have exposed every project's state; the role reaches only this stack's own state through `tfstate/write`.
 - Route 53 access is limited to the platform's zone, for example `example.com`. It cannot create or delete zones.

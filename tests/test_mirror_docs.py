@@ -51,3 +51,18 @@ def test_the_docs_workflows_call_the_hub_at_live_with_the_grants_the_jobs_need()
         "contents": "read",
         "id-token": "write",
     }
+
+
+def test_the_docs_readers_load_as_a_mirror_s_readers() -> None:
+    sections = [b["mirror"] for b in _yaml_blocks() if "mirror" in b and "project" not in b]
+    assert sections, "docs/mirrors.md shows a readers sample"
+    entry = OnboardedProject.model_validate(
+        {
+            "description": "d",
+            "type": "mirror",
+            "repository": "handbook",
+            "repository_id": "1",
+            "mirror": sections[0],
+        }
+    )
+    assert entry.mirror is not None and "internal" in entry.mirror.readers
