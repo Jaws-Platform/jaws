@@ -713,7 +713,7 @@ The platform's roles trust the repositories in `platform.repositories` (`config/
 - `Monitoring stack validate, tflint, test` (`monitoring/`, against mock providers)
 - `Identity stack validate, tflint, test` (`identity/`, against a mock provider)
 
-Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release. Each Terraform job caches its providers (`TF_PLUGIN_CACHE_DIR`), and the roots' test plans run in parallel: each `run` block plans in a state of its own (`state_key`) under `test { parallel = true }`, except `identity/`, whose applies run in order.
+Every `terraform init` goes through `.github/actions/terraform-init`, which retries the registry's few-minute lag after a library release. The roots' test plans run in parallel: each `run` block plans in a state of its own (`state_key`) under `test { parallel = true }`, except `identity/`, whose applies run in order.
 
 **Releases and the public image** (`.github/workflows/release-please.yml`, on push to `main`):
 
