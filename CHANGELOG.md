@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.0](https://github.com/Jaws-Platform/jaws/compare/v0.93.0...v0.94.0) (2026-12-02)
+
+
+### Features
+
+* **workflows:** run a hub release's jobs after its apply in prod-rollout ([#402](https://github.com/Jaws-Platform/jaws/issues/402)) ([b8bd290](https://github.com/Jaws-Platform/jaws/commit/b8bd2908462d7befb064c0855a714ec0f7d605d7))
+
 ## [0.93.0](https://github.com/Jaws-Platform/jaws/compare/v0.92.0...v0.93.0) (2026-12-02)
 
 
