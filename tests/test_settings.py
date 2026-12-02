@@ -1221,6 +1221,16 @@ def test_the_monitoring_section_loads() -> None:
     assert cost.budgets.total == 100
     assert (cost.budgets.projects, cost.budgets.accounts) == ({}, {})
     assert cost.anomaly_floor_usd == 2
+    guardrails = cost.guardrails
+    assert guardrails is not None
+    assert guardrails.emails == ("billing@example.com",)
+    assert guardrails.daily_usd == 60
+    # Everything else keeps its default: on, but sustained_vcpus, which is off.
+    assert (guardrails.budgets, guardrails.anomaly_detection) == (True, True)
+    assert (guardrails.task_sweep, guardrails.unaccounted_instances) == (True, True)
+    assert guardrails.sustained_vcpus is None
+    # The AWS Budget's amount: the AWS provider budget, over the total.
+    assert cost.aws_budget_usd == 80
     slack = monitoring.slack
     assert slack is not None
     assert slack.channels == {
@@ -1318,6 +1328,21 @@ def _both(*edits: Any) -> Any:
         (_both(_set("cost.databricks", False), _set("cost.budgets.providers", {"databricks": 50})),
          r"monitoring\.cost\.budgets\.providers\.databricks.*monitoring\.cost\.databricks"),
         (_set("cost.anomaly_floor_usd", -1), r"monitoring\.cost\.anomaly_floor_usd"),
+        # The guardrails: someone to email, an AWS budget to set the AWS Budget to.
+        (_drop("cost.guardrails.emails"), r"monitoring\.cost\.guardrails\.emails"),
+        (_set("cost.guardrails.emails", []), r"monitoring\.cost\.guardrails\.emails"),
+        (_set("cost.guardrails.emails", ["not-an-address"]),
+         r"monitoring\.cost\.guardrails\.emails"),
+        (_set("cost.guardrails.daily_usd", 0), r"monitoring\.cost\.guardrails\.daily_usd"),
+        (_set("cost.guardrails.budgets", "yes"), r"monitoring\.cost\.guardrails\.budgets"),
+        (_set("cost.guardrails.sustained_vcpus", {"vcpus": 0}),
+         r"monitoring\.cost\.guardrails\.sustained_vcpus\.vcpus"),
+        (_set("cost.guardrails.sustained_vcpus", {"hours": 8}),
+         r"monitoring\.cost\.guardrails\.sustained_vcpus\.vcpus"),
+        (_set("cost.guardrails.budget_actions", True),
+         r"monitoring\.cost\.guardrails\.budget_actions"),
+        (_set("cost.budgets", {"providers": {"databricks": 20}}),
+         r"guardrails\.budgets needs an AWS budget"),
         (_set("cost.bucket", "Jaws_Billing"), r"monitoring\.cost\.bucket"),
         (_set("cost.bucket", "jb"), r"monitoring\.cost\.bucket"),
         (_both(_set("cost.aws", False), _set("cost.databricks", False)),
@@ -1360,7 +1385,10 @@ def _both(*edits: Any) -> Any:
         "unknown-area", "channel-outside-prefix", "channel-relative", "channel-name",
         "no-channels", "zero-budget", "negative-budget", "zero-project-budget",
         "negative-account-budget", "zero-provider-budget", "unknown-provider-budget",
-        "budget-for-provider-off", "negative-floor", "bucket-name", "bucket-too-short",
+        "budget-for-provider-off", "negative-floor", "guardrails-no-emails",
+        "guardrails-empty-emails", "guardrails-bad-email", "guardrails-zero-daily",
+        "guardrails-budgets-not-bool", "guardrails-zero-vcpus", "guardrails-vcpus-missing",
+        "guardrails-unknown-key", "guardrails-no-aws-budget", "bucket-name", "bucket-too-short",
         "no-provider", "ami-id", "ami-x86", "ami-not-al2023", "not-graviton",
         "domain-outside-zone", "unknown-threshold", "threshold-missing-critical",
         "threshold-warning-only", "budget-spent-warning-at-critical",
@@ -1399,13 +1427,23 @@ def test_bad_monitoring_config_names_its_key(tmp_path: Path, edit: Any, key: str
         _set("alerts", {"budget_forecast": False, "untagged_new": True, "cpu": False}),
         _set("alerts", {}),
         _set("alerts", {"cpu_credits": True}),
+        _drop("cost.guardrails"),
+        _set("cost.guardrails.sustained_vcpus", {"vcpus": 64}),
+        _set("cost.guardrails.sustained_vcpus", {"vcpus": 64, "hours": 12}),
+        _both(_set("cost.budgets", {"providers": {"databricks": 20}}),
+              _set("cost.guardrails.budgets", False)),
+        _both(_set("cost.budgets", {"total": 300}), _drop("cost.guardrails.daily_usd")),
+        _set("cost.guardrails", {"emails": ["a@example.com"], "budgets": False,
+                                 "anomaly_detection": False, "task_sweep": False,
+                                 "unaccounted_instances": False}),
     ],
     ids=[
         "always-on", "no-slack", "host-only", "private", "cost-on-host", "weekdays",
         "midnight-start", "utc", "project-budget", "account-budget", "zero-floor",
         "thresholds", "other-graviton", "provider-budgets", "providers-without-total",
         "provider-budget-of-a-provider-on", "budget-levels", "alerts-off", "no-alerts",
-        "credit-alert-on",
+        "credit-alert-on", "no-guardrails", "sustained-vcpus", "sustained-vcpus-hours",
+        "no-aws-budget-without-budgets", "total-as-aws-budget", "guardrails-all-off",
     ],
 )  # fmt: skip
 def test_good_monitoring_config_loads(tmp_path: Path, edit: Any) -> None:

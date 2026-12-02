@@ -106,6 +106,24 @@ def _private_node(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _no_guardrails(config: dict[str, Any]) -> dict[str, Any]:
+    """No monitoring.cost.guardrails: no AWS Budget, anomaly monitor or guard."""
+    config["monitoring"]["cost"].pop("guardrails")
+    return config
+
+
+def _guardrails_tuned(config: dict[str, Any]) -> dict[str, Any]:
+    """Guardrails with the budget off, sustained_vcpus on at its default hours,
+    and the node's budget levels and forecast alert changed."""
+    monitoring = config["monitoring"]
+    monitoring["cost"]["guardrails"].update(
+        {"budgets": False, "anomaly_detection": False, "sustained_vcpus": {"vcpus": 64}}
+    )
+    monitoring["thresholds"] = {"budget_spent_percent": {"warning": 90, "critical": 120}}
+    monitoring.pop("alerts")
+    return config
+
+
 def _no_email(config: dict[str, Any]) -> dict[str, Any]:
     """No email section: no mail records in the zone and no email roles."""
     config.pop("email")
@@ -272,6 +290,8 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "no-access.yaml": _no_access,
     "no-monitoring.yaml": _no_monitoring,
     "private-node.yaml": _private_node,
+    "no-guardrails.yaml": _no_guardrails,
+    "guardrails-tuned.yaml": _guardrails_tuned,
     "no-email.yaml": _no_email,
     "email-senders.yaml": _email_senders,
     "email-duplicate-apex.yaml": _email_duplicate_apex,

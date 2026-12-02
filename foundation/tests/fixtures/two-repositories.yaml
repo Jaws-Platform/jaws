@@ -196,6 +196,10 @@ monitoring:
         aws: 80
         databricks: 20
     anomaly_floor_usd: 2
+    guardrails:
+      emails:
+      - billing@example.com
+      daily_usd: 60
   slack:
     channels:
       platform: /jaws/monitoring/slack/platform

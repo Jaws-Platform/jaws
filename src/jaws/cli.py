@@ -2200,10 +2200,11 @@ def task_sweep(
     ctx: typer.Context,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="List, terminate nothing.")] = False,
 ) -> None:
-    """Terminate task instances past their MaxLifetimeHours. Run by hand: leaks are
-    normally impossible (the CLI, the workflow's cleanup step and the instance's
-    own shutdown all terminate), so there is no scheduled sweeper. Each instance
-    it terminates gets a `swept` run record."""
+    """Terminate task instances past their MaxLifetimeHours, by hand. Leaks are
+    rare (the CLI, the workflow's cleanup step and the instance's own shutdown
+    all terminate), and with monitoring.cost.guardrails the guardrails' guard
+    sweeps every 5 minutes as well. Each instance it terminates gets a `swept`
+    run record."""
 
     def body(run: Run) -> None:
         project = _cleanup_project(run)
