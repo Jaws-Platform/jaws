@@ -60,9 +60,10 @@ projects:
   `max_run_cost_usd`, `databricks` or `mirror`.
 - `domain` is in the platform's zone and differs from every other project's domain,
   from the monitoring domain and from `sign-in.<zone>`. It may not sit under a public
-  site's `*.preview.<domain>`, whose CI roles may rewrite those records. With a
-  private site on the platform, no project and no monitoring node may take
-  `sign-in.<zone>`.
+  site's `*.preview.<domain>`, nor under a public site's own domain unless that site
+  is at the zone's apex, since that site's CI roles may rewrite those records (see
+  [Who can do what](#who-can-do-what)). With a private site on the platform, no project
+  and no monitoring node may take `sign-in.<zone>`.
 - `sign_in.users` names keys of `aws.access.users` ([identity.md](identity.md)), which
   hold each person's name and email. A user who is not there, or none at all, is an
   error, and a platform with a private site needs an `aws.access` section. A user
@@ -256,10 +257,15 @@ close from inside Jaws:
   distribution's aliases, origins and settings, never an object. It uses that to find
   its own. `CreateInvalidation` stays pinned to the site's exact distribution ARN, so
   a wrong match could never invalidate another site.
-- **An apex site's CI roles can rewrite other projects' ACM validation records.** A
-  public site at the zone's apex has CI roles that may write `_*.<apex>` records, which
-  is where every certificate's validation record in the zone lives. It is an open
-  owner decision: [Jaws-Platform/jaws#418](https://github.com/Jaws-Platform/jaws/issues/418).
+- **A public site's CI roles may rewrite the ACM validation records under its
+  domain.** `static-site/deploy` lets them write `_*.<site domain>`, which matches the
+  validation record of every certificate for a name under that domain. So the registry
+  refuses a private site under a public site's domain, such as
+  `internal.guitar.example.com` beside a site at `guitar.example.com`, naming both
+  projects. A site at the zone's apex is exempt: its roles may write `_*.<apex>`, where
+  every certificate's validation record in the zone lives, so refusing would refuse
+  every private site. That case is an open owner decision:
+  [Jaws-Platform/jaws#418](https://github.com/Jaws-Platform/jaws/issues/418).
 - **HTML or SVG in a granted mirror folder runs on the site's own origin.** CloudFront
   serves it at `https://<domain>/files/<mirror>/<folder>`, so a script in it runs with
   the signed-in visitor's session and can read every other folder granted to the site.

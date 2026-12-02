@@ -647,6 +647,11 @@ def test_sign_in_users_are_access_users(tmp_path: Path, edit: Any, message: str)
             "docs.preview.guitar.example.com",
             r"is under preview\.guitar\.example\.com, .*guitar-knowledge-base",
         ),
+        (
+            "internal.guitar.example.com",
+            r"is under guitar\.example\.com, the site guitar-knowledge-base's domain, whose CI "
+            r"roles may write _\*\.guitar\.example\.com .*validation record.*jaws#418",
+        ),
     ],
     ids=[
         "outside-the-zone",
@@ -655,6 +660,7 @@ def test_sign_in_users_are_access_users(tmp_path: Path, edit: Any, message: str)
         "monitoring",
         "a-site-s-preview-name",
         "under-a-site-s-preview-name",
+        "under-a-site-s-domain",
     ],
 )
 def test_a_private_site_s_domain_is_its_own(tmp_path: Path, domain: str, reason: str) -> None:
@@ -665,6 +671,15 @@ def test_a_private_site_s_domain_is_its_own(tmp_path: Path, domain: str, reason:
         ConfigError, match=rf"private site internal: domain {re.escape(domain)} {reason}"
     ):
         _load_raw(tmp_path, raw)
+
+
+def test_a_private_site_may_sit_under_a_site_at_the_apex(tmp_path: Path) -> None:
+    """The apex site's CI roles may write _*.<zone>, every validation record in the zone,
+    so refusing would refuse every private site: an open decision, Jaws-Platform/jaws#418."""
+    raw = repo_config()
+    assert project_entry(raw, "main-site")["domain"] == raw["dns"]["zone"] == "example.com"
+    assert project_entry(raw, "internal")["domain"] == "internal.example.com"
+    assert _load_raw(tmp_path, raw).projects["internal"].domain == "internal.example.com"
 
 
 @pytest.mark.parametrize(

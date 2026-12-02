@@ -1939,6 +1939,16 @@ class Settings(_Section):
                         f"{where} is under preview.{project.domain}, whose records the site "
                         f"{other}'s CI roles may rewrite"
                     )
+                if project.domain != zone and domain.endswith(f".{project.domain}"):
+                    # static-site/deploy grants the site's CI roles _*.<its domain>, which
+                    # holds this site's validation record, _<token>.<domain>. A site at the
+                    # apex would refuse every private site: Jaws-Platform/jaws#418.
+                    raise ValueError(
+                        f"{where} is under {project.domain}, the site {other}'s domain, whose "
+                        f"CI roles may write _*.{project.domain} and so rewrite this site's "
+                        "certificate validation record. Only a site at the zone's apex is "
+                        "exempt, an open decision: Jaws-Platform/jaws#418"
+                    )
             if domain == monitoring:
                 raise ValueError(f"{where} is monitoring.domain too")
             function = f"{name_root}-{key}-sign-in"
