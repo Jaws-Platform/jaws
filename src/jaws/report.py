@@ -211,11 +211,20 @@ def _plan_alert(
     subject: str,
     applied_by: str | None = None,
     release: bool = False,
+    rollback: bool = False,
 ) -> list[str]:
     """`applied_by` names the manual workflow that applies the stack (bot stacks);
     without it, merging the pull request applies it (sites, foundation), or for a
-    `release`, approving the release does (a hub release's plan before its approval)."""
+    `release`, approving the release does (a hub release's plan before its approval).
+    A `rollback`'s plan is the rolled-back-to build's before the rollback's approval: the
+    rollback applies nothing, but the next apply with that build would."""
     act = "Approving this release" if release else "Merging this pull request"
+    if exit_code == PLAN_NO_CHANGES and rollback:
+        return _alert(
+            "NOTE",
+            f"**No changes.** The infrastructure of `{subject}` already matches the release "
+            "this rolls back to: no apply with its build would touch it.",
+        )
     if exit_code == PLAN_NO_CHANGES and release:
         return _alert(
             "NOTE",
@@ -244,13 +253,30 @@ def _plan_alert(
         what = (
             "This plan only updates Terraform outputs; no resources change."
             if summary.outputs_changed
-            else f"Review the plan output below before {'approving' if release else 'merging'}."
+            else "Review the plan output below before "
+            + ("approving." if release or rollback else "merging.")
         )
         return _alert("WARNING", f"**Changes pending.** {what}")
     counts = (
         f"**{summary.add}** to add, **{summary.change}** to change, "
         f"**{summary.destroy}** to destroy"
     )
+    if rollback:
+        lead = (
+            "Rolling back changes nothing in AWS by itself, but the next apply with this build "
+            "(the sweep, or a by-hand apply) would"
+        )
+        if summary.destructive:
+            return _alert(
+                "CAUTION",
+                f"**Destructive changes pending.** {lead} destroy or replace "
+                f"{_plural(summary.destroy or 0, 'resource')} of `{subject}`: {counts}. "
+                "Check every 🗑️ and ♻️ row below before approving.",
+            )
+        return _alert(
+            "WARNING",
+            f"**Changes pending.** {lead} change the infrastructure of `{subject}`: {counts}.",
+        )
     if applied_by:
         manual = (
             f" Merging this pull request alone changes nothing: `{subject}` is applied by "
@@ -294,6 +320,7 @@ def plan_comment(
     *,
     brand: BrandSection,
     release: bool = False,
+    rollback: bool = False,
 ) -> str:
     """The sticky plan comment. `max_bytes` bounds the whole comment. `applied_by`
     names the manual workflow for stacks that merging does not apply. A `release`'s is
@@ -301,7 +328,7 @@ def plan_comment(
     summary = parse_plan(plan_text)
     failed = exit_code not in (PLAN_NO_CHANGES, PLAN_CHANGES)
     head = _header("Terraform plan", subject, brand) + _plan_alert(
-        exit_code, summary, subject, applied_by, release
+        exit_code, summary, subject, applied_by, release, rollback
     )
     if exit_code == PLAN_CHANGES and summary.add is not None:
         head += _counts_table(summary)
@@ -311,7 +338,13 @@ def plan_comment(
     title = "Terraform output" if failed else "Full plan output"
     head += [f"{details}<summary>📄 {title}</summary>", ""]
     truncated_note = "_Plan output truncated to its tail; the full plan is in the run's artifacts._"
-    note = "Planned before the release's approval" if release else "Updated on every push"
+    note = (
+        "Planned before the release's approval"
+        if release
+        else "Planned before the rollback's approval"
+        if rollback
+        else "Updated on every push"
+    )
     tail = ["```", "", "</details>", "", *_footer(provenance, brand, note), ""]
 
     fixed = "\n".join([*head, truncated_note, "", "```hcl", *tail]).encode("utf-8")

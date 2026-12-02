@@ -3239,11 +3239,23 @@ def platform_plan(
             "output `fingerprint`, for `platform apply --expect-fingerprint`. Applies nothing.",
         ),
     ] = False,
+    rollback: Annotated[
+        bool,
+        typer.Option(
+            "--rollback",
+            help="A hub rollback's preview before its prod approval, run with the build it "
+            "rolls back to: put the whole plan in the step summary, worded for what the next "
+            "apply with that build would do. Applies nothing.",
+        ),
+    ] = False,
 ) -> None:
     """Plan one of the platform's stacks as its plan role and write the plan comment."""
     # Filled once the secret is loaded: everything the logger writes from then on
     # (Terraform's output, the final error) is masked, as in `databricks doctor`.
     secrets: list[str] = []
+
+    if release and rollback:
+        raise typer.BadParameter("--release and --rollback are two different plans: pass one")
 
     def body(run: Run) -> None:
         data_access = name == "data-access"
@@ -3283,6 +3295,7 @@ def platform_plan(
             comment_suffix=summary,
             record_check=record_check,
             release=release,
+            rollback=rollback,
         )
 
     run: Run = ctx.obj

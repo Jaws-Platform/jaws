@@ -770,3 +770,51 @@ def test_the_apply_with_no_changes_left_applies_nothing_whatever_was_approved(
     assert result.exit_code == 0, result.output
     assert [c.split()[0] for c in _calls(fake_terraform)] == ["init", "plan"]
     assert _outputs(work) == ["result=no-changes"]
+
+
+# -- a rollback's preview: the rolled-back-to build's plan, before the rollback's approval ----
+
+
+def _changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, summary: str) -> None:
+    monkeypatch.setenv("FAKE_TF_PLAN_EXIT", "2")
+    monkeypatch.setenv("FAKE_TF_PLAN_SUMMARY", summary)
+
+
+def test_a_rollback_plan_says_the_rollback_applies_nothing(
+    work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _changes(tmp_path, monkeypatch, "1 to add, 0 to change, 0 to destroy.")
+    with _as_role("jaws-monitoring-ci-plan"):
+        result = _platform(work, "plan", "monitoring", "--rollback")
+    assert result.exit_code == 0, result.output
+    assert not any(c.startswith("apply") for c in _calls(fake_terraform))
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "Rolling back changes nothing in AWS by itself" in comment
+    assert "the next apply with this build" in comment
+    assert "Merging" not in comment and "Approving this release" not in comment
+    assert "Planned before the rollback's approval" in comment
+    assert comment.strip() in _summary(work), "the whole plan is on the run's page"
+    assert _outputs(work) == ["result=changes", "changes=true"], "a rollback has no fingerprint"
+
+
+def test_a_destructive_rollback_plan_is_a_caution(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _changes(tmp_path, monkeypatch, "0 to add, 0 to change, 2 to destroy.")
+    with _as_role("jaws-monitoring-ci-plan"):
+        assert _platform(work, "plan", "monitoring", "--rollback").exit_code == 0
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "> [!CAUTION]" in comment and "destroy or replace 2 resources" in comment
+
+
+def test_a_rollback_plan_without_changes_says_so(work: Path) -> None:
+    with _as_role("jaws-monitoring-ci-plan"):
+        assert _platform(work, "plan", "monitoring", "--rollback").exit_code == 0
+    assert "already matches the release this rolls back to" in _summary(work)
+
+
+def test_a_plan_is_a_release_s_or_a_rollback_s_never_both(work: Path, fake_terraform: Path) -> None:
+    with _as_role("jaws-monitoring-ci-plan"):
+        result = _platform(work, "plan", "monitoring", "--release", "--rollback")
+    assert result.exit_code == 2, result.output
+    assert not fake_terraform.exists() or _calls(fake_terraform) == []
