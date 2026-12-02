@@ -2,15 +2,18 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
 
 # One run per PR at a time, and none cancelled once it runs. jaws's own CI
 # takes no state lock (its stack plans run against mock providers), but no
 # workflow here cancels a run in progress (ruling 20, tests/test_workflow_roles.py):
 # a hub's plans, which run jaws's reusable workflows, hold their stacks' state
-# locks. Here it means a new push or edit waits for the running run, whose
+# locks. Here it means a new push waits for the running run, whose
 # checks then report on its commit rather than as cancelled. GitHub keeps one
-# pending run per group and drops the older, which never started.
+# pending run per group and drops the older, which never started. It runs on
+# no `edited`: a title or description edit would run every job again, and only
+# the PR title check reads the title, so that check has its own workflow
+# (pr-title.yml).
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -54,26 +57,6 @@ jobs:
       - name: Unit test the commitlint rules and the scopes, and check the fixtures
         run: npm run test:commitlint
 
-  pr-title:
-    name: PR title
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # Squash merges use the PR title as the commit message, so it goes
-      # through the same commitlint config as a commit: type, scope, case and
-      # length. Dependabot's `chore(deps): Bump ...` titles pass as they are.
-      - name: Lint the title as a commit header
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | npx commitlint --verbose
-
   terraform-static:
     name: Terraform fmt, validate, tflint
     runs-on: ubuntu-latest
@@ -90,21 +73,34 @@ jobs:
       - name: terraform fmt -check
         run: terraform fmt -check -recursive -diff
         working-directory: .
+      # A provider cache per job, so `terraform init` stops downloading every provider
+      # on every run (the aws provider alone is ~170 MB). Every Terraform job of this
+      # workflow repeats these two steps through the YAML aliases below.
+      - &terraform-plugin-cache-dir
+        name: Terraform provider cache directory
+        working-directory: .
+        run: |
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugin-cache" >> "$GITHUB_ENV"
+          # The lock files hold each platform's zh: hash but an h1: hash for one
+          # platform only, not linux_amd64, and Terraform takes a provider from the
+          # cache only when the lock file holds its h1: hash. Without this it would
+          # download every provider again. The cache holds only what Terraform itself
+          # downloaded and checked against the lock file's zh: hashes, in a run of
+          # this same pull request or of its base branch.
+          echo "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
+      - &terraform-plugin-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: tf-plugins-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: tf-plugins-${{ runner.os }}-${{ github.job }}-
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
           args: -backend=false
       - name: terraform validate
         run: terraform validate -no-color
-      - name: terraform test (mock providers, no credentials)
-        run: terraform test -no-color
-      # The onboarded-dataset registry (datasets/), derived as access.py derives
-      # it: both are tested against tests/fixtures/datasets-expected.json.
-      - name: terraform test (foundation/registry)
-        working-directory: foundation/registry
-        run: |
-          terraform init -backend=false -input=false -no-color
-          terraform test -no-color
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: latest
@@ -117,6 +113,39 @@ jobs:
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --recursive
+
+  foundation-tests:
+    # The foundation's and the registry's test plans, against mock providers and
+    # without credentials. A job of their own, so fmt, validate and tflint report
+    # without waiting for them. Each run block plans in its own state and they
+    # run side by side (`test { parallel = true }`).
+    name: Foundation tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: foundation
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
+      - name: terraform init (no backend)
+        uses: ./.github/actions/terraform-init
+        with:
+          args: -backend=false
+      - name: terraform test (mock providers, no credentials)
+        run: terraform test -no-color
+      # The onboarded-dataset registry (datasets/), derived as access.py derives
+      # it: both are tested against tests/fixtures/datasets-expected.json.
+      - name: terraform test (foundation/registry)
+        working-directory: foundation/registry
+        run: |
+          terraform init -backend=false -input=false -no-color
+          terraform test -no-color
 
   python:
     name: Python lint, types, tests
@@ -147,6 +176,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -181,6 +212,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -188,8 +221,6 @@ jobs:
           working-directory: data-access
       - name: terraform validate
         run: terraform validate -no-color
-      - name: terraform test (mock providers, no credentials)
-        run: terraform test -no-color
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: latest
@@ -199,7 +230,8 @@ jobs:
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
-
+      - name: terraform test (mock providers, no credentials)
+        run: terraform test -no-color
   monitoring-stack:
     # The monitoring stack (monitoring/): validated, linted and tested against
     # mock providers here. A hub plans it, and the hub's release applies it
@@ -216,6 +248,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -223,8 +257,6 @@ jobs:
           working-directory: monitoring
       - name: terraform validate
         run: terraform validate -no-color
-      - name: terraform test (mock providers, no credentials)
-        run: terraform test -no-color
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: latest
@@ -235,7 +267,8 @@ jobs:
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
-
+      - name: terraform test (mock providers, no credentials)
+        run: terraform test -no-color
   identity-stack:
     # The identity stack (identity/): Identity Center users, permission sets and
     # grants, and its own owners-only state bucket, in the management account.
@@ -254,6 +287,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -261,8 +296,6 @@ jobs:
           working-directory: identity
       - name: terraform validate
         run: terraform validate -no-color
-      - name: terraform test (mock provider, no AWS credentials)
-        run: terraform test -no-color
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: latest
@@ -273,7 +306,8 @@ jobs:
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
-
+      - name: terraform test (mock provider, no AWS credentials)
+        run: terraform test -no-color
   release-infra-stack:
     # Jaws's release infrastructure (release-infra/), the owner's root in the
     # production account: the ECR Public repository and the role that publishes
@@ -291,6 +325,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -298,8 +334,6 @@ jobs:
           working-directory: release-infra
       - name: terraform validate
         run: terraform validate -no-color
-      - name: terraform test (mock provider, no AWS credentials)
-        run: terraform test -no-color
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: latest
@@ -309,7 +343,8 @@ jobs:
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
-
+      - name: terraform test (mock provider, no AWS credentials)
+        run: terraform test -no-color
   bot-stack:
     name: Bot stack validate, tflint
     runs-on: ubuntu-latest
@@ -323,6 +358,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -353,6 +390,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -383,6 +422,8 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.14"
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - name: terraform init (no backend)
         uses: ./.github/actions/terraform-init
         with:
@@ -414,6 +455,8 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      - *terraform-plugin-cache-dir
+      - *terraform-plugin-cache
       - run: uv sync --locked
       - run: scripts/test-stack-plans.sh
 

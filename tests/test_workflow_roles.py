@@ -101,6 +101,7 @@ def test_the_check_for_cancelling_reads_the_top_and_every_job() -> None:
 #: The group that holds a pull request's runs to one at a time.
 KEPT_GROUPS = {
     "ci.yml": "ci-${{ github.event.pull_request.number }}",
+    "pr-title.yml": "pr-title-${{ github.event.pull_request.number }}",
 }
 
 

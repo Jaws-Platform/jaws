@@ -54,6 +54,7 @@ ruleset='{
           { "context": "Commit messages" },
           { "context": "PR title" },
           { "context": "Terraform fmt, validate, tflint" },
+          { "context": "Foundation tests" },
           { "context": "Python lint, types, tests" },
           { "context": "Site stack validate, tflint" },
           { "context": "Image build and smoke test" },
