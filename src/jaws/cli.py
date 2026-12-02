@@ -36,6 +36,7 @@ from . import (
     databricks_auth,
     databricks_destroy,
     databricks_names,
+    fingerprints,
     github,
     identity,
     image,
@@ -2806,7 +2807,18 @@ def _refusal_error(planned: email_reconcile.EmailPlan, section: EmailSection) ->
 
 
 @email_app.command("plan")
-def email_plan(ctx: typer.Context) -> None:
+def email_plan(
+    ctx: typer.Context,
+    release: Annotated[
+        bool,
+        typer.Option(
+            "--release",
+            help="A hub release's plan before its prod approval: plan as the email apply "
+            "role, put the whole plan in the step summary and write its fingerprint as the "
+            "output `fingerprint`, for `email apply --expect-fingerprint`.",
+        ),
+    ] = False,
+) -> None:
     """Compare the section with the provider as the email plan role, and write the plan
     comment and `changes`. Writes nothing at the provider."""
     secrets: list[str] = []
@@ -2817,7 +2829,7 @@ def email_plan(ctx: typer.Context) -> None:
         error: str | None = None
         try:
             section = _email_section(run.settings)
-            provider = _email_ci_provider(run, "plan", secrets)
+            provider = _email_ci_provider(run, "apply" if release else "plan", secrets)
             planned = _email_plan(run, section, provider, secrets)
         except SitesError as exc:
             error = _masked_text(str(exc), secrets)
@@ -2836,6 +2848,7 @@ def email_plan(ctx: typer.Context) -> None:
                 run.settings.brand,
                 error,
                 section=section,
+                release=release,
             )
             (run.artifacts / EMAIL_COMMENT).write_text(_masked_text(comment, secrets))
             failed = planned is None or error is not None or bool(planned.refusals)
@@ -2843,6 +2856,10 @@ def email_plan(ctx: typer.Context) -> None:
             result = "failed" if failed else "changes" if changed else "no-changes"
             github.write_output("result", result)
             github.write_output("changes", "true" if changed else "false")
+            if release and planned is not None and not failed:
+                github.write_output("fingerprint", planned.fingerprint)
+            if release:
+                github.append_summary(_masked_text(comment, secrets))
             github.append_summary(
                 report.run_summary(
                     f"Email plan: {result}",
@@ -2864,7 +2881,17 @@ def email_plan(ctx: typer.Context) -> None:
 
 
 @email_app.command("apply")
-def email_apply(ctx: typer.Context) -> None:
+def email_apply(
+    ctx: typer.Context,
+    expect_fingerprint: Annotated[
+        str | None,
+        typer.Option(
+            "--expect-fingerprint",
+            help="The fingerprint `email plan --release` wrote for the plan the release's "
+            "reviewer approved. A plan with changes is applied only when it is that plan.",
+        ),
+    ] = None,
+) -> None:
     """Plan as the email apply role, refuse whatever the plan refuses, then make the
     changes in order: the domain, mailboxes, display names, aliases, enabled or disabled."""
     secrets: list[str] = []
@@ -2882,6 +2909,10 @@ def email_apply(ctx: typer.Context) -> None:
                     )
                 )
                 raise _refusal_error(planned, section)
+            if planned.has_changes:
+                fingerprints.check(
+                    expect_fingerprint, planned.fingerprint, f"the email of {section.domain}"
+                )
             with phase("apply"):
                 try:
                     done = email_reconcile.apply(planned, section, provider, run.logger)
@@ -3198,6 +3229,15 @@ def platform_plan(
             "that this branch drops must have no half of a handshake left.",
         ),
     ] = None,
+    release: Annotated[
+        bool,
+        typer.Option(
+            "--release",
+            help="A hub release's plan before its prod approval: plan as the stack's apply "
+            "role, put the whole plan in the step summary and write its fingerprint as the "
+            "output `fingerprint`, for `platform apply --expect-fingerprint`. Applies nothing.",
+        ),
+    ] = False,
 ) -> None:
     """Plan one of the platform's stacks as its plan role and write the plan comment."""
     # Filled once the secret is loaded: everything the logger writes from then on
@@ -3209,7 +3249,8 @@ def platform_plan(
         if data_access and _data_access_waits(run):
             return
         session = boto3.session.Session(region_name=databricks_names.REGION)
-        terraform = _platform_terraform(run, name, "plan", secrets, session)
+        role: Literal["plan", "apply"] = "apply" if release else "plan"
+        terraform = _platform_terraform(run, name, role, secrets, session)
         summary = _render_data_access(run, terraform, base_registry) if data_access else ""
         record_check = None
         if name == "foundation":
@@ -3241,6 +3282,7 @@ def platform_plan(
             secrets,
             comment_suffix=summary,
             record_check=record_check,
+            release=release,
         )
 
     run: Run = ctx.obj
@@ -3249,7 +3291,18 @@ def platform_plan(
 
 
 @platform_app.command("apply")
-def platform_apply(ctx: typer.Context, name: PlatformStackName) -> None:
+def platform_apply(
+    ctx: typer.Context,
+    name: PlatformStackName,
+    expect_fingerprint: Annotated[
+        str | None,
+        typer.Option(
+            "--expect-fingerprint",
+            help="The fingerprint `platform plan --release` wrote for the plan the release's "
+            "reviewer approved. A plan with changes is applied only when it is that plan.",
+        ),
+    ] = None,
+) -> None:
     """Plan one of the platform's stacks as its apply role, and apply the plan if it has changes.
 
     data-access is the sweep: it renders first, and its step summary says what it applied."""
@@ -3261,7 +3314,7 @@ def platform_apply(ctx: typer.Context, name: PlatformStackName) -> None:
             return
         terraform = _platform_terraform(run, name, "apply", secrets)
         if not data_access:
-            platform.apply(terraform, tool_version())
+            platform.apply(terraform, tool_version(), expected=expect_fingerprint)
             return
         summary: str | None = None  # not rendered yet: a failed render has none to show
         try:

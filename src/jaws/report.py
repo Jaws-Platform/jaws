@@ -206,10 +206,22 @@ def _plural(count: int, noun: str) -> str:
 
 
 def _plan_alert(
-    exit_code: int, summary: PlanSummary, subject: str, applied_by: str | None = None
+    exit_code: int,
+    summary: PlanSummary,
+    subject: str,
+    applied_by: str | None = None,
+    release: bool = False,
 ) -> list[str]:
     """`applied_by` names the manual workflow that applies the stack (bot stacks);
-    without it, merging the pull request applies it (sites, foundation)."""
+    without it, merging the pull request applies it (sites, foundation), or for a
+    `release`, approving the release does (a hub release's plan before its approval)."""
+    act = "Approving this release" if release else "Merging this pull request"
+    if exit_code == PLAN_NO_CHANGES and release:
+        return _alert(
+            "NOTE",
+            f"**No changes.** The infrastructure of `{subject}` already matches this release. "
+            "Approving it will not touch it.",
+        )
     if exit_code == PLAN_NO_CHANGES:
         if applied_by:
             return _alert(
@@ -232,7 +244,7 @@ def _plan_alert(
         what = (
             "This plan only updates Terraform outputs; no resources change."
             if summary.outputs_changed
-            else "Review the plan output below before merging."
+            else f"Review the plan output below before {'approving' if release else 'merging'}."
         )
         return _alert("WARNING", f"**Changes pending.** {what}")
     counts = (
@@ -259,14 +271,13 @@ def _plan_alert(
     if summary.destructive:
         return _alert(
             "CAUTION",
-            f"**Destructive changes pending.** Merging this pull request will destroy or "
+            f"**Destructive changes pending.** {act} will destroy or "
             f"replace {_plural(summary.destroy or 0, 'resource')} of `{subject}`: {counts}. "
             "Check every 🗑️ and ♻️ row below before approving.",
         )
     return _alert(
         "WARNING",
-        f"**Changes pending.** Merging this pull request will change the infrastructure "
-        f"of `{subject}`: {counts}.",
+        f"**Changes pending.** {act} will change the infrastructure of `{subject}`: {counts}.",
     )
 
 
@@ -282,13 +293,15 @@ def plan_comment(
     applied_by: str | None = None,
     *,
     brand: BrandSection,
+    release: bool = False,
 ) -> str:
     """The sticky plan comment. `max_bytes` bounds the whole comment. `applied_by`
-    names the manual workflow for stacks that merging does not apply."""
+    names the manual workflow for stacks that merging does not apply. A `release`'s is
+    the plan a hub's release shows before its prod approval, worded for that approval."""
     summary = parse_plan(plan_text)
     failed = exit_code not in (PLAN_NO_CHANGES, PLAN_CHANGES)
     head = _header("Terraform plan", subject, brand) + _plan_alert(
-        exit_code, summary, subject, applied_by
+        exit_code, summary, subject, applied_by, release
     )
     if exit_code == PLAN_CHANGES and summary.add is not None:
         head += _counts_table(summary)
@@ -298,7 +311,8 @@ def plan_comment(
     title = "Terraform output" if failed else "Full plan output"
     head += [f"{details}<summary>📄 {title}</summary>", ""]
     truncated_note = "_Plan output truncated to its tail; the full plan is in the run's artifacts._"
-    tail = ["```", "", "</details>", "", *_footer(provenance, brand, "Updated on every push"), ""]
+    note = "Planned before the release's approval" if release else "Updated on every push"
+    tail = ["```", "", "</details>", "", *_footer(provenance, brand, note), ""]
 
     fixed = "\n".join([*head, truncated_note, "", "```hcl", *tail]).encode("utf-8")
     budget = max(max_bytes - len(fixed) - 1, _MIN_BODY_BYTES)  # -1: the newline before the body
@@ -794,15 +808,18 @@ def email_plan_comment(
     *,
     section: EmailSection | None = None,
     max_bytes: int = PLAN_COMMENT_MAX_BYTES,
+    release: bool = False,
 ) -> str:
     """The sticky comment of a hub pull request's email plan: what the release will do
     at the provider. `error` (with no plan) is a plan that could not be made. The
     comment names only the section's own addresses: the mailboxes it leaves alone are
     counted. `section` gives the subject and the DMARC row. `max_bytes` bounds it: change
-    rows are dropped, and counted, to fit."""
+    rows are dropped, and counted, to fit. A `release`'s is the plan a hub release shows
+    before its approval."""
     subject = section.domain if section is not None else plan.domain if plan else "email"
     head = _header("Email plan", subject, brand)
-    tail = _footer(provenance, brand, "Updated on every push")
+    note = "Planned before the release's approval" if release else "Updated on every push"
+    tail = _footer(provenance, brand, note)
     if plan is None:
         message = html.escape(error or "no error message").replace("`", "&#96;")
         body = [*_alert("CAUTION", "**The email plan failed.**"), f"<pre>{message}</pre>", ""]

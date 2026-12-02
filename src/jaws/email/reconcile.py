@@ -11,10 +11,11 @@ import secrets
 import string
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from logging import Logger
 from typing import Literal, get_args
 
+from jaws import fingerprints
 from jaws.email.provider import (
     AlreadyDone,
     DkimSelector,
@@ -85,6 +86,11 @@ class EmailPlan:
     @property
     def destructive(self) -> bool:
         return any(change.kind in _DESTRUCTIVE for change in self.changes)
+
+    @property
+    def fingerprint(self) -> str:
+        """What a release's reviewer approves: the changes, in order of kind and address."""
+        return fingerprints.changes(asdict(change) for change in self.changes)
 
 
 def _key(value: str) -> str:

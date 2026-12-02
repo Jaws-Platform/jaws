@@ -657,3 +657,114 @@ def test_a_foundation_plan_fails_clearly_when_the_zone_cannot_be_read(
     assert "the record check did not run" in comment
     assert "secret-ish" not in comment + result.output
     assert _outputs(work) == ["result=failed", "changes=true"]
+
+
+# -- a release's plan before its approval, and the apply that checks it ---------------------
+
+
+def _show(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
+    """The fake terraform's plan has changes: one bucket created with these tags."""
+    show = tmp_path / "show.json"
+    change = {"actions": ["create"], "after": {"bucket": "b", "tags": {"k": tags}}}
+    show.write_text(
+        json.dumps({"resource_changes": [{"address": "aws_s3_bucket.b", "change": change}]})
+    )
+    monkeypatch.setenv("FAKE_TF_SHOW", str(show))
+    monkeypatch.setenv("FAKE_TF_PLAN_EXIT", "2")
+    monkeypatch.setenv("FAKE_TF_PLAN_SUMMARY", "1 to add, 0 to change, 0 to destroy.")
+
+
+def _fingerprint(work: Path) -> str:
+    [line] = [o for o in _outputs(work) if o.startswith("fingerprint=")]
+    return line.removeprefix("fingerprint=")
+
+
+@pytest.mark.parametrize(
+    ("name", "role"),
+    [("foundation", "jaws-infra-ci-apply"), ("monitoring", "jaws-monitoring-ci-apply")],
+)
+def test_a_release_plan_runs_as_the_apply_role_and_shows_the_whole_plan(
+    work: Path,
+    fake_terraform: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+    role: str,
+) -> None:
+    _show(tmp_path, monkeypatch, "v1")
+    with _as_role(f"jaws-{name.replace('foundation', 'infra')}-ci-plan"):
+        refused = _platform(work, "plan", name, "--release")
+    assert refused.exit_code == 3 and f"must run as the {role} role" in refused.output
+    with _as_role(role), patch("jaws.records.existing", return_value=set()):
+        result = _platform(work, "plan", name, "--release")
+    assert result.exit_code == 0, result.output
+    assert not any(c.startswith("apply") for c in _calls(fake_terraform)), "a plan applies nothing"
+    assert len(_fingerprint(work)) == 64
+    comment = (work / ".jaws" / "plan-comment.md").read_text()
+    assert "Approving this release will change the infrastructure" in comment
+    assert "Merging" not in comment
+    assert "Planned before the release's approval" in comment
+    summary = _summary(work)
+    assert comment.strip() in summary, "the whole plan is on the run's page"
+    assert summary.index("Approving this release") < summary.index("Terraform plan: changes")
+
+
+def test_a_pull_request_plan_writes_no_fingerprint(
+    work: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _show(tmp_path, monkeypatch, "v1")
+    with _as_role("jaws-monitoring-ci-plan"):
+        result = _platform(work, "plan", "monitoring")
+    assert result.exit_code == 0, result.output
+    assert _outputs(work) == ["result=changes", "changes=true"]
+    assert "Merging this pull request" in (work / ".jaws" / "plan-comment.md").read_text()
+    assert "Merging this pull request" not in _summary(work)
+
+
+def test_a_release_plan_without_changes_says_so(work: Path) -> None:
+    with _as_role("jaws-monitoring-ci-apply"):
+        result = _platform(work, "plan", "monitoring", "--release")
+    assert result.exit_code == 0, result.output
+    assert "already matches this release" in _summary(work)
+    assert len(_fingerprint(work)) == 64
+
+
+def test_the_apply_applies_the_approved_plan(
+    work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _show(tmp_path, monkeypatch, "v1")
+    with _as_role("jaws-monitoring-ci-apply"):
+        assert _platform(work, "plan", "monitoring", "--release").exit_code == 0
+    approved = _fingerprint(work)
+    fake_terraform.write_text("")
+    with _as_role("jaws-monitoring-ci-apply"):
+        result = _platform(work, "apply", "monitoring", "--expect-fingerprint", approved)
+    assert result.exit_code == 0, result.output
+    assert [c.split()[0] for c in _calls(fake_terraform)] == ["init", "plan", "show", "apply"]
+    assert "result=applied" in _outputs(work)
+
+
+def test_the_apply_refuses_a_plan_that_changed_since_its_approval(
+    work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _show(tmp_path, monkeypatch, "v1")
+    with _as_role("jaws-monitoring-ci-apply"):
+        assert _platform(work, "plan", "monitoring", "--release").exit_code == 0
+    approved = _fingerprint(work)
+    _show(tmp_path, monkeypatch, "v2")  # drift, or a by-hand apply, since the approval
+    fake_terraform.write_text("")
+    with _as_role("jaws-monitoring-ci-apply"):
+        result = _platform(work, "apply", "monitoring", "--expect-fingerprint", approved)
+    assert result.exit_code == 3, result.output
+    assert "changed since it was approved" in result.output
+    assert [c.split()[0] for c in _calls(fake_terraform)] == ["init", "plan", "show"]
+
+
+def test_the_apply_with_no_changes_left_applies_nothing_whatever_was_approved(
+    work: Path, fake_terraform: Path
+) -> None:
+    with _as_role("jaws-monitoring-ci-apply"):
+        result = _platform(work, "apply", "monitoring", "--expect-fingerprint", "a" * 64)
+    assert result.exit_code == 0, result.output
+    assert [c.split()[0] for c in _calls(fake_terraform)] == ["init", "plan"]
+    assert _outputs(work) == ["result=no-changes"]

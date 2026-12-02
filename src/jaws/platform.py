@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 import yaml
 
-from . import github, report
+from . import fingerprints, github, report
 from .diagnose import _redact
 from .errors import ConfigError, PreflightError, RunError
 from .log import phase
@@ -172,11 +172,16 @@ def plan(
     secrets: Sequence[str],
     comment_suffix: str = "",
     record_check: Callable[[Mapping[str, Any]], list[str]] | None = None,
+    release: bool = False,
 ) -> None:
     """Plan the stack, then write .jaws/plan.txt, the plan comment, the outputs `result`
     and `changes`, and the step summary. A failed plan is written and commented, then
     raised. `secrets` are masked in the plan text. `comment_suffix` follows the comment,
     after a blank line.
+
+    For a `release` (a hub release's plan before its prod approval) the comment is worded
+    for the approval and written whole into the step summary, and the plan is saved and
+    its fingerprint written as the output `fingerprint`, which the release's apply checks.
 
     Given a `record_check`, the plan is saved and, when it has changes, read as JSON for
     the check, which returns what is wrong with it. Problems go into the comment in a
@@ -188,19 +193,23 @@ def plan(
     exit_code = PLAN_ERROR
     plan_text = ""
     problems: list[str] = []
+    fingerprint: str | None = None
+    save = record_check is not None or release
     try:
         with _working_copy(terraform) as workdir:
             with phase("init"):
                 terraform.init()
             with phase("plan"):
                 planfile = workdir / "tfplan"
-                result = terraform.plan(
-                    out=planfile if record_check else None, detailed_exitcode=True
-                )
+                result = terraform.plan(out=planfile if save else None, detailed_exitcode=True)
             exit_code, plan_text = result.returncode, result.output
+            plan_json: Mapping[str, Any] = {}
+            if save and exit_code == PLAN_CHANGES:
+                plan_json = terraform.show_json(planfile)
+            if release:
+                fingerprint = fingerprints.terraform_plan(plan_json)
             if record_check is not None and exit_code == PLAN_CHANGES:
                 with phase("records"):
-                    plan_json = terraform.show_json(planfile)
                     try:
                         problems = record_check(plan_json)
                     except PreflightError as exc:  # the check could not run: say so, fail
@@ -218,6 +227,7 @@ def plan(
             subject,
             github.provenance(version),
             brand=settings.brand,
+            release=release,
         )
         if comment_suffix:
             comment += "\n" + comment_suffix
@@ -236,6 +246,10 @@ def plan(
         (artifacts / "plan-comment.md").write_text(comment)
         github.write_output("result", "failed" if problems else report.plan_result_name(exit_code))
         github.write_output("changes", "true" if exit_code == PLAN_CHANGES else "false")
+        if fingerprint is not None:
+            github.write_output("fingerprint", fingerprint)
+        if release:
+            github.append_summary(comment)
     github.append_summary(
         report.run_summary(
             f"Terraform plan: {report.plan_result_name(exit_code)}",
@@ -258,9 +272,19 @@ def sweep_failed(access_summary: str | None) -> None:
     github.append_summary(text)
 
 
-def apply(terraform: PlatformTerraform, version: str, sweep_summary: str | None = None) -> None:
+def apply(
+    terraform: PlatformTerraform,
+    version: str,
+    sweep_summary: str | None = None,
+    expected: str | None = None,
+) -> None:
     """Plan the stack, and apply the saved plan only when it has changes: the sweep's
     rule. Then write the output `result`, `no-changes` or `applied`, and the step summary.
+
+    Given `expected`, the fingerprint of the plan a release's reviewer approved, a plan
+    with changes is applied only when its fingerprint is that one; otherwise nothing is
+    applied and a PreflightError says so. A plan with no changes applies nothing either
+    way.
 
     Given `sweep_summary` (data access's access summary), the step summary is the sweep's
     instead: the result, that summary and the applied state's outputs."""
@@ -272,6 +296,9 @@ def apply(terraform: PlatformTerraform, version: str, sweep_summary: str | None 
         with phase("plan"):
             planned = terraform.plan(out=planfile, detailed_exitcode=True)
         if planned.returncode == PLAN_CHANGES:
+            if expected:
+                actual = fingerprints.terraform_plan(terraform.show_json(planfile))
+                fingerprints.check(expected, actual, subject)
             with phase("apply"):
                 terraform.apply(planfile)
             result = "applied"
