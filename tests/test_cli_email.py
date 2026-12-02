@@ -631,3 +631,58 @@ def test_config_env_prints_the_email_gate(hub: Path) -> None:
     result = runner.invoke(cli.app, ["config", "env", "--email"])
     assert "email=absent" in result.output.splitlines()
     assert "email=" not in runner.invoke(cli.app, ["config", "env"]).output
+
+
+# -- a release's email plan before its approval, and the apply that checks it ----------------
+
+
+def _fingerprint(output: Path) -> str:
+    [line] = [o for o in output.read_text().splitlines() if o.startswith("fingerprint=")]
+    return line.removeprefix("fingerprint=")
+
+
+def test_a_release_plan_runs_as_the_plan_role_and_shows_the_whole_plan(
+    hub: Path, outputs: tuple[Path, Path]
+) -> None:
+    output, summary = outputs
+    provider = _matching(mailboxes=[mailbox("owner", "Example Owner", "admin")])
+    made, making = _making(provider)
+    with mock_aws(), _as(PLAN_ROLE), making:
+        _store("read")
+        result = runner.invoke(cli.app, ["email", "plan", "--release"])
+    assert result.exit_code == 0, result.output
+    assert made.calls[0][0].client_id == "read-client", "the read credential, as on a PR"
+    assert provider.writes == [], "a plan writes nothing at the provider"
+    assert len(_fingerprint(output)) == 64
+    comment = _comment(hub)
+    assert "Planned before the release's approval" in comment
+    assert comment.strip() in summary.read_text()
+    _no_secret(result.output, _log(hub), summary.read_text())
+
+
+def test_the_email_apply_checks_the_approved_plan(hub: Path, outputs: tuple[Path, Path]) -> None:
+    output, _ = outputs
+    _, making = _making(_matching(mailboxes=[mailbox("owner", "Example Owner", "admin")]))
+    with mock_aws(), _as(PLAN_ROLE), making:
+        _store("read")
+        assert runner.invoke(cli.app, ["email", "plan", "--release"]).exit_code == 0
+    approved = _fingerprint(output)
+    # The provider moved on since the approval: one more mailbox to rename.
+    provider = _matching(
+        mailboxes=[mailbox("owner", "Example Owner", "admin"), mailbox("agent", "Old")]
+    )
+    _, making = _making(provider)
+    with mock_aws(), _as(APPLY_ROLE), making:
+        _store("write")
+        result = runner.invoke(cli.app, ["email", "apply", "--expect-fingerprint", approved])
+    assert result.exit_code == 3, result.output
+    assert "the plan of the email of example.com changed since it was approved" in result.output
+    assert provider.writes == []
+    # The provider as it was approved: applied.
+    provider = _matching(mailboxes=[mailbox("owner", "Example Owner", "admin")])
+    _, making = _making(provider)
+    with mock_aws(), _as(APPLY_ROLE), making:
+        _store("write")
+        result = runner.invoke(cli.app, ["email", "apply", "--expect-fingerprint", approved])
+    assert result.exit_code == 0, result.output
+    assert provider.writes
