@@ -84,7 +84,7 @@ repository's own carries any. The design is in
 | `identity plan` | the owner's shell | Show what `aws.access` would change in IAM Identity Center (exit 2 if anything); refuses CI and any session but an owner's administrator in the management account ([docs/identity.md](docs/identity.md)) |
 | `identity apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/identity.md](docs/identity.md#running-it)) |
 | `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
-| `accounts plan` | the owner's shell | Show what `aws.contacts` and the accounts' `contacts` would change in the accounts' alternate contacts, by account and type (exit 2 if anything); refuses CI and any session outside the management account ([docs/accounts.md](docs/accounts.md)) |
+| `accounts plan` | the owner's shell | Show what `aws.contacts`, `aws.primary_contact` and the accounts' own would change in the accounts' alternate contacts, by account and type, and primary contact, field by field (exit 2 if anything); refuses CI and any session outside the management account ([docs/accounts.md](docs/accounts.md)) |
 | `accounts apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/accounts.md](docs/accounts.md#running-it)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
 | `email plan` | `email-ci-plan` | Organizational email: compare `email` with the provider's mailboxes, aliases and domain checks, and write the plan comment and `changes=true\|false`. It writes nothing at the provider ([docs/email.md](docs/email.md)) |
@@ -428,6 +428,32 @@ aws:
 ```
 
 `jaws validate` checks the block. The owner applies it from their shell with `jaws accounts plan` and `jaws accounts apply`, from the organization's management account, once trusted access for AWS Account Management is on; no CI role or workflow can. The stack, the one-time step and the commands are in [docs/accounts.md](docs/accounts.md).
+
+### Primary contact: `primary_contact`
+
+Every account also has one primary contact, its full name, company, website, mailing address and phone, which AWS uses for account verification, recovery and business correspondence. The registry can describe it, opt-in: `aws.primary_contact` is the platform's default for every account, and an account's own `primary_contact` (in either registry shape) **replaces it whole**, never field by field, so every account's contact reads complete in the configuration and the plan. With neither, Jaws never reads, writes or changes an account's primary contact. `full_name` (50 characters), `address.line1` (60), `address.city` (50), `address.postal_code` (20), `address.country_code` (two capital letters, ISO 3166-1 alpha-2) and `phone` (20; digits, spaces and `+ - ( )`) are required; `company_name` (50), `website_url` (an `http(s)://` URL, 256), `address.line2` and `address.line3` (60), `address.district_or_county` and `address.state_or_region` (50) are optional, and AWS writes the record whole, so an optional field left out is cleared in AWS. An unknown key is refused. AWS cannot delete a primary contact, so there is no way to: removing the block stops managing it and leaves its value in AWS. Names, addresses and phone numbers are personal data and live in the hub's `config/`; the fixture shows the block with example values.
+
+```yaml
+aws:
+  primary_contact:
+    full_name: Example Owner
+    company_name: Example Co
+    website_url: https://example.com
+    address:
+      line1: 1 Example Street
+      city: Example City
+      state_or_region: CA
+      postal_code: '00000'
+      country_code: US
+    phone: '+1-555-0100'
+  accounts:
+    production:
+      type: production
+      account_id: '222222222222'
+      primary_contact: { ... }   # replaces the default whole
+```
+
+`jaws accounts plan` and `apply` manage it beside the alternate contacts, and the plan shows the old and new value of every field it changes ([docs/accounts.md](docs/accounts.md#the-primary-contact)).
 
 ## Shared modules from the Terraform Registry
 
@@ -791,12 +817,12 @@ product's own: its repository and its release. A platform's setup is its hub's.
 
 The platform's own steps (adding `aws.access` to its hub, the first `jaws identity apply`, retiring its old access root) are its hub's ([docs/identity.md](docs/identity.md#migrating-off-owner-owner-access)).
 
-**For [the accounts' alternate contacts](docs/accounts.md),** after the pull request that added it merges:
+**For [the accounts' alternate contacts and primary contact](docs/accounts.md),** after the pull request that added it merges:
 
 1. Add an `Accounts stack validate, tflint, test` job to `ci.yml`, as `identity/` has, and run `scripts/apply-repo-settings.sh` again so that it is a required check. Until then `accounts/` is checked only locally ([Before opening a PR](AGENTS.md#before-opening-a-pr)).
 2. Merge the release PR.
 
-The platform's own steps (turning on trusted access for AWS Account Management, adding `contacts` to its hub, the first `jaws accounts apply`) are its hub's ([docs/accounts.md](docs/accounts.md#one-time-setup)).
+The platform's own steps (turning on trusted access for AWS Account Management, adding `contacts` or `primary_contact` to its hub, the first `jaws accounts apply`) are its hub's ([docs/accounts.md](docs/accounts.md#one-time-setup)).
 
 ## License
 

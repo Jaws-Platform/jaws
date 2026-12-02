@@ -12,6 +12,17 @@ aws:
       title: Security
       email: security@example.com
       phone: +1-555-0101
+  primary_contact:
+    full_name: Example Owner
+    company_name: Example Co
+    website_url: https://example.com
+    address:
+      line1: 1 Example Street
+      city: Example City
+      state_or_region: CA
+      postal_code: '00000'
+      country_code: US
+    phone: +1-555-0100
   accounts:
     management:
       type: management
@@ -28,6 +39,16 @@ aws:
           title: Operations
           email: ops@example.com
           phone: +1-555-0102
+      primary_contact:
+        full_name: Example Operator
+        address:
+          line1: 2 Example Street
+          line2: Suite 100
+          city: Example City
+          state_or_region: CA
+          postal_code: '00000'
+          country_code: US
+        phone: +1-555-0102
     development:
       type: development
       account_id: '333333333333'
