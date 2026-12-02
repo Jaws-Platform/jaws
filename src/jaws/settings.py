@@ -1042,7 +1042,41 @@ MONITORING_THRESHOLDS = {
     "cost_sync_hours": True,
     "anomaly_ratio": True,
     "untagged_daily_usd": False,
+    "budget_spent_percent": True,
+    "budget_forecast_percent": False,
 }
+#: The budget levels, percentages of each budget: above 0 (they may be over
+#: 100), and a warning below its critical.
+_BUDGET_THRESHOLDS = ("budget_spent_percent", "budget_forecast_percent")
+#: The monitoring module's alert rules by name (its README's rule keys in snake
+#: case), each of which monitoring.alerts can turn off.
+MONITORING_ALERTS = (
+    "cpu",
+    "cpu_credits",
+    "memory",
+    "swap",
+    "oom_kill",
+    "disk",
+    "disk_full",
+    "inodes",
+    "prometheus_history",
+    "target_down",
+    "container_restarts",
+    "tls_expiry",
+    "rule_eval_failures",
+    "os_release",
+    "cost_sync_late",
+    "normalizer_late",
+    "normalizer_failed",
+    "aws_charges_stale",
+    "databricks_stale",
+    "task_run_overdue",
+    "task_run_over_ceiling",
+    "budget_forecast",
+    "budget_spent",
+    "anomaly",
+    "untagged_new",
+)
 _ON_HOUR = re.compile(r"^([01][0-9]|2[0-3]):00$")
 _OFF_HOUR = re.compile(r"^(([01][0-9]|2[0-3]):00|24:00)$")
 _MONITORING_AMI = re.compile(r"^al2023-ami-.+-arm64$")
@@ -1144,9 +1178,11 @@ class MonitoringSchedule(_Section):
 
 
 class MonitoringBudgets(_Section):
-    """Monthly budgets in USD: the total, by project, and by account (ID or name)."""
+    """Monthly budgets in USD: by provider, the total, by project, and by account
+    (ID or name). Without a total, the module budgets the providers' sum."""
 
     total: _Usd | None = None
+    providers: dict[Literal["aws", "databricks"], _Usd] = {}
     projects: dict[str, _Usd] = {}
     accounts: dict[str, _Usd] = {}
 
@@ -1174,6 +1210,12 @@ class MonitoringCost(_Section):
                 "monitoring.cost.aws and monitoring.cost.databricks are both false; turn one on, "
                 "or leave out monitoring.cost for a host-only node"
             )
+        for provider in self.budgets.providers:
+            if not getattr(self, provider):
+                raise ValueError(
+                    f"monitoring.cost.budgets.providers.{provider} budgets a provider whose bill "
+                    f"is off (monitoring.cost.{provider} is false); turn it on or remove the budget"
+                )
         return self
 
 
@@ -1236,6 +1278,19 @@ class MonitoringSection(_Section):
     slack: MonitoringSlack | None = None
     #: Overrides of the module's thresholds, by name.
     thresholds: dict[str, MonitoringThreshold] = {}
+    #: Alert rules turned off, by name: every rule is on unless set false.
+    alerts: dict[str, StrictBool] = {}
+
+    @field_validator("alerts")
+    @classmethod
+    def _alerts(cls, value: dict[str, bool]) -> dict[str, bool]:
+        for name in value:
+            if name not in MONITORING_ALERTS:
+                raise ValueError(
+                    f"monitoring.alerts.{name} is not one of the module's alert rules "
+                    f"({', '.join(MONITORING_ALERTS)})"
+                )
+        return value
 
     @field_validator("instance_type")
     @classmethod
@@ -1274,6 +1329,18 @@ class MonitoringSection(_Section):
                 )
             if not paired and threshold.critical is not None:
                 raise ValueError(f"monitoring.thresholds.{name} has a warning only, no critical")
+            if name in _BUDGET_THRESHOLDS:
+                levels = [threshold.warning, threshold.critical]
+                if any(level is not None and level <= 0 for level in levels):
+                    raise ValueError(
+                        f"monitoring.thresholds.{name} levels are percentages of each budget, "
+                        "above 0 (they may be over 100)"
+                    )
+                if threshold.critical is not None and threshold.warning >= threshold.critical:
+                    raise ValueError(
+                        f"monitoring.thresholds.{name} warning {threshold.warning:g} must be "
+                        f"below its critical {threshold.critical:g}"
+                    )
         return value
 
 
