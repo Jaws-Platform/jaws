@@ -32,6 +32,7 @@ export const SCOPES = {
   access: "data-access/",
   monitoring: "The monitoring/ root and its docs",
   identity: "The identity/ stack and jaws identity",
+  accounts: "The accounts/ stack and jaws accounts: the accounts' alternate contacts",
   publishing: "release-infra/: Jaws's ECR Public repository and the role that publishes the image to it",
   workflows: "The reusable workflows and composite actions in .github/",
   repo: "README, CONTRIBUTING, AGENTS, commitlint, the PR and issue templates, and repository tooling",
