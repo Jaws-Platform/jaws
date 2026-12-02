@@ -102,7 +102,7 @@ run "refuses_another_management_account" {
   override_data {
     target = data.aws_organizations_organization.this
     values = {
-      master_account_id             = "999999999999"
+      master_account_id             = "123456789012"
       aws_service_access_principals = ["account.amazonaws.com"]
     }
   }
