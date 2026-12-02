@@ -226,10 +226,16 @@ def test_apply_applies_only_what_its_plan_found(
     work: Path,
     fake_terraform: Path,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     plan_exit: int,
     applies: bool,
     outcome: str,
 ) -> None:
+    """One command plans and applies, in one working copy: a private site's function is
+    packaged at plan time under the working copy's .terraform/ (archive_file), and the saved
+    plan names that file, so an apply anywhere else would find no package."""
+    directories = tmp_path / "terraform.cwd"
+    monkeypatch.setenv("FAKE_TF_CWD_LOG", str(directories))
     monkeypatch.setenv("FAKE_TF_PLAN_EXIT", str(plan_exit))
     with _as_role("jaws-infra-ci-apply"):
         result = _platform(work, "apply", "foundation")
@@ -242,6 +248,17 @@ def test_apply_applies_only_what_its_plan_found(
     assert Path(saved).name == "tfplan"
     if applies:
         assert calls[2].split()[-1] == saved, "apply takes the saved plan"
+    # Both logs gain a line per call; the version check runs before the working copy exists.
+    ran_in = {
+        Path(directory).resolve()
+        for call, directory in zip(
+            fake_terraform.read_text().splitlines(),
+            directories.read_text().splitlines(),
+            strict=True,
+        )
+        if not call.startswith("version")
+    }
+    assert ran_in == {Path(saved).resolve().parent}, "init, plan and apply in the plan's copy"
     assert _outputs(work) == [f"result={outcome}"]
     assert f"Terraform apply: {outcome}" in _summary(work)
 

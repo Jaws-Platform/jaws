@@ -72,6 +72,21 @@ output "sign_in" {
   ])
 }
 
+output "private_sites" {
+  description = "Per-private-site repository, URL, bucket name, distribution, app client and sync role ARN. The deploy finds its distribution by the site's domain, and the workflow builds its role from the tool configuration (config/); this output is for reference."
+  value = {
+    for key, site in local.private_sites : key => {
+      repository       = site.repository
+      url              = module.private_site[key].url
+      bucket_name      = module.private_site[key].bucket_name
+      distribution_id  = module.private_site[key].distribution_id
+      distribution_arn = module.private_site[key].distribution_arn
+      client_id        = module.private_site[key].client_id
+      sync_role_arn    = module.private_site_ci_sync[key].role_arn
+    }
+  }
+}
+
 output "sites_image_repository_url" {
   description = "ECR repository URL for the old jaws CLI image, for `docker push` and `docker pull`. Null without ecr.repository."
   value       = one(module.sites_image[*].url)

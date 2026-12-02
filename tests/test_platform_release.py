@@ -910,6 +910,44 @@ def test_the_applies_run_the_release_s_build_by_digest(
     assert order == sorted(order), "the role, its credentials, the build, then the apply"
 
 
+def _runs(step: Mapping[str, Any]) -> str:
+    """What a step runs: its script, or the command it gives the jaws action."""
+    return f"{step.get('run', '')}\n{(step.get('with') or {}).get('command', '')}"
+
+
+def test_the_release_plans_and_applies_the_foundation_in_one_step() -> None:
+    """A private site's function is packaged at plan time, under the working copy's
+    .terraform/ (archive_file), and the saved plan names that file. So the foundation is
+    planned and applied by one `platform apply foundation`, in one working copy and one
+    process (jaws.platform.apply): one step of the release's apply job runs it, no job
+    carries a saved plan to another, and the hub's pull requests only plan."""
+    applying = [
+        (path.name, name)
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+        for name, spec in _jobs(path.name).items()
+        for step in spec.get("steps", [])
+        if "platform apply foundation" in _runs(step)
+    ]
+    assert applying == [(RELEASE, "apply")], applying
+    carried = [
+        (name, step.get("name"))
+        for name, spec in _jobs(RELEASE).items()
+        for step in spec.get("steps", [])
+        if str(step.get("uses", "")).startswith(
+            ("actions/upload-artifact", "actions/download-artifact")
+        )
+        and "tfplan" in json.dumps(step.get("with") or {})
+    ]
+    assert carried == [], "no job uploads or downloads a saved plan"
+    applied = [
+        (name, step.get("name"))
+        for name, spec in _jobs("platform-ci.yml").items()
+        for step in spec.get("steps", [])
+        if "platform apply" in _runs(step)
+    ]
+    assert applied == [], "the hub's pull requests only plan"
+
+
 #: The jobs that run or move the image job's build, and the outputs each checks first.
 CHECKED = {
     "apply": {"DIGEST": BUILD_DIGEST},
