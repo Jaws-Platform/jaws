@@ -939,12 +939,15 @@ def test_an_empty_build_output_stops_the_job(tmp_path: Path, name: str) -> None:
 
 def test_release_please_writes_with_the_app_s_token_only() -> None:
     """release-please.yml's job, but with contents: read: the App's token does the writes,
-    and a called job can't ask for more than its caller grants. It also runs in the hub's
-    `release` environment, which holds the App's key and deploys from main only."""
+    and a called job can't ask for more than its caller grants. Both run in a `release`
+    environment (the hub's, and this repository's own), which holds the App's key and deploys
+    from main only, so no branch or pull request workflow reads it."""
     ours = job(RELEASE, "release-please")
     assert ours["permissions"] == {"contents": "read"}
+    assert ours["environment"] == "release"
     theirs = job("release-please.yml", "release-please")
-    assert ours == {**theirs, "permissions": {"contents": "read"}, "environment": "release"}
+    assert theirs["environment"] == "release"
+    assert ours == {**theirs, "permissions": {"contents": "read"}}
 
 
 def test_a_release_or_rollback_is_never_cancelled() -> None:
