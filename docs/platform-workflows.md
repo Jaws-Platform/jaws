@@ -727,9 +727,10 @@ jobs:
 
 Roll back when a release broke something and its fix can't follow quickly.
 The hub's caller runs `platform-rollback.yml` by hand, with the release commit
-to go back to. Its one job, `rollback` (`Roll back to <commit>`), runs in `prod`
-as the `infra` apply role, and holds the `platform-release` group, so it never
-runs beside a release's job.
+to go back to. Its `preview` job (`Preview the rollback to <commit>`) runs
+first, then `rollback` (`Roll back to <commit>`) runs in `prod` as the `infra`
+apply role, and holds the `platform-release` group, so it never runs beside a
+release's job.
 
 It moves both, together (ruling 9), so the hub's workflow files and its image
 stay at one Jaws release
@@ -764,6 +765,30 @@ Before it moves anything, the job stops on:
 - a commit whose build is gone. The hub image keeps the newest ten `sha-`
   builds, so a rollback reaches the last ten releases: "no build of `<commit>`
   is kept: the newest ten are; roll back to one of them, or release a fix".
+
+### Reviewing a rollback before approving it
+
+`preview` runs before `rollback` asks for its approval, in no environment, as
+the read-only plan roles, which trust the hub's `main` branch (`trust_main`), as
+the release's `plan` job does. It moves nothing and reads no secret. By the
+time the run's page shows **Review deployments**, its summary holds:
+
+- what the rollback does: `live` and `current` move back, nothing is applied,
+  and nothing a newer release applied is undone;
+- from and to: `live`'s commit and the target, the releases it steps back
+  over, with links to their notes, and the compare between them;
+- the target's build, by digest;
+- the older build's plans of the foundation, data access and, when its
+  configuration has a monitoring section, monitoring (`platform plan <stack>
+  --rollback`). They show what every apply that runs the older build from then
+  on would change: the next sweep applies data access on its own schedule, so
+  read that one first. Destroys and replaces lead, in a caution block.
+
+The checks the rollback can't go on without (a full SHA, on `main`, with its
+build kept) stop the preview, so nobody is asked to approve a rollback that
+would fail. A plan the older build can't make only warns: a rollback is the
+way out of a bad release, so the preview never blocks it on a plan. The
+`rollback` job keeps its own checks too.
 
 ### The caller
 

@@ -1489,8 +1489,9 @@ def test_only_the_release_names_prod_rollout() -> None:
     assert naming == [RELEASE], naming
     rollback = _workflow(ROLLBACK)
     assert {name: _environment(spec) for name, spec in rollback["jobs"].items()} == {
-        "rollback": "prod"
-    }
+        "preview": None,
+        "rollback": "prod",
+    }, "the preview has no reviewer, and reaches the read-only plan roles only"
 
 
 # -- the plan before the approval ------------------------------------------------------------
@@ -1585,3 +1586,50 @@ def test_the_foundation_apply_needs_the_approved_plan_s_fingerprint(
     assert steps.index(_by_id(RELEASE, "apply", "approved")) < steps.index(
         _one(RELEASE, "apply", JAWS)
     )
+
+
+# -- the rollback's preview, before its approval -----------------------------------------------
+
+#: Each plan the preview makes with the older build: its step and its role's step.
+PREVIEWED = {
+    "foundation": ("role", "infra", "platform plan foundation --rollback"),
+    "data-access": ("data-access-role", "data-access", "platform plan data-access --rollback"),
+    "monitoring": ("monitoring-role", "monitoring", "platform plan monitoring --rollback"),
+}
+
+
+def test_a_rollback_is_previewed_before_its_one_approval() -> None:
+    preview, rollback = job(ROLLBACK, "preview"), job(ROLLBACK, "rollback")
+    assert _needs(rollback) == ["preview"]
+    assert _environment(preview) is None
+    assert "concurrency" not in preview, "it changes nothing, so it takes no turn"
+    assert preview["permissions"] == {"contents": "read", "id-token": "write"}
+    assert not _using(ROLLBACK, "preview", MOVE), "the preview moves nothing"
+    assert not _using(ROLLBACK, "preview", APP_TOKEN), "nor reads the mover App's key"
+    assert "secrets." not in json.dumps(preview)
+
+
+@pytest.mark.parametrize("stack", list(PREVIEWED))
+def test_the_preview_plans_the_older_build_as_the_plan_roles(stack: str) -> None:
+    """Read-only, and a plan the older build can't make never blocks the way out of a bad
+    release."""
+    role_id, project, command = PREVIEWED[stack]
+    role = _by_id(ROLLBACK, "preview", role_id)
+    assert role["with"] == {**IDENTITY, "role": "plan", "project": project}
+    run = _by_id(ROLLBACK, "preview", stack)
+    assert run["uses"] == JAWS and run["with"]["command"] == command
+    assert run["with"]["image"] == "${{ steps.image.outputs.image-id }}"
+    assert run["continue-on-error"] is True, stack
+    image = _by_id(ROLLBACK, "preview", "image")
+    assert image["with"]["digest"] == "${{ steps.kept.outputs.digest }}", "the older build"
+    commands = [str(s["with"]["command"]) for s in _using(ROLLBACK, "preview", JAWS)]
+    assert all(c.startswith("platform plan ") for c in commands), "the preview applies nothing"
+
+
+@pytest.mark.parametrize("commit", ["", "abc123", "A" * 40, "$(id)"])
+def test_the_preview_stops_a_rollback_to_anything_but_a_full_sha(
+    tmp_path: Path, commit: str
+) -> None:
+    ran = _step(tmp_path, ROLLBACK, "preview", "from-to", COMMIT=commit, GH_TOKEN=JOB_TOKEN)
+    assert ran.result.returncode == 1
+    assert "full SHA" in ran.result.stdout + ran.result.stderr
