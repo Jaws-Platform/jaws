@@ -84,7 +84,7 @@ locals {
 module "site_ci_plan" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.9.0"
+  version  = "0.10.0"
 
   project           = each.key
   name_root         = local.context.name_root
@@ -108,7 +108,7 @@ module "site_ci_plan" {
 module "site_ci_preview" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-preview-role"
-  version  = "0.9.0"
+  version  = "0.10.0"
 
   project           = each.key
   name_root         = local.context.name_root
@@ -128,7 +128,7 @@ module "site_ci_preview" {
 module "site_ci_apply" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version  = "0.9.0"
+  version  = "0.10.0"
 
   project           = each.key
   name_root         = local.context.name_root

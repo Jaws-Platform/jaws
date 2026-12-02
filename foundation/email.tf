@@ -12,6 +12,7 @@
 #   TXT        _dmarc               v=DMARC1; p=<policy>[; rua=mailto:<reports>@<domain>]
 #   <name_root>-email-ci-plan   trusted for pull_request      email/read (the read credential)
 #   <name_root>-email-ci-apply  trusted for environment:prod  email/manage (the write credential)
+#                               and environment:prod-rollout (a hub release's email-apply job)
 #
 # No record sets allow_overwrite: `jaws platform plan foundation` refuses a plan
 # that would create a record the zone already has. The CLI refuses a
@@ -76,7 +77,7 @@ locals {
 module "email_ci_plan" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
@@ -97,7 +98,7 @@ module "email_ci_plan" {
 module "email_ci_apply" {
   count   = local.email == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.email_ci.project
   name_root               = local.context.name_root
@@ -107,6 +108,7 @@ module "email_ci_apply" {
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
+  additional_environments = ["prod-rollout"]
 
   policies = concat(["email/manage"], local.hub_image_pull)
 

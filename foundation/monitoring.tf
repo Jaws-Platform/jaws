@@ -17,6 +17,9 @@
 #                                                            monitoring/backup, monitoring/off-hours-page,
 #                                                            compute/read, compute/manage
 #
+# The apply role is also trusted for environment:prod-rollout, where a hub
+# release's monitoring-apply job runs after the release's one reviewed apply.
+#
 # The roles' project is monitoring, so the stack is named jaws-monitoring and
 # tags everything Project = monitoring (monitoring/providers.tf): the
 # monitoring/* leaves scope its roles, functions, parameters and EC2 to that
@@ -104,7 +107,7 @@ module "databricks_billing_export" {
 module "monitoring_ci_plan" {
   count   = local.monitoring == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.monitoring_ci.project
   name_root               = local.context.name_root
@@ -126,7 +129,7 @@ module "monitoring_ci_plan" {
 module "monitoring_ci_apply" {
   count   = local.monitoring == null ? 0 : 1
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.monitoring_ci.project
   name_root               = local.context.name_root
@@ -136,6 +139,7 @@ module "monitoring_ci_apply" {
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
+  additional_environments = ["prod-rollout"]
 
   # Eight managed policies, nine with the domain (monitoring/off-hours-page), ten with a hub (ecr/pull):
   # IAM attaches at most ten to a role by default.
