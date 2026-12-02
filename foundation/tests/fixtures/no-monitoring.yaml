@@ -1,6 +1,17 @@
 # Generated from tests/fixtures/platform/ by tests/test_foundation_fixtures.py: do not edit.
 aws:
   primary: production
+  contacts:
+    billing:
+      name: Finance Team
+      title: Billing
+      email: billing@example.com
+      phone: +1-555-0100
+    security:
+      name: Security Team
+      title: Security
+      email: security@example.com
+      phone: +1-555-0101
   accounts:
     management:
       type: management
@@ -11,6 +22,12 @@ aws:
       account_id: '222222222222'
       admin_role_arn: arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef
       description: Everything jaws builds
+      contacts:
+        operations:
+          name: On-call
+          title: Operations
+          email: ops@example.com
+          phone: +1-555-0102
     development:
       type: development
       account_id: '333333333333'

@@ -401,6 +401,32 @@ stops the same way (`foundation/config.tf`).
 
 The same section can also say who may sign in to these accounts, through IAM Identity Center, and as which role: `aws.access.users` maps an Identity Center user name to a person's names and email, whether they are an `owner`, and their `grants` (an account name, or `<organization>/<type>` in a grouped registry, to `administrator` and `read_only`); `aws.access.roles` optionally sets each role's `name` and `session_duration` (`AdministratorAccess` for 1 hour and `ReadOnlyAccess` for 8 hours by default), and `aws.access.region` the instance's region. It is optional. The owner applies it from their shell with `jaws identity plan` and `jaws identity apply`; no CI role or workflow can. Every key, rule and refusal, onboarding and the migration off a hand-written `owner/owner-access/` root are in [docs/identity.md](docs/identity.md).
 
+### Alternate contacts: `contacts`
+
+AWS keeps three alternate contacts for every account, `billing`, `security` and `operations`, and sends its billing, security and operational notices to them as well as to the root email. The registry can describe them, opt-in: `aws.contacts` is the platform's default for every account, and an account's own `contacts` (beside its `account_id`, in either registry shape) overrides it one type at a time. An account's contact of a type is its own, else the default, else unmanaged, and an unmanaged type is never read, written or cleared. A set type needs all four fields AWS requires, within its limits: `name` (64 characters), `title` (50), `email` (254) and `phone` (25; digits, spaces and `+ - ( )`). An unknown type or field is refused, and so is a type set to `null`, which stays free for an explicit deletion should one ever be needed: removing a type from the configuration stops managing it and leaves its value in AWS. Contacts are a platform's own values, so they live in its hub's `config/`, never in this repository; the fixture shows the block with example values.
+
+```yaml
+aws:
+  contacts:
+    security:
+      name: Security Team
+      title: Security
+      email: security@example.com
+      phone: '+1-555-0101'
+  accounts:
+    production:
+      type: production
+      account_id: '222222222222'
+      contacts:
+        operations:
+          name: On-call
+          title: Operations
+          email: ops@example.com
+          phone: '+1-555-0102'
+```
+
+Today `jaws validate` checks the block and nothing applies it: the owner-run command that writes the contacts from the management account is still to come ([#392](https://github.com/Jaws-Platform/jaws/issues/392)).
+
 ## Shared modules from the Terraform Registry
 
 This stack is a consumer of the eight Jaws module families, published to the public Terraform Registry from `Jaws-Platform/terraform-aws-jaws-<family>`. Each is open source under MIT, versioned with semver on its own, and released with the same Release Please flow as this repo. Consuming them here, the same way any third party would, is deliberate: Jaws eats its own dog food, so the modules are exercised in production before anyone else depends on them.
