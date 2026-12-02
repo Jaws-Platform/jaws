@@ -413,9 +413,27 @@ where `<tag>` is the release's tag:
 | `monitoring-apply` | `Monitoring apply (<tag>)` | `image`, `apply`, `live` | applies monitoring with the build, after the moves, once the configuration has a monitoring section, as the `monitoring` apply role |
 | `email-apply` | `Email apply (<tag>)` | `image`, `apply`, `live`, `monitoring-apply` | last: reconciles the email provider's mailboxes and aliases with the build, once the configuration has an email section, as the `email` apply role |
 
-Every job but `release-please` runs in the hub's `prod` environment. `live`
-takes no AWS role, but the mover App's key is a secret of `prod` alone, so it
-runs there too.
+`apply` runs in the hub's `prod` environment, whose required reviewer makes it
+the release's one approval: merging the release PR is one deliberate act, and
+approving the foundation's apply is the "deploy now" that follows it. `image`,
+`current`, `live`, `monitoring-apply` and `email-apply` run in the hub's
+`prod-rollout` environment, which deploys only from `main` and has no reviewer,
+so the rest of the release rolls out without stopping. `live` takes no AWS role,
+but the mover App's key is a secret of `prod-rollout`, so it runs there too.
+
+The hub keeps two environments per stage, `<stage>` and `<stage>-rollout`:
+
+| Environment | Deployment branches | Reviewer | Used by |
+|---|---|---|---|
+| `prod` | `main` only | the owner | the release's `apply`; the rollback, the by-hand applies and the sweep |
+| `prod-rollout` | `main` only | none | the release's `image`, `current`, `live`, `monitoring-apply` and `email-apply`, and nothing else |
+
+No other workflow may name `prod-rollout`. The release runs only on a push to
+`main`, which only a merge makes, so an unreviewed `prod-rollout` reaches
+nothing a branch or a dispatch can start; the rollback, the by-hand applies and
+the sweep can be dispatched by anyone with write access, so they stay in `prod`.
+The foundation's `infra`, `monitoring` and `email` apply roles trust both
+environments; every other apply role trusts `prod` alone.
 
 ### The build and its tags
 
@@ -496,12 +514,13 @@ never moves `live`. The `live` job mints the mover App's token from
 `live-app-client-id` and the secret `LIVE_APP_PRIVATE_KEY`, and from nothing
 else, and `platform-move` reads the token from its `token` input only.
 
-The mover App's key is a secret of the hub's `prod` environment, named
-`LIVE_APP_PRIVATE_KEY`, and never a repository or organization secret. `prod`
-deploys only from `main`, so only the release and the rollback, run from
-`main`, can read it. A workflow pushed to any other branch can't read it, so it
-can't move `live`. A job outside `prod` receives the key empty, and the `live`
-job and the rollback stop on an empty key, naming where it belongs.
+The mover App's key is a secret named `LIVE_APP_PRIVATE_KEY` of two of the
+hub's environments: `prod-rollout`, for the release's `live` job, and `prod`,
+for the rollback. It is never a repository or organization secret. Both deploy
+only from `main`, so only the release and the rollback, run from `main`, can
+read it. A workflow pushed to any other branch can't read it, so it can't move
+`live`. A job in neither receives the key empty, and the `live` job and the
+rollback stop on an empty key, naming where it belongs.
 
 ### When to release
 
@@ -577,7 +596,7 @@ job.
 Its secrets, all required, are `RELEASE_BOT_CLIENT_ID` and
 `RELEASE_BOT_PRIVATE_KEY`, the release App's, for Release Please, and
 `LIVE_APP_PRIVATE_KEY`, the mover App's. The caller passes
-`LIVE_APP_PRIVATE_KEY` under that same name, though only `prod` holds it: a job
+`LIVE_APP_PRIVATE_KEY` under that same name, though only `prod-rollout` holds it: a job
 that calls a workflow can't name an environment, but it can pass a secret that
 only an environment holds, and the called job that runs in that environment
 receives it
@@ -613,7 +632,7 @@ jobs:
     secrets:
       RELEASE_BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
       RELEASE_BOT_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-      LIVE_APP_PRIVATE_KEY: ${{ secrets.LIVE_APP_PRIVATE_KEY }} # prod's, under the same name
+      LIVE_APP_PRIVATE_KEY: ${{ secrets.LIVE_APP_PRIVATE_KEY }} # prod-rollout's, under the same name
 ```
 
 ## Rolling back
