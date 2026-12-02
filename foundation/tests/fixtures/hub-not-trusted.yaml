@@ -241,11 +241,6 @@ projects:
         type: mirror
         repository: handbook
         repository_id: '20000013'
-        mirror:
-          readers:
-            internal:
-            - documents/policies/
-            - documents/onboarding/
       field-notes:
         description: Field notes, mirrored with old versions kept for a year
         type: mirror
@@ -253,15 +248,6 @@ projects:
         repository_id: '20000014'
         mirror:
           expire_noncurrent_days: 365
-      internal:
-        description: The team's internal site, behind the platform's sign-in
-        type: private-site
-        repository: internal
-        repository_id: '20000015'
-        domain: internal.example.com
-        sign_in:
-          users:
-          - owner-one
   Braveheart-Chess:
     owner_id: '10000003'
     projects:

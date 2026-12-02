@@ -118,6 +118,14 @@ data "aws_caller_identity" "current" {
       error_message = "A project key is onboarded under two GitHub owners in config/projects.yaml: a key is unique across owners."
     }
 
+    # A private site needs the private-site grants, which the infra apply role
+    # takes only when it has room for them (ci-roles.tf): stop at the plan,
+    # never mid-apply.
+    precondition {
+      condition     = length(local.private_sites) == 0 || local.private_site_grants
+      error_message = "A private site (${join(", ", sort(keys(local.private_sites)))}) needs private-site/read and private-site/manage on the infra apply role, which already holds ${local.infra_apply_policy_count} of IAM's ten managed policies: beside a hub, the old CLI image's repository (ecr.repository in config/tool.yaml) leaves it nine. Remove ecr.repository first, in a release before the private site's."
+    }
+
     postcondition {
       condition     = self.account_id == local.account.aws.account_id
       error_message = "These credentials belong to account ${self.account_id}, but the primary account (config/aws.yaml) is ${local.account.aws.account_id}: use that account's credentials."

@@ -55,7 +55,7 @@ locals {
 # roles are scoped to.
 module "context" {
   source  = "Jaws-Platform/jaws-foundation/aws//modules/context"
-  version = "0.4.0"
+  version = "0.6.0"
 
   project      = "monitoring"
   environment  = "prod"

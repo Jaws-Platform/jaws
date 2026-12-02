@@ -61,6 +61,17 @@ output "mirrors" {
   }
 }
 
+output "sign_in" {
+  description = "The platform's sign-in, which every private site signs in at: its user pool's ID, its token issuer and its sign-in domain (sign-in.<zone>). Null without a private site."
+  value = one([
+    for pool in module.sign_in_pool : {
+      user_pool_id   = pool.user_pool_id
+      issuer         = pool.issuer
+      sign_in_domain = pool.sign_in_domain
+    }
+  ])
+}
+
 output "sites_image_repository_url" {
   description = "ECR repository URL for the old jaws CLI image, for `docker push` and `docker pull`. Null without ecr.repository."
   value       = one(module.sites_image[*].url)

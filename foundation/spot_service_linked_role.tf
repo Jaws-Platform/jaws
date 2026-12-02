@@ -14,7 +14,7 @@
 module "spot_service_linked_role" {
   count   = local.hosts_task_runners ? 1 : 0
   source  = "Jaws-Platform/jaws-foundation/aws//modules/service-linked-role"
-  version = "0.4.0"
+  version = "0.6.0"
 
   aws_service_name = "spot.amazonaws.com"
   # EC2's own description for the role.

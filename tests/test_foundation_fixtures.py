@@ -6,7 +6,8 @@ spells, a tag of the platform's own, no task runner, the Databricks host before 
 is recorded, an admin role of another account, no monitoring section, a private
 monitoring node, no email section, email with another sender and no DMARC reports,
 another name root (acme) with the Databricks names left out so that they derive, a
-second repository or a hub, and the account registry grouped by organization. Each fixture under
+second repository or a hub, a hub beside the old CLI image with a private site, and the account
+registry grouped by organization. Each fixture under
 `foundation/tests/fixtures/` is tests/fixtures/platform/ as one file
 (`jaws.settings.load_document`) with a few values set; this test keeps them from drifting.
 
@@ -164,10 +165,12 @@ def _two_repositories(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hub(config: dict[str, Any]) -> dict[str, Any]:
-    """The second repository is the hub: it also plans every site."""
+    """The second repository is the hub: it also plans every site. No private site: beside
+    the old CLI image (ecr.repository), a hub leaves the infra apply role nine of IAM's ten
+    managed policies, no room for the private-site policies, so the plan would stop."""
     config = _two_repositories(config)
     config["platform"]["hub"] = dict(HUB)
-    return config
+    return _without_private_sites(config)
 
 
 def _name_subjects(config: dict[str, Any]) -> dict[str, Any]:
@@ -185,9 +188,11 @@ def _name_subjects(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hub_not_trusted(config: dict[str, Any]) -> dict[str, Any]:
-    """A hub that is not among platform.repositories: the plan must stop."""
+    """A hub that is not among platform.repositories: the plan must stop. No private site:
+    beside the old CLI image, the hub leaves no room for its policies, which would stop the
+    plan a second time."""
     config["platform"]["hub"] = dict(HUB)
-    return config
+    return _without_private_sites(config)
 
 
 def _hub_image_outside_the_name_root(config: dict[str, Any]) -> dict[str, Any]:
@@ -215,9 +220,19 @@ def _hub_image_is_a_project_repository(config: dict[str, Any]) -> dict[str, Any]
 
 
 def _no_cli_image(config: dict[str, Any]) -> dict[str, Any]:
-    """A hub, and no repository for the old jaws-cli image."""
-    config = _hub(config)
+    """A hub, and no repository for the old jaws-cli image: the owner's shape. Its hub is
+    built here, not by _hub, so it keeps the private site, for which it has room."""
+    config = _two_repositories(config)
+    config["platform"]["hub"] = dict(HUB)
     config["ecr"].pop("repository")
+    return config
+
+
+def _hub_and_cli_image_with_a_private_site(config: dict[str, Any]) -> dict[str, Any]:
+    """A hub beside the old CLI image, with a private site: the infra apply role has no
+    room for the private-site policies, so the plan must stop."""
+    config = _two_repositories(config)
+    config["platform"]["hub"] = dict(HUB)
     return config
 
 
@@ -269,6 +284,7 @@ FIXTURES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "hub-image-is-the-cli-image.yaml": _hub_image_is_the_cli_image,
     "hub-image-is-a-project-repository.yaml": _hub_image_is_a_project_repository,
     "no-cli-image.yaml": _no_cli_image,
+    "hub-and-cli-image-with-a-private-site.yaml": _hub_and_cli_image_with_a_private_site,
     "no-image.yaml": _no_image,
     "grouped-registry.yaml": _grouped_registry,
 }

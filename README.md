@@ -457,7 +457,7 @@ aws:
 
 ## Shared modules from the Terraform Registry
 
-This stack is a consumer of the eight Jaws module families, published to the public Terraform Registry from `Jaws-Platform/terraform-aws-jaws-<family>`. Each is open source under MIT, versioned with semver on its own, and released with the same Release Please flow as this repo. Consuming them here, the same way any third party would, is deliberate: Jaws eats its own dog food, so the modules are exercised in production before anyone else depends on them.
+This stack is a consumer of the nine Jaws module families, published to the public Terraform Registry from `Jaws-Platform/terraform-aws-jaws-<family>`. Each is open source under MIT, versioned with semver on its own, and released with the same Release Please flow as this repo. Consuming them here, the same way any third party would, is deliberate: Jaws eats its own dog food, so the modules are exercised in production before anyone else depends on them.
 
 | Family | Modules used here | Where |
 | --- | --- | --- |
@@ -469,6 +469,7 @@ This stack is a consumer of the eight Jaws module families, published to the pub
 | [`Jaws-Platform/jaws-network/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-network/aws) | `vpc`, `nat-instance` | `stacks/bot/`, `stacks/databricks-account/`, `monitoring/` |
 | [`Jaws-Platform/jaws-databricks/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-databricks/aws) | The twelve `databricks-*` modules: the account baseline and shared datasets, each project's workspace, catalog and compute policies, who may read each dataset, and the billing export job | `foundation/databricks.tf`, `foundation/monitoring.tf`, `stacks/databricks-account/`, `stacks/databricks-workspace/`, `data-access/` |
 | [`Jaws-Platform/jaws-monitoring/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-monitoring/aws) | The root module (the billing normalizer and the monitoring node: the monitoring stack), `billing-bucket` (the billing bucket) | `monitoring/`, `foundation/monitoring.tf` |
+| [`Jaws-Platform/jaws-private-site/aws`](https://registry.terraform.io/modules/Jaws-Platform/jaws-private-site/aws) | `user-pool` (the platform's sign-in: one Cognito user pool, `<name_root>-sign-in`, at `sign-in.<zone>`, with a group per private site) | `foundation/sign-in.tf` |
 
 Until Jaws 0.66 these were one library on the Terraform Registry, now deprecated at its last version, 0.29.0. Version 0.1.0 of each family holds the same module code, so the move changed no resource.
 
