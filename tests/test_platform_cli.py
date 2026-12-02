@@ -681,9 +681,9 @@ def _fingerprint(work: Path) -> str:
 
 @pytest.mark.parametrize(
     ("name", "role"),
-    [("foundation", "jaws-infra-ci-apply"), ("monitoring", "jaws-monitoring-ci-apply")],
+    [("foundation", "jaws-infra-ci-plan"), ("monitoring", "jaws-monitoring-ci-plan")],
 )
-def test_a_release_plan_runs_as_the_apply_role_and_shows_the_whole_plan(
+def test_a_release_plan_runs_as_the_plan_role_and_shows_the_whole_plan(
     work: Path,
     fake_terraform: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -691,8 +691,10 @@ def test_a_release_plan_runs_as_the_apply_role_and_shows_the_whole_plan(
     name: str,
     role: str,
 ) -> None:
+    """Read-only, as a pull request's plan: a release's plan job runs on main, which the plan
+    roles trust, and applies nothing."""
     _show(tmp_path, monkeypatch, "v1")
-    with _as_role(f"jaws-{name.replace('foundation', 'infra')}-ci-plan"):
+    with _as_role(role.replace("-plan", "-apply")):
         refused = _platform(work, "plan", name, "--release")
     assert refused.exit_code == 3 and f"must run as the {role} role" in refused.output
     with _as_role(role), patch("jaws.records.existing", return_value=set()):
@@ -722,7 +724,7 @@ def test_a_pull_request_plan_writes_no_fingerprint(
 
 
 def test_a_release_plan_without_changes_says_so(work: Path) -> None:
-    with _as_role("jaws-monitoring-ci-apply"):
+    with _as_role("jaws-monitoring-ci-plan"):
         result = _platform(work, "plan", "monitoring", "--release")
     assert result.exit_code == 0, result.output
     assert "already matches this release" in _summary(work)
@@ -733,7 +735,7 @@ def test_the_apply_applies_the_approved_plan(
     work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _show(tmp_path, monkeypatch, "v1")
-    with _as_role("jaws-monitoring-ci-apply"):
+    with _as_role("jaws-monitoring-ci-plan"):
         assert _platform(work, "plan", "monitoring", "--release").exit_code == 0
     approved = _fingerprint(work)
     fake_terraform.write_text("")
@@ -748,7 +750,7 @@ def test_the_apply_refuses_a_plan_that_changed_since_its_approval(
     work: Path, fake_terraform: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _show(tmp_path, monkeypatch, "v1")
-    with _as_role("jaws-monitoring-ci-apply"):
+    with _as_role("jaws-monitoring-ci-plan"):
         assert _platform(work, "plan", "monitoring", "--release").exit_code == 0
     approved = _fingerprint(work)
     _show(tmp_path, monkeypatch, "v2")  # drift, or a by-hand apply, since the approval

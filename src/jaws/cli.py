@@ -2813,8 +2813,8 @@ def email_plan(
         bool,
         typer.Option(
             "--release",
-            help="A hub release's plan before its prod approval: plan as the email apply "
-            "role, put the whole plan in the step summary and write its fingerprint as the "
+            help="A hub release's plan before its prod approval, as the email plan role: "
+            "put the whole plan in the step summary and write its fingerprint as the "
             "output `fingerprint`, for `email apply --expect-fingerprint`.",
         ),
     ] = False,
@@ -2829,7 +2829,7 @@ def email_plan(
         error: str | None = None
         try:
             section = _email_section(run.settings)
-            provider = _email_ci_provider(run, "apply" if release else "plan", secrets)
+            provider = _email_ci_provider(run, "plan", secrets)
             planned = _email_plan(run, section, provider, secrets)
         except SitesError as exc:
             error = _masked_text(str(exc), secrets)
@@ -3233,8 +3233,8 @@ def platform_plan(
         bool,
         typer.Option(
             "--release",
-            help="A hub release's plan before its prod approval: plan as the stack's apply "
-            "role, put the whole plan in the step summary and write its fingerprint as the "
+            help="A hub release's plan before its prod approval, as the stack's plan role: "
+            "put the whole plan in the step summary and write its fingerprint as the "
             "output `fingerprint`, for `platform apply --expect-fingerprint`. Applies nothing.",
         ),
     ] = False,
@@ -3249,8 +3249,7 @@ def platform_plan(
         if data_access and _data_access_waits(run):
             return
         session = boto3.session.Session(region_name=databricks_names.REGION)
-        role: Literal["plan", "apply"] = "apply" if release else "plan"
-        terraform = _platform_terraform(run, name, role, secrets, session)
+        terraform = _platform_terraform(run, name, "plan", secrets, session)
         summary = _render_data_access(run, terraform, base_registry) if data_access else ""
         record_check = None
         if name == "foundation":

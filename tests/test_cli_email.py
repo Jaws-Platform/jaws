@@ -641,17 +641,17 @@ def _fingerprint(output: Path) -> str:
     return line.removeprefix("fingerprint=")
 
 
-def test_a_release_plan_runs_as_the_apply_role_and_shows_the_whole_plan(
+def test_a_release_plan_runs_as_the_plan_role_and_shows_the_whole_plan(
     hub: Path, outputs: tuple[Path, Path]
 ) -> None:
     output, summary = outputs
     provider = _matching(mailboxes=[mailbox("owner", "Example Owner", "admin")])
     made, making = _making(provider)
-    with mock_aws(), _as(APPLY_ROLE), making:
-        _store("write")
+    with mock_aws(), _as(PLAN_ROLE), making:
+        _store("read")
         result = runner.invoke(cli.app, ["email", "plan", "--release"])
     assert result.exit_code == 0, result.output
-    assert made.calls[0][0].client_id == "write-client"
+    assert made.calls[0][0].client_id == "read-client", "the read credential, as on a PR"
     assert provider.writes == [], "a plan writes nothing at the provider"
     assert len(_fingerprint(output)) == 64
     comment = _comment(hub)
@@ -663,8 +663,8 @@ def test_a_release_plan_runs_as_the_apply_role_and_shows_the_whole_plan(
 def test_the_email_apply_checks_the_approved_plan(hub: Path, outputs: tuple[Path, Path]) -> None:
     output, _ = outputs
     _, making = _making(_matching(mailboxes=[mailbox("owner", "Example Owner", "admin")]))
-    with mock_aws(), _as(APPLY_ROLE), making:
-        _store("write")
+    with mock_aws(), _as(PLAN_ROLE), making:
+        _store("read")
         assert runner.invoke(cli.app, ["email", "plan", "--release"]).exit_code == 0
     approved = _fingerprint(output)
     # The provider moved on since the approval: one more mailbox to rename.
