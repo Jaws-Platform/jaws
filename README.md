@@ -584,6 +584,7 @@ projects:
         type: research               # site, bot, research, databricks or mirror
         repository: braveheart-trainer
         repository_id: "<repository-id>"  # gh api repos/<owner>/<repo> --jq .id
+        # trust_name_subject: true       # only while it still issues GitHub's name subject form
         instance_types: [c8a.xlarge, g6.xlarge, g6.2xlarge, g6e.xlarge]
         task_profiles: [cpu, gpu]
         datasets:
@@ -678,7 +679,9 @@ project (type `research`: a `dataset` or `task-runner` and no bot) gets
 
 Each project takes `owner_id`, the numeric ID of the organization or user that
 owns its repository, from its owner's group, because the release and task roles
-trust GitHub's `repo:<owner>@<owner_id>/<name>@<repository_id>` subject.
+trust GitHub's `repo:<owner>@<owner_id>/<name>@<repository_id>` subject, and
+only that one unless the entry sets `trust_name_subject`
+([GitHub's two subject forms](#githubs-two-subject-forms)).
 
 `braveheart` was registered as `rusty-chess` until 2026-11-15. Its stack was
 rebuilt under the new name and the old one destroyed.
@@ -725,6 +728,57 @@ The policies come from the library's `ci-policies` catalog, whose README holds t
 - Neither role carries `ReadOnlyAccess`, which would grant `s3:GetObject` on every bucket, every project's state included. `foundation/read` grants the reads refresh and drift detection need for this stack.
 
 The platform's roles trust the repositories in `platform.repositories` (`config/platform.yaml`), normally the hub alone, through the OIDC provider. That covers these two, the monitoring and data access roles, and each bot, research and Databricks project's plan and apply roles. With `platform.hub`, each site's plan role also trusts the hub's pull requests. The audience stays pinned to `sts.amazonaws.com`.
+
+### GitHub's two subject forms
+
+GitHub signs a workflow's token with a `sub` claim in one of two forms:
+
+- the name form, `repo:<owner>/<name>:...`;
+- the immutable form, `repo:<owner>@<owner_id>/<name>@<repository_id>:...`, which
+  GitHub issues by default for repositories created since 2026-07-15, and for
+  older ones that opt in.
+
+A name can change hands: a rename, a transfer or a deleted owner frees it for
+someone else. An ID never does. Every repository in `platform.repositories` and
+`config/projects.yaml` has its IDs, so every CI role trusts the immutable form
+only. A repository that issues the immutable form never presents the name form,
+so a name-form entry could only ever admit a different repository that later
+took the same name.
+
+A repository that still issues the name form (created before 2026-07-15 and not
+opted in) keeps it with `trust_name_subject: true` on its entry, in
+`platform.repositories` or under its project in `config/projects.yaml`:
+
+```yaml
+platform:
+  repositories:
+    - repository: Example-Hub/platform
+      owner_id: "<owner-id>"
+      repository_id: "<repository-id>"
+      trust_name_subject: true   # until the repository opts in on GitHub
+```
+
+Its roles then trust both forms. Remove the flag once the repository has opted
+in. Without the flag, a repository that issues the name form is refused by
+every role it signs in to.
+
+**Which form does a repository issue?** `jaws platform subjects` reads the
+account's CloudTrail `AssumeRoleWithWebIdentity` events (14 days by default,
+`--days` up to 90, `--region` for a region other than us-east-1, where every
+Jaws workflow signs in) and reports, for each trusted repository, how many
+sign-ins used each form, how many were refused, and whether the flag is set.
+It changes nothing and needs only `cloudtrail:LookupEvents` in the primary
+account: run it from the owner's shell. It exits 1 when a repository signs in
+with the name form and its entry does not keep it. A repository with no
+sign-in in the window is reported as unknown: run one of its workflows first,
+or check its OIDC settings on GitHub. A flag on a repository that only signs in
+in the immutable form is reported as stale.
+
+**Upgrading to the Jaws release that pins jaws-ci 0.11.0:** run
+`jaws platform subjects` first and set `trust_name_subject` on every repository
+it names. The hub's foundation plan then shows each role's trust policy losing
+its name-form subjects and nothing else; after the apply, run the check again
+to confirm every plan, apply, preview, task and release job still signs in.
 
 ## CI/CD
 
