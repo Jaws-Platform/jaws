@@ -83,7 +83,7 @@ module "private_site" {
 module "private_site_ci_sync" {
   for_each = local.private_sites
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-sync-role"
-  version  = "0.13.0"
+  version  = "0.14.0"
 
   project            = each.key
   name_root          = local.context.name_root
