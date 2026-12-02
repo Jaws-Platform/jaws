@@ -9,6 +9,7 @@ deploys its built site with `private-site deploy`.
 
 from __future__ import annotations
 
+from logging import Logger
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -25,6 +26,20 @@ if TYPE_CHECKING:
 
 #: Past this many changed paths, a deploy invalidates `/*` instead.
 MAX_INVALIDATION_PATHS = 100
+
+#: What an invalidation path percent-encodes, with non-ASCII and control characters:
+#: RFC 1738's unsafe characters. CloudFront's guide says to encode those and no other,
+#: or the old copy is not invalidated, so `*`, `+`, `(` and the like stay literal. A `*`
+#: but the last is literal to CloudFront, and a last one only widens the invalidation.
+UNSAFE = ' "#%<>[\\]^`{|}'
+_LITERAL = "".join(chr(code) for code in range(0x21, 0x7F) if chr(code) not in UNSAFE)
+
+#: What no invalidation path can name: CloudFront takes no `~`, encoded or not, and a
+#: `?` starts the path's query string. A key holding one invalidates `/*`.
+INEXPRESSIBLE = "~?"
+
+#: The page the edge function serves for `/<folder>/` and `/<folder>`.
+INDEX = "index.html"
 
 #: The site's paths under which its distribution serves the mirrors' folders
 #: (`/files/<mirror>/<folder>`), so the site's own files never go there.
@@ -163,16 +178,43 @@ def scan(dist: Path, sync_settings: SyncSection) -> list[sync.LocalFile]:
     )
 
 
-def invalidation_paths(plan: sync.SyncPlan) -> list[str]:
-    """The paths a deploy invalidates: every key it uploaded or deleted, sorted.
+def _requested(rel: str) -> list[str]:
+    """The paths, under the site's root, that a visitor gets the file at `rel` by: its
+    own, and for an index page its folder's, with and without the trailing slash,
+    which the edge function rewrites to it. The root's is `/`."""
+    if rel == INDEX:
+        return [rel, ""]
+    if rel.endswith("/" + INDEX):
+        folder = rel.removesuffix(INDEX)
+        return [rel, folder, folder.removesuffix("/")]
+    return [rel]
 
-    Each is percent-encoded, so a key holding a space or a `*` is never read as a
-    wildcard. A page's own key is enough: the edge function rewrites `/docs/` to
-    `/docs/index.html` before the cache, so that is the cache key. Nothing changed
-    gives none, and past `MAX_INVALIDATION_PATHS` it is `/*`.
+
+def invalidation_paths(plan: sync.SyncPlan, logger: Logger) -> list[str]:
+    """The paths a deploy invalidates, sorted: every key it uploaded or deleted, and
+    for an index page the URIs a visitor requests it by.
+
+    Each is encoded as CloudFront's guide asks: non-ASCII, control and RFC 1738's
+    unsafe characters only. A key that no path can name falls back to `/*`, and so
+    does a deploy past `MAX_INVALIDATION_PATHS`, counting every path. Nothing
+    changed gives none.
     """
-    keys = [plan.prefix + item.rel_path for item in plan.upload] + plan.delete
-    paths = sorted({"/" + quote(key.removeprefix(plan.prefix), safe="/") for key in keys})
+    rels = [item.rel_path for item in plan.upload]
+    rels += [key.removeprefix(plan.prefix) for key in plan.delete]
+    unnamed = sorted(rel for rel in rels if any(char in rel for char in INEXPRESSIBLE))
+    if unnamed:
+        logger.info(
+            "invalidating /*: no invalidation path can name %s, since CloudFront refuses "
+            "a ~ and reads a ? as the start of a query string",
+            ", ".join(plan.prefix + rel for rel in unnamed),
+        )
+        return ["/*"]
+    paths = sorted({"/" + quote(path, safe=_LITERAL) for rel in rels for path in _requested(rel)})
     if len(paths) > MAX_INVALIDATION_PATHS:
+        logger.info(
+            "invalidating /*: %d paths changed, more than %d",
+            len(paths),
+            MAX_INVALIDATION_PATHS,
+        )
         return ["/*"]
     return paths
