@@ -83,6 +83,8 @@ repository's own carries any. The design is in
 | `databricks credentials set\|check` | the owner's shell | Write (no echo) or check the Databricks service principal's client secret in SSM |
 | `identity plan` | the owner's shell | Show what `aws.access` would change in IAM Identity Center (exit 2 if anything); refuses CI and any session but an owner's administrator in the management account ([docs/identity.md](docs/identity.md)) |
 | `identity apply` | the owner's shell | Plan, show the changes and, once you type `yes`, apply that plan; needs a terminal ([docs/identity.md](docs/identity.md#running-it)) |
+| `accounts plan` | the owner's shell | Show what `aws.contacts` and the accounts' `contacts` would change in the accounts' alternate contacts (exit 2 if anything); refuses CI and any session but an owner's administrator in the management account ([docs/accounts.md](docs/accounts.md)) |
+| `accounts apply` | the owner's shell | Plan, show the changes and, once you type `yes`, forget the contacts that left the configuration (their values stay in AWS) and apply; needs a terminal ([docs/accounts.md](docs/accounts.md#running-it)) |
 | `identity profiles [USER]` | the owner's shell | Print the `~/.aws/config` blocks (`<account>-admin`, `<account>-readonly`) for a user's grants ([docs/identity.md](docs/identity.md#daily-use)) |
 | `monitoring secrets set NAME`, `monitoring secrets check` | the owner's shell | Write (no echo) one of the monitoring stack's SecureStrings under `/<name_root>/monitoring/` (`grafana-admin-user`, `grafana-admin-password`, `slack/<channel>`), or list the missing ones ([docs/monitoring.md](docs/monitoring.md#secrets)) |
 | `email plan` | `email-ci-plan` | Organizational email: compare `email` with the provider's mailboxes, aliases and domain checks, and write the plan comment and `changes=true\|false`. It writes nothing at the provider ([docs/email.md](docs/email.md)) |
@@ -425,7 +427,7 @@ aws:
           phone: '+1-555-0102'
 ```
 
-Today `jaws validate` checks the block and nothing applies it: the owner-run command that writes the contacts from the management account is still to come ([#392](https://github.com/Jaws-Platform/jaws/issues/392)).
+`jaws validate` checks the block, and the owner applies it from their shell with `jaws accounts plan` and `jaws accounts apply`, from the management account; no CI role or workflow can. A member account's contacts need the organization's trusted access for AWS Account Management, enabled once. The one-time step, the commands and what they refuse are in [docs/accounts.md](docs/accounts.md).
 
 ## Shared modules from the Terraform Registry
 
