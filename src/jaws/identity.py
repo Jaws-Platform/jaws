@@ -63,7 +63,8 @@ def management_account_id(settings: Settings) -> str:
     management = settings.aws.management
     if management is None:
         raise ConfigError(
-            "aws.accounts has no account of type management: Identity Center lives there"
+            "the registry (aws.organizations or aws.accounts) has no account of type management: "
+            "Identity Center lives there"
         )
     return management[1].account_id
 
@@ -119,7 +120,7 @@ class Grant:
 def grants(settings: Settings) -> list[Grant]:
     """Every grant, in file order; within an account, administrator before read_only."""
     found: list[Grant] = []
-    accounts = settings.aws.accounts
+    accounts = settings.aws.registry
     for name, user in access(settings).users.items():
         for account, kinds in user.grants.items():
             for kind in ROLE_KINDS:
@@ -393,7 +394,7 @@ def check_owner_shell(
     the administrator permission set."""
     if environ.get("GITHUB_ACTIONS") or environ.get("CI"):
         raise PreflightError("jaws identity runs only from the owner's shell, never in CI")
-    management_name = (settings.aws.management or ("management",))[0]
+    management_name = profile_name((settings.aws.management or ("management",))[0])
     # The profile `jaws identity profiles` writes; before that, the owner's own.
     profile = (
         f"the management account's administrator profile ({management_name}-admin once "
@@ -441,6 +442,12 @@ def caller_user(arn: str) -> str:
 _SUFFIXES = {"administrator": "admin", "read_only": "readonly"}
 
 
+def profile_name(account: str) -> str:
+    """An account's profile name: a flat registry's name as written, a grouped
+    account's `<organization>/<type>` in lowercase kebab case (`acme-production`)."""
+    return account.lower().replace("/", "-")
+
+
 def profiles(settings: Settings, user: str, portal_url: str) -> str:
     """The ~/.aws/config blocks for one user's grants."""
     users = access(settings).users
@@ -451,7 +458,7 @@ def profiles(settings: Settings, user: str, portal_url: str) -> str:
         raise ConfigError(f"{user} has no grants in aws.access")
     root = settings.context.name_root
     sso_region = region(settings)
-    names = {a.account_id: name for name, a in settings.aws.accounts.items()}
+    names = {a.account_id: profile_name(name) for name, a in settings.aws.registry.items()}
     blocks = [
         f"[sso-session {root}]\nsso_start_url = {portal_url}\nsso_region = {sso_region}\n"
         "sso_registration_scopes = sso:account:access\n"

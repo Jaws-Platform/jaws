@@ -276,6 +276,20 @@ run "stamps_the_platform_s_own_tags" {
   }
 }
 
+run "a_grouped_registry_builds_in_its_primary_account" {
+  command = plan
+
+  # aws.organizations (foundation/tests/fixtures/grouped-registry.yaml): primary Example-Org/production.
+  variables {
+    config_path = "../foundation/tests/fixtures/grouped-registry.yaml"
+  }
+
+  assert {
+    condition     = local.account_id == "222222222222"
+    error_message = "a grouped registry's primary account, Example-Org/production, is 222222222222"
+  }
+}
+
 run "takes_its_identity_from_the_configuration" {
   command = plan
 

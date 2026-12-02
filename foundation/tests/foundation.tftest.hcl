@@ -1039,6 +1039,30 @@ run "rejects_an_admin_role_of_another_account" {
 # the monitoring stack's roles and state (monitoring.tf). The stack itself is
 # monitoring/'s; the AWS export is the platform owner's, in its hub.
 
+run "a_grouped_registry_builds_in_its_primary_account" {
+  command = plan
+
+  # aws.organizations: the same accounts under Example-Org, primary Example-Org/production.
+  variables {
+    config_path = "tests/fixtures/grouped-registry.yaml"
+  }
+
+  assert {
+    condition     = local.account_id == "222222222222" && local.state_bucket_name == "jaws-terraform-state-222222222222"
+    error_message = "a grouped registry builds in its primary account, Example-Org/production (222222222222)"
+  }
+
+  assert {
+    condition     = local.bucket_admin_principal_arns[0] == "arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+    error_message = "the break-glass principal is the grouped primary account's admin_role_arn"
+  }
+
+  assert {
+    condition     = jsonencode(local.billing_bucket.aws_export_source_account_ids) == jsonencode(["111111111111"])
+    error_message = "the management account of a grouped registry, Example-Org/management, is the payer whose export may deliver"
+  }
+}
+
 run "the_billing_bucket_takes_the_organizations_export" {
   command = plan
 

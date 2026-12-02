@@ -17,8 +17,25 @@ locals {
   config_documents = [for config_file in local.config_files : yamldecode(file(config_file))]
   tool_config      = merge(local.config_documents...)
 
-  region     = "us-east-1"
-  account_id = local.tool_config.aws.accounts[local.tool_config.aws.primary].account_id
+  region = "us-east-1"
+  # Every account in the registry by name, as the CLI reads it (jaws.settings.AwsSection.registry):
+  # each account of aws.organizations as <organization>/<type>, or aws.accounts as written.
+  aws_accounts = try(merge([
+    for organization, accounts in local.tool_config.aws.organizations : {
+      for type, account in accounts : "${organization}/${type}" => {
+        type           = type
+        account_id     = account.account_id
+        admin_role_arn = try(account.admin_role_arn, null)
+      }
+    }
+    ]...), {
+    for name, account in local.tool_config.aws.accounts : name => {
+      type           = account.type
+      account_id     = account.account_id
+      admin_role_arn = try(account.admin_role_arn, null)
+    }
+  })
+  account_id = local.aws_accounts[local.tool_config.aws.primary].account_id
   name_root  = local.tool_config.context.name_root
 
   # Null: the platform is off, and this stack plans nothing.

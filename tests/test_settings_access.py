@@ -91,7 +91,7 @@ def test_administrator_outlasting_read_only(tmp_path: Path) -> None:
 
 def test_grant_to_unknown_account(tmp_path: Path) -> None:
     access = _access(users={"owner-one": _user(grants={"staging-x": ["read_only"]})})
-    with pytest.raises(ConfigError, match=r"grants an account not in aws\.accounts: staging-x"):
+    with pytest.raises(ConfigError, match=r"grants an account not in the registry: staging-x"):
         _load(tmp_path, access)
 
 

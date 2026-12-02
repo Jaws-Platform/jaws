@@ -342,6 +342,35 @@ aws:
       account_id: '333333333333'
 ```
 
+A platform whose GitHub organizations each have their own accounts groups the
+registry by organization instead, under `organizations`: the same names as the
+owners in `config/projects.yaml`, and under each, its accounts by type. The key
+is the account's type, so an account doesn't repeat it, and it is named
+`<organization>/<type>` in `primary` and in the grants of `aws.access`. A
+registry uses `accounts` or `organizations`, never both, and the rules above
+hold across every organization: distinct IDs and one management account.
+
+```yaml
+aws:
+  primary: Example-Org/production
+  organizations:
+    Example-Org:
+      management:
+        account_id: '111111111111'
+      production:
+        account_id: '222222222222'
+        admin_role_arn: arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef
+      development:
+        account_id: '333333333333'
+    Other-Org:
+      development:
+        account_id: '123456789012'
+```
+
+Moving a registry from `accounts` to `organizations` changes no resource: the
+foundation reads both, and Identity Center grants by account ID. It renames the
+profiles `jaws identity profiles` prints ([docs/identity.md](docs/identity.md)).
+
 The rest of the tool configuration describes what Jaws builds in the primary
 account: the name root (`context.name_root`, `jaws` in the fixture), the state
 bucket, the image repositories and the zone. Jaws builds nothing in the
@@ -370,7 +399,7 @@ stops the same way (`foundation/config.tf`).
 
 ### Access to the accounts: `aws.access`
 
-The same section can also say who may sign in to these accounts, through IAM Identity Center, and as which role: `aws.access.users` maps an Identity Center user name to a person's names and email, whether they are an `owner`, and their `grants` (an account name to `administrator` and `read_only`); `aws.access.roles` optionally sets each role's `name` and `session_duration` (`AdministratorAccess` for 1 hour and `ReadOnlyAccess` for 8 hours by default), and `aws.access.region` the instance's region. It is optional. The owner applies it from their shell with `jaws identity plan` and `jaws identity apply`; no CI role or workflow can. Every key, rule and refusal, onboarding and the migration off a hand-written `owner/owner-access/` root are in [docs/identity.md](docs/identity.md).
+The same section can also say who may sign in to these accounts, through IAM Identity Center, and as which role: `aws.access.users` maps an Identity Center user name to a person's names and email, whether they are an `owner`, and their `grants` (an account name, or `<organization>/<type>` in a grouped registry, to `administrator` and `read_only`); `aws.access.roles` optionally sets each role's `name` and `session_duration` (`AdministratorAccess` for 1 hour and `ReadOnlyAccess` for 8 hours by default), and `aws.access.region` the instance's region. It is optional. The owner applies it from their shell with `jaws identity plan` and `jaws identity apply`; no CI role or workflow can. Every key, rule and refusal, onboarding and the migration off a hand-written `owner/owner-access/` root are in [docs/identity.md](docs/identity.md).
 
 ## Shared modules from the Terraform Registry
 

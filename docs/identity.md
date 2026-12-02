@@ -76,7 +76,7 @@ aws:
 | `users.<user name>.email` | required | An address. No two users may share one: they would share its one-time passwords. |
 | `users.<user name>.display_name` | `<given name> <family name>` | |
 | `users.<user name>.owner` | `false` | Owners may hold `administrator` in the management account, and their sessions are the only ones the hardened state bucket policies exempt. |
-| `users.<user name>.grants` | `{}` | Account name (from `aws.accounts`) to a list of `administrator` and `read_only`. A user with no grants exists but can reach nothing. |
+| `users.<user name>.grants` | `{}` | Account name to a list of `administrator` and `read_only`: a name from `aws.accounts`, or `<organization>/<type>` from `aws.organizations` (`Example-Org/production`). A user with no grants exists but can reach nothing. |
 
 Prefer a user name that isn't an email address. Jaws names users by user name in every message and never prints an email, but a user name that is an address shows up in the portal, in session ARNs and in logs.
 
@@ -86,7 +86,7 @@ A partial `roles` keeps the defaults for whatever it leaves out.
 
 Jaws refuses a configuration, before it touches AWS, that:
 
-- grants an account that isn't in `aws.accounts`, a kind other than `administrator` or `read_only`, or a kind twice for one account;
+- grants an account that isn't in the registry (`aws.accounts` or `aws.organizations`), a kind other than `administrator` or `read_only`, or a kind twice for one account;
 - gives `administrator` in the management account to a user who isn't `owner: true`. Administrator there controls Organizations, Identity Center and billing, so it can grant anything or remove the owner's access;
 - has no owner holding `administrator` in the management account;
 - sets an `administrator.session_duration` longer than `read_only.session_duration`, so that the role that can change the environment expires first;
@@ -156,7 +156,7 @@ Remove the user from `aws.access.users` in a hub pull request, merge it, and run
 
 ## Daily use
 
-Each grant becomes a profile named `<account>-readonly` or `<account>-admin`, all sharing one SSO session named after the name root, so one sign-in covers them.
+Each grant becomes a profile named `<account>-readonly` or `<account>-admin`, all sharing one SSO session named after the name root, so one sign-in covers them. In a registry grouped by organization, `<account>` is `<organization>-<type>` in lowercase (`example-org-production-admin` for `Example-Org/production`); moving a registry from `aws.accounts` to `aws.organizations` renames the profiles, so run `jaws identity profiles` again and replace the old blocks.
 
 ```sh
 aws sso login --sso-session <name root>     # browser opens; passkey
