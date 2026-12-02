@@ -639,11 +639,23 @@ def test_sign_in_users_are_access_users(tmp_path: Path, edit: Any, message: str)
         ("sign-in.example.com", r"is the platform's sign-in domain"),
         ("grafana.example.com", r"is monitoring\.domain"),
         (
+            "preview.guitar.example.com",
+            r"is the site guitar-knowledge-base's preview name, .*preview certificate and CI "
+            r"roles own",
+        ),
+        (
             "docs.preview.guitar.example.com",
             r"is under preview\.guitar\.example\.com, .*guitar-knowledge-base",
         ),
     ],
-    ids=["outside-the-zone", "another-project-s", "sign-in", "monitoring", "a-site-s-preview"],
+    ids=[
+        "outside-the-zone",
+        "another-project-s",
+        "sign-in",
+        "monitoring",
+        "a-site-s-preview-name",
+        "under-a-site-s-preview-name",
+    ],
 )
 def test_a_private_site_s_domain_is_its_own(tmp_path: Path, domain: str, reason: str) -> None:
     raw = repo_config()
@@ -742,6 +754,28 @@ def test_a_reader_has_a_folder(tmp_path: Path) -> None:
     raw = repo_config()
     _readers(raw, "handbook")["internal"] = []
     with pytest.raises(ConfigError, match=r"readers\.internal grants no folder"):
+        _load_raw(tmp_path, raw)
+
+
+def test_a_reader_folder_s_path_pattern_fits(tmp_path: Path) -> None:
+    """CloudFront caps a path pattern, here /files/<mirror>/<folder>*, at 255 characters."""
+
+    def granted(length: int) -> tuple[dict[str, Any], str]:
+        raw = repo_config()
+        folder = "a" * (length - len("/files/handbook/*") - 1) + "/"
+        _readers(raw, "handbook")["internal"] = [folder]
+        return raw, folder
+
+    raw, folder = granted(255)
+    assert len(f"/files/handbook/{folder}*") == 255
+    _load_raw(tmp_path, raw)
+    raw, folder = granted(256)
+    with pytest.raises(
+        ConfigError,
+        match=rf"mirror handbook: mirror\.readers\.internal: folder {re.escape(repr(folder))} "
+        r"makes the path pattern /files/handbook/a+/\* 256 characters; CloudFront allows at "
+        "most 255",
+    ):
         _load_raw(tmp_path, raw)
 
 

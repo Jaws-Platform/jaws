@@ -1598,10 +1598,15 @@ class EmailSection(_Section):
 #: segments of [A-Za-z0-9._-], each followed by `/`. It becomes a CloudFront path
 #: pattern, where `*` and `?` are wildcards, an IAM resource in the bucket's policy and
 #: a prefix the sign-in function matches, and this is the one set every layer accepts.
+#: Test it with `fullmatch`, never `match`: `$` also matches before a trailing newline,
+#: so `match` would admit "documents/\n".
 MIRROR_FOLDER = re.compile(r"^([A-Za-z0-9._-]+/)+$")
 #: The mirror folders one private site may serve, across all its mirrors: CloudFront's
 #: default quota of 25 cache behaviors a distribution, less the site's own.
 MAX_MIRROR_FOLDERS = 24
+#: The longest path pattern CloudFront takes. A folder is served by the pattern
+#: /files/<mirror>/<folder>*.
+MAX_PATH_PATTERN = 255
 
 
 class SignInSettings(_Section):
@@ -1920,7 +1925,16 @@ class Settings(_Section):
             for other, project in projects.items():
                 if other != key and project.domain == domain:
                     raise ValueError(f"{where} is project {other}'s domain too")
-                if project.type == "site" and domain.endswith(f".preview.{project.domain}"):
+                if project.type != "site":
+                    continue
+                if domain == f"preview.{project.domain}":
+                    # Its certificate's validation record, _<token>.preview.<domain>, is the
+                    # one ACM gives the site's *.preview.<domain> certificate.
+                    raise ValueError(
+                        f"{where} is the site {other}'s preview name, whose records that site's "
+                        "preview certificate and CI roles own"
+                    )
+                if domain.endswith(f".preview.{project.domain}"):
                     raise ValueError(
                         f"{where} is under preview.{project.domain}, whose records the site "
                         f"{other}'s CI roles may rewrite"
@@ -1954,6 +1968,14 @@ class Settings(_Section):
                         f"{control}, is {len(control)} characters; CloudFront allows at most 64, "
                         "so shorten one of the two project keys"
                     )
+                for folder in folders:
+                    pattern = f"/files/{mirror}/{folder}*"
+                    if len(pattern) > MAX_PATH_PATTERN:
+                        raise ValueError(
+                            f"mirror {mirror}: mirror.readers.{reader}: folder {folder!r} makes "
+                            f"the path pattern {pattern} {len(pattern)} characters; CloudFront "
+                            f"allows at most {MAX_PATH_PATTERN}"
+                        )
                 served[reader] = served.get(reader, 0) + len(folders)
         for reader, count in served.items():
             if count > MAX_MIRROR_FOLDERS:
