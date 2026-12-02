@@ -1219,8 +1219,12 @@ def private_site_deploy(
     remove what is gone, and invalidate the paths that changed.
 
     A failed invalidation fails the run after the uploads and removals, which stand.
-    A re-run finds nothing to change, so it invalidates nothing: wait for the cache
-    time, or push again with the changed file.
+    A re-run finds nothing to change, so it invalidates nothing. Recover in one of
+    three ways: wait out the cache; push again with the affected files actually
+    changed; or have an administrator run, for the site's distribution:
+
+    \b
+    aws cloudfront create-invalidation --distribution-id <id> --paths "/*"
     """
 
     def body(run: Run) -> None:
@@ -1280,8 +1284,11 @@ def private_site_deploy(
                     raise RunError(
                         f"{exc}. The files are deployed, but CloudFront may serve its old "
                         f"copies of {', '.join(paths)} until their cache time ends. A re-run "
-                        "finds nothing to change, so it invalidates nothing: wait for the "
-                        "cache time, or push again with the changed file"
+                        "finds nothing to change, so it invalidates nothing. Recover in one "
+                        "of three ways: wait out the cache; push again with the affected "
+                        "files actually changed; or have an administrator run aws cloudfront "
+                        f"create-invalidation --distribution-id {distribution_id} "
+                        '--paths "/*"'
                     ) from exc
                 run.logger.info(
                     "invalidation %s created on %s for %d paths",

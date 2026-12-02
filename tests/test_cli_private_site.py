@@ -381,8 +381,9 @@ def test_a_failed_upload_stops_before_any_delete_or_invalidation(
 def test_a_failed_invalidation_fails_the_run_naming_the_paths(
     cloud: Cloud, private_site_workspace: Path
 ) -> None:
-    """After the uploads and the deletes, which stand: the run is red, and says that a
-    re-run finds nothing to change."""
+    """After the uploads and the deletes, which stand: the run is red, says that a re-run
+    finds nothing to change, and gives the three recoveries, the last for this site's
+    distribution."""
     _built(private_site_workspace, {"index.html": "<h1>home, again</h1>", "a b.css": "{}"})
     cloud.put({"prod/index.html": b"<h1>home</h1>", "prod/old.css": b"old"})
     cloud.fail_invalidation = True
@@ -394,14 +395,29 @@ def test_a_failed_invalidation_fails_the_run_naming_the_paths(
     assert "TooManyInvalidationsInProgress" in output
     assert "/, /a%20b.css, /index.html, /old.css" in output
     assert "a re-run finds nothing to change" in output.lower()
+    assert (
+        "wait out the cache; push again with the affected files actually changed; or have an "
+        "administrator run aws cloudfront create-invalidation --distribution-id "
+        f'{DISTRIBUTION} --paths "/*"'
+    ) in output
 
 
-def test_the_help_says_a_re_run_does_not_invalidate_again(private_site_workspace: Path) -> None:
+def test_the_help_gives_the_recoveries_from_a_failed_invalidation(
+    private_site_workspace: Path,
+) -> None:
     result = runner.invoke(cli.app, ["private-site", "deploy", "--help"])
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split()).lower()
     assert "a re-run finds nothing to change" in text
-    assert "wait for the cache time, or push again with the changed file" in text
+    assert (
+        "wait out the cache; push again with the affected files actually changed; or have an "
+        "administrator run, for the site's distribution:"
+    ) in text
+    # Click's `\b` keeps the command on one line, unbroken at its hyphen.
+    assert (
+        '\n  aws cloudfront create-invalidation --distribution-id <id> --paths "/*"\n'
+        in result.output
+    )
 
 
 def test_a_listing_that_fails_is_named_and_nothing_is_uploaded(
