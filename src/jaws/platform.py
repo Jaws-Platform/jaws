@@ -173,6 +173,7 @@ def plan(
     comment_suffix: str = "",
     record_check: Callable[[Mapping[str, Any]], list[str]] | None = None,
     release: bool = False,
+    rollback: bool = False,
 ) -> None:
     """Plan the stack, then write .jaws/plan.txt, the plan comment, the outputs `result`
     and `changes`, and the step summary. A failed plan is written and commented, then
@@ -182,6 +183,9 @@ def plan(
     For a `release` (a hub release's plan before its prod approval) the comment is worded
     for the approval and written whole into the step summary, and the plan is saved and
     its fingerprint written as the output `fingerprint`, which the release's apply checks.
+    A `rollback`'s (the rolled-back-to build's, before the rollback's approval) is worded
+    for that and written whole into the step summary too, with no fingerprint: a rollback
+    applies nothing.
 
     Given a `record_check`, the plan is saved and, when it has changes, read as JSON for
     the check, which returns what is wrong with it. Problems go into the comment in a
@@ -228,6 +232,7 @@ def plan(
             github.provenance(version),
             brand=settings.brand,
             release=release,
+            rollback=rollback,
         )
         if comment_suffix:
             comment += "\n" + comment_suffix
@@ -248,7 +253,7 @@ def plan(
         github.write_output("changes", "true" if exit_code == PLAN_CHANGES else "false")
         if fingerprint is not None:
             github.write_output("fingerprint", fingerprint)
-        if release:
+        if release or rollback:
             github.append_summary(comment)
     github.append_summary(
         report.run_summary(
