@@ -323,6 +323,56 @@ run "the_platform_repository_is_trusted_as_before" {
   }
 }
 
+# A hub release's jobs after its one reviewed apply run in prod-rollout, a
+# main-only environment without a reviewer: image and current as the infra apply
+# role, monitoring-apply and email-apply as theirs. Exactly those three apply
+# roles trust it, in both subject forms; every other role trusts prod alone.
+run "only_the_release_s_rollout_roles_trust_prod_rollout" {
+  command = plan
+
+  variables {
+    config_path = "tests/fixtures/two-repositories.yaml"
+  }
+
+  assert {
+    condition = alltrue([
+      for policy in concat(
+        [module.infra_ci_apply.assume_role_policy],
+        [for role in module.monitoring_ci_apply : role.assume_role_policy],
+        [for role in module.email_ci_apply : role.assume_role_policy],
+        ) : alltrue([
+          for subject in [
+            "repo:${local.platform_repository.repository}:environment:prod-rollout",
+            "repo:Example-Hub/platform:environment:prod-rollout",
+            "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod-rollout",
+            "repo:Example-Hub@10000099/platform@20000099:environment:prod-rollout",
+            "repo:Example-Hub@10000099/platform@20000099:environment:prod",
+          ] : contains(jsondecode(policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"], subject)
+      ])
+    ])
+    error_message = "the infra, monitoring and email apply roles trust prod and prod-rollout, for each repository in both subject forms"
+  }
+
+  assert {
+    condition     = length(module.monitoring_ci_apply) == 1 && length(module.email_ci_apply) == 1
+    error_message = "the fixture has monitoring and email, so their apply roles exist to be checked"
+  }
+
+  assert {
+    condition = alltrue([
+      for policy in concat(
+        [module.data_access_ci_apply.assume_role_policy],
+        [for key, role in module.bot_ci_apply : role.assume_role_policy],
+        [for key, role in module.databricks_ci_apply : role.assume_role_policy],
+        [for key, role in module.site_ci_apply : role.assume_role_policy],
+        ) : length([
+          for subject in jsondecode(policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] : subject if endswith(subject, ":environment:prod-rollout")
+      ]) == 0
+    ])
+    error_message = "no other apply role trusts prod-rollout: data-access, bot, Databricks and site apply roles stay prod only"
+  }
+}
+
 run "a_second_repository_is_trusted_alongside_the_first" {
   state_key = "a_second_repository_is_trusted_alongside_the_first"
   command   = plan
@@ -1386,9 +1436,11 @@ run "the_email_roles_read_and_manage_its_credentials" {
   assert {
     condition = jsondecode(module.email_ci_apply[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:Jaws-Platform/jaws:environment:prod",
+      "repo:Jaws-Platform/jaws:environment:prod-rollout",
       "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod",
+      "repo:${split("/", local.platform_repository.repository)[0]}@${local.platform_repository.owner_id}/${split("/", local.platform_repository.repository)[1]}@${local.platform_repository.repository_id}:environment:prod-rollout",
     ]
-    error_message = "the apply role trusts the platform's prod environment only"
+    error_message = "the apply role trusts the platform's prod and prod-rollout environments only"
   }
 }
 

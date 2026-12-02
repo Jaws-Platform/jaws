@@ -4,6 +4,11 @@
 #   jaws-infra-ci-apply  trusted for environment:prod  tfstate/write, foundation/read, foundation/manage, ecr/push,
 #                                                                   databricks/read, ecr-public/pull
 #
+# The apply role is also trusted for environment:prod-rollout, a hub's
+# main-only environment without a reviewer, for a hub release's image and
+# current jobs. The release's apply job, its one approval, and every by-hand
+# workflow stay in prod.
+#
 # databricks/read lets both roles read the Databricks client secret, which
 # the foundation's Databricks resources (databricks.tf) authenticate with.
 # It does not wait for databricks.enabled: the plan of the pull request that
@@ -63,7 +68,7 @@ locals {
 
 module "infra_ci_plan" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.infra_ci.project
   name_root               = local.context.name_root
@@ -85,7 +90,7 @@ module "infra_ci_plan" {
 
 module "infra_ci_apply" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.infra_ci.project
   name_root               = local.context.name_root
@@ -95,6 +100,7 @@ module "infra_ci_apply" {
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
+  additional_environments = ["prod-rollout"]
 
   policies = concat(["tfstate/write", "foundation/read", "foundation/manage", "databricks/read", "ecr-public/pull"], local.infra_image_push, local.hub_image_pull)
 
@@ -134,7 +140,7 @@ locals {
 
 module "data_access_ci_plan" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.data_access_ci.project
   name_root               = local.context.name_root
@@ -155,7 +161,7 @@ module "data_access_ci_plan" {
 
 module "data_access_ci_apply" {
   source  = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version = "0.9.0"
+  version = "0.10.0"
 
   project                 = local.data_access_ci.project
   name_root               = local.context.name_root
