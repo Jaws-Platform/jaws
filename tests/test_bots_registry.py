@@ -117,8 +117,13 @@ def test_every_repository_is_trusted_with_its_owners_id() -> None:
     assert repo_config()["projects"]["Braveheart-Chess"]["owner_id"] == BRAVEHEART_CHESS
     assert all(re.fullmatch(r"[0-9]+", owner_id) for owner_id in owners().values())
     release, task = _module("bot_ci_release"), _module("bot_ci_task")
-    assert "owner_id          = each.value.owner_id" in release
-    assert "owner_id          = local.bots[each.key].owner_id" in task
+    assert re.search(r"^  owner_id += each\.value\.owner_id$", release, re.M)
+    assert re.search(r"^  owner_id += local\.bots\[each\.key\]\.owner_id$", task, re.M)
+    # Each keeps GitHub's name subject form only where the project's entry asks.
+    assert re.search(r"^  trust_name_subject += each\.value\.trust_name_subject$", release, re.M)
+    assert re.search(
+        r"^  trust_name_subject += local\.bots\[each\.key\]\.trust_name_subject$", task, re.M
+    )
     # The plan and apply roles are assumed from this repository, whoever owns the bot's.
     for name in ("bot_ci_plan", "bot_ci_apply"):
         assert re.search(r"^  owner_id += local\.platform_trust\.owner_id$", _module(name), re.M), (
@@ -249,8 +254,8 @@ def test_task_role_is_the_launch_role_for_the_bot_repository() -> None:
     assert 'source   = "Jaws-Platform/jaws-ci/aws//modules/ci-task-role"' in block
     # Every project with a task runner.
     assert "for_each = local.bot_task_types" in block
-    assert "repository        = local.bots[each.key].repository" in block
-    assert "repository_id     = local.bots[each.key].repository_id" in block
+    assert re.search(r"^  repository += local\.bots\[each\.key\]\.repository$", block, re.M)
+    assert re.search(r"^  repository_id += local\.bots\[each\.key\]\.repository_id$", block, re.M)
     assert _policies(block) == ["task/launch"]
     assert "instance_types = each.value" in block
     assert "profiles       = local.bot_task_profiles[each.key]" in block

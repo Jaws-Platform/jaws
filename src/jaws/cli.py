@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import boto3
+import botocore.config
 import typer
 from botocore.exceptions import BotoCoreError, ClientError
 
@@ -46,6 +47,7 @@ from . import (
     rollout,
     run_records,
     stack,
+    subjects,
     sync,
     tasks,
 )
@@ -3157,6 +3159,80 @@ def platform_check(
     if problems:
         raise typer.Exit(1)
     typer.echo(f"the hub's pins and identity agree: Jaws v{version}")
+
+
+@platform_app.command("subjects")
+def platform_subjects(
+    ctx: typer.Context,
+    days: Annotated[
+        int,
+        typer.Option(
+            "--days",
+            min=1,
+            max=90,
+            help="How far back to read sign-ins (CloudTrail keeps 90 days of events).",
+        ),
+    ] = 14,
+    regions: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--region",
+            help="A region whose STS endpoint the workflows sign in through; repeat for "
+            f"several. Default: {databricks_names.REGION}, where every Jaws workflow signs in.",
+        ),
+    ] = None,
+) -> None:
+    """Report which form of GitHub's OIDC subject each trusted repository signs in with.
+
+    Read-only: it reads the account's CloudTrail `AssumeRoleWithWebIdentity` events and
+    changes nothing. Run it before an upgrade that drops the name form from the trust
+    policies. It fails when a repository still signs in with the name form and its entry
+    does not set `trust_name_subject`, since its roles would refuse it. Needs
+    `cloudtrail:LookupEvents` in the primary account."""
+
+    def body(run: Run) -> None:
+        settings = run.settings
+        chosen = regions or [databricks_names.REGION]
+        repositories = subjects.trusted_repositories(settings)
+        end = datetime.now(UTC)
+        start = end - timedelta(days=days)
+        sign_ins: list[subjects.SignIn] = []
+        for region in chosen:
+            session = boto3.session.Session(region_name=region)
+            with phase("preflight"):
+                account = session.client("sts").get_caller_identity()["Account"]
+                if account != settings.aws.account_id:
+                    raise PreflightError(
+                        f"these credentials are account {account}'s, not the primary "
+                        f"account's ({settings.aws.account_id})"
+                    )
+            client = session.client(
+                "cloudtrail",
+                config=botocore.config.Config(retries={"mode": "standard", "max_attempts": 10}),
+            )
+            try:
+                sign_ins.extend(subjects.lookup_sign_ins(client, start, end))
+            except (ClientError, BotoCoreError) as exc:
+                code = (
+                    exc.response.get("Error", {}).get("Code", "unknown error")
+                    if isinstance(exc, ClientError)
+                    else type(exc).__name__
+                )
+                raise PreflightError(
+                    f"could not read CloudTrail in {region} ({code}); "
+                    "the check needs cloudtrail:LookupEvents"
+                ) from exc
+        found = subjects.findings(repositories, subjects.tally(sign_ins, repositories))
+        typer.echo(subjects.render(found, days, chosen))
+        problems = [f for f in found if f.status == "problem"]
+        for problem in problems:
+            message = f"{problem.repository.repository}: {problem.message}"
+            run.logger.error("%s", message)
+            annotate_error(message, title=run.settings.brand.name)
+        if problems:
+            raise typer.Exit(1)
+
+    _command(body)(ctx)
 
 
 # -- identity -----------------------------------------------------------------------

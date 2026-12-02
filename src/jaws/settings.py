@@ -749,6 +749,10 @@ class PlatformRepository(_Section):
     )
     owner_id: str = Field(pattern=r"^[0-9]+$")
     repository_id: str = Field(pattern=r"^[0-9]+$")
+    #: Keep trusting GitHub's name subject form `repo:<owner>/<name>:...` beside the
+    #: immutable one, for a repository that still issues it (`jaws platform subjects`
+    #: says which do). Remove it once the repository has opted in on GitHub.
+    trust_name_subject: bool = False
 
 
 class PlatformHub(_Section):
@@ -1644,6 +1648,10 @@ class OnboardedProject(ProjectGuardrails):
     repository: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     #: Its numeric GitHub ID, which the CI roles' OIDC trust names.
     repository_id: str = Field(pattern=r"^\d+$")
+    #: Keep trusting GitHub's name subject form `repo:<owner>/<name>:...` beside the
+    #: immutable one, for a repository that still issues it (`jaws platform subjects`
+    #: says which do). Remove it once the repository has opted in on GitHub.
+    trust_name_subject: bool = False
     #: A site's domain.
     domain: str | None = Field(
         default=None, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"

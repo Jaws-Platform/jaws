@@ -5,8 +5,18 @@
 # are scoped to; the others are trusted as the config says.
 
 locals {
-  platform_repositories = local.tool_config.platform.repositories
-  platform_repository   = local.platform_repositories[0]
+  # Each entry with the same fields, so the list has one type: trust_name_subject keeps
+  # GitHub's name subject form beside the immutable one for a repository that still
+  # issues it, and is false unless the entry says otherwise.
+  platform_repositories = [
+    for r in local.tool_config.platform.repositories : {
+      repository         = r.repository
+      owner_id           = r.owner_id
+      repository_id      = r.repository_id
+      trust_name_subject = try(r.trust_name_subject, false)
+    }
+  ]
+  platform_repository = local.platform_repositories[0]
 
   # What the platform's own CI roles trust: the first repository's fields, and every
   # further one (jaws-ci's additional_repositories).
@@ -14,6 +24,7 @@ locals {
     repository              = local.platform_repository.repository
     owner_id                = local.platform_repository.owner_id
     repository_id           = local.platform_repository.repository_id
+    trust_name_subject      = local.platform_repository.trust_name_subject
     additional_repositories = slice(local.platform_repositories, 1, length(local.platform_repositories))
   }
 

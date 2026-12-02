@@ -291,13 +291,14 @@ check "shared_host_url" {
 module "databricks_ci_plan" {
   for_each = local.databricks_projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
   project                 = each.key
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
 
@@ -313,13 +314,14 @@ module "databricks_ci_plan" {
 module "databricks_ci_apply" {
   for_each = local.databricks_projects
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
   project                 = each.key
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"

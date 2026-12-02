@@ -1222,7 +1222,7 @@ def test_a_second_repository_and_a_hub_are_read(tmp_path: Path) -> None:
     raw["platform"]["repositories"].append(SECOND)
     raw["platform"]["hub"] = {"repository": "Example-Hub/platform", "image": "jaws-platform"}
     platform = _load_raw(tmp_path, raw).platform
-    assert platform.repositories[1] == PlatformRepository(**SECOND)
+    assert platform.repositories[1] == PlatformRepository.model_validate(SECOND)
     assert platform.hub == PlatformHub(repository="Example-Hub/platform", image="jaws-platform")
 
 

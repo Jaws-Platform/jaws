@@ -35,6 +35,8 @@ locals {
       repository    = project.repository
       repository_id = project.repository_id
       owner_id      = project.owner_id
+      # GitHub's name subject form too, for a repository that still issues it.
+      trust_name_subject = project.trust_name_subject
     } if contains(["bot", "research"], project.type)
   }
 
@@ -85,13 +87,14 @@ locals {
 module "bot_ci_plan" {
   for_each = local.bots
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-plan-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
   project                 = each.key
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
 
@@ -111,13 +114,14 @@ module "bot_ci_plan" {
 module "bot_ci_apply" {
   for_each = local.bots
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-apply-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
   project                 = each.key
   name_root               = local.context.name_root
   repository              = local.platform_trust.repository
   owner_id                = local.platform_trust.owner_id
   repository_id           = local.platform_trust.repository_id
+  trust_name_subject      = local.platform_trust.trust_name_subject
   additional_repositories = local.platform_trust.additional_repositories
   oidc_provider_arn       = data.aws_iam_openid_connect_provider.github.arn
   environment             = "prod"
@@ -138,14 +142,15 @@ module "bot_ci_apply" {
 module "bot_ci_release" {
   for_each = { for key, bot in local.bots : key => bot if !contains(local.research_projects, key) }
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-release-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = each.value.repository
-  owner_id          = each.value.owner_id
-  repository_id     = each.value.repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = each.value.repository
+  owner_id           = each.value.owner_id
+  repository_id      = each.value.repository_id
+  trust_name_subject = each.value.trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   policies = concat(["container/release"], local.hub_image_pull)
 
@@ -159,14 +164,15 @@ module "bot_ci_release" {
 module "bot_ci_task" {
   for_each = local.bot_task_types
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-task-role"
-  version  = "0.10.0"
+  version  = "0.11.0"
 
-  project           = each.key
-  name_root         = local.context.name_root
-  repository        = local.bots[each.key].repository
-  owner_id          = local.bots[each.key].owner_id
-  repository_id     = local.bots[each.key].repository_id
-  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
+  project            = each.key
+  name_root          = local.context.name_root
+  repository         = local.bots[each.key].repository
+  owner_id           = local.bots[each.key].owner_id
+  repository_id      = local.bots[each.key].repository_id
+  trust_name_subject = local.bots[each.key].trust_name_subject
+  oidc_provider_arn  = data.aws_iam_openid_connect_provider.github.arn
 
   # task/records with the billing bucket (monitoring.tf): the run records.
   policies = concat(["task/launch"], contains(keys(local.task_records), each.key) ? ["task/records"] : [], local.hub_image_pull)

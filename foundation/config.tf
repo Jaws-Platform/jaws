@@ -88,6 +88,9 @@ locals {
         owner      = owner
         owner_id   = group.owner_id
         repository = "${owner}/${project.repository}"
+        # Keep GitHub's name subject form beside the immutable one (jaws-ci's
+        # trust_name_subject), for a repository that still issues it.
+        trust_name_subject = try(project.trust_name_subject, false)
       })
     }
   ]...)
