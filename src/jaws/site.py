@@ -108,6 +108,15 @@ class MirrorSection(_Model):
         return value
 
 
+class PrivateSiteSection(_Model):
+    """A private site's section, empty today: `private_site: {}`.
+
+    The domain and the users who may sign in are the hub's entry, not the file's, so
+    the repository can't change them. The section reserves room for settings the
+    project may own later, and refuses any key until then.
+    """
+
+
 class SiteConfig(_Model):
     """jaws.yaml, validated on its own.
 
@@ -130,6 +139,8 @@ class SiteConfig(_Model):
     components: tuple[Component, ...] = ()
     #: A mirror project: the only section its file has beside the tags.
     mirror: MirrorSection | None = None
+    #: A private site: the only section its file has beside the tags.
+    private_site: PrivateSiteSection | None = None
 
     @model_validator(mode="after")
     def _one_kind(self) -> SiteConfig:
@@ -141,6 +152,21 @@ class SiteConfig(_Model):
             and self.dev is None
             and "preview" not in self.model_fields_set
         )
+        if self.private_site is not None:
+            alone = (
+                self.domain is None
+                and self.site is None
+                and self.dev is None
+                and not self.components
+                and self.mirror is None
+                and "preview" not in self.model_fields_set
+            )
+            if not alone:
+                raise ValueError(
+                    "a private-site project has only its private_site section: remove domain, "
+                    "site, dev, preview, components and mirror"
+                )
+            return self
         if self.mirror is not None:
             alone = (
                 self.domain is None
@@ -161,7 +187,8 @@ class SiteConfig(_Model):
                 "project (components: a container-image and a lichess-bot) or a research "
                 "project (components: a dataset and a task-runner) or a Databricks project "
                 "(components: a databricks-workspace), without domain, site, "
-                "dev or preview, or a mirror project (mirror, and nothing else)"
+                "dev or preview, or a mirror project (mirror, and nothing else) or a "
+                "private-site project (private_site: {}, and nothing else)"
             )
         if has_components:
             counts = {
@@ -210,7 +237,9 @@ class SiteConfig(_Model):
         return self
 
     @property
-    def kind(self) -> Literal["site", "bot", "research", "databricks", "mirror"]:
+    def kind(self) -> Literal["site", "bot", "research", "databricks", "mirror", "private-site"]:
+        if self.private_site is not None:
+            return "private-site"
         if self.mirror is not None:
             return "mirror"
         if not self.components:
@@ -345,6 +374,14 @@ def mirror_refusal(project: str) -> str:
     )
 
 
+def private_site_refusal(project: str) -> str:
+    """What every stack command says to a private site's file."""
+    return (
+        f"{project} is a private site: the foundation builds it, so this command does not "
+        "apply. Use `jaws private-site deploy`"
+    )
+
+
 def project_organization(config: SiteConfig, settings: Settings) -> str:
     """The Organization tag of a project's resources: the GitHub organization or user
     it is registered under in config/projects.yaml, or, for a project not onboarded
@@ -374,6 +411,8 @@ class Site(_Model):
     def from_config(cls, config: SiteConfig, settings: Settings) -> Site:
         if config.kind == "mirror":
             raise ConfigError(mirror_refusal(config.project))
+        if config.kind == "private-site":
+            raise ConfigError(private_site_refusal(config.project))
         if config.kind != "site":
             raise ConfigError(
                 f"{config.project} is a {config.kind} project, not a site; "

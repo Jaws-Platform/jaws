@@ -30,6 +30,7 @@ from .site import (
     SiteConfig,
     mirror_refusal,
     platform_tag_problems,
+    private_site_refusal,
     project_organization,
     stamped_tags,
 )
@@ -66,6 +67,8 @@ class Project(BaseModel):
         instances: an instance must stay stoppable after a guardrail change."""
         if config.kind == "mirror":
             raise ConfigError(mirror_refusal(config.project))
+        if config.kind == "private-site":
+            raise ConfigError(private_site_refusal(config.project))
         if config.kind == "site":
             site = Site.from_config(config, settings)
             return cls(
@@ -159,7 +162,8 @@ class Project(BaseModel):
     @property
     def kind(self) -> Literal["site", "bot", "research", "databricks"]:
         kind = self.config.kind
-        assert kind != "mirror"  # from_config refuses a mirror: it has no stack
+        # from_config refuses both: neither has a stack.
+        assert kind != "mirror" and kind != "private-site"
         return kind
 
     @property
