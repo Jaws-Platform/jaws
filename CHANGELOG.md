@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.97.0](https://github.com/Jaws-Platform/jaws/compare/v0.96.0...v0.97.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** plan a hub release before its approval, and apply only the approved plan ([#422](https://github.com/Jaws-Platform/jaws/issues/422)) ([94aadc1](https://github.com/Jaws-Platform/jaws/commit/94aadc1c7df2c2b21f3ca90e76d32ad377fd39b7))
+* **cli:** word a rollback's plan for what the rolled-back build's next apply would do ([#427](https://github.com/Jaws-Platform/jaws/issues/427)) ([b8dd7fa](https://github.com/Jaws-Platform/jaws/commit/b8dd7fa5ddbef234014677bdd5b8f01e81cb5ad7))
+* **foundation:** let the platform's plan roles also trust the hub's main branch ([#424](https://github.com/Jaws-Platform/jaws/issues/424)) ([2d108df](https://github.com/Jaws-Platform/jaws/commit/2d108dfa380082acec987b41fc8a57e958264d4e))
+* **monitoring:** add aws-side spending guardrails under monitoring.cost.guardrails ([#426](https://github.com/Jaws-Platform/jaws/issues/426)) ([b68909c](https://github.com/Jaws-Platform/jaws/commit/b68909c7f3a3889e4dae56a589be8b99ad6e3f10))
+
 ## [0.96.0](https://github.com/Jaws-Platform/jaws/compare/v0.95.0...v0.96.0) (2026-12-02)
 
 
