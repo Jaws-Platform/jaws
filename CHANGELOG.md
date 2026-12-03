@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.98.0](https://github.com/Jaws-Platform/jaws/compare/v0.97.0...v0.98.0) (2026-12-03)
+
+
+### Features
+
+* **workflows:** plan a hub release before its prod approval and apply only that plan ([#423](https://github.com/Jaws-Platform/jaws/issues/423)) ([14a4cb4](https://github.com/Jaws-Platform/jaws/commit/14a4cb44304e477aa9c45dc751103a766e815388))
+* **workflows:** preview a hub rollback before its prod approval ([#428](https://github.com/Jaws-Platform/jaws/issues/428)) ([935be83](https://github.com/Jaws-Platform/jaws/commit/935be83b96969b76628c2485327058809b0f95a9))
+
 ## [0.97.0](https://github.com/Jaws-Platform/jaws/compare/v0.96.0...v0.97.0) (2026-12-02)
 
 
