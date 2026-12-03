@@ -1,8 +1,10 @@
 name: Platform rollback
 
 # Reusable: rolls a hub back to an earlier release, by hand. Call it from the hub's
-# workflow_dispatch with the release commit to go back to. Its one job, rollback, runs in
-# the hub's prod environment as the infra apply role:
+# workflow_dispatch with the release commit to go back to. Its preview job runs first, in no
+# environment, as the read-only plan roles: it checks the commit and its build, and puts what
+# the rollback steps back over and the older build's plans on the run's page before the
+# approval. Then its job rollback runs in the hub's prod environment as the infra apply role:
 #
 #   check    the commit is a full SHA, on main, and its build is still kept: the hub image
 #            keeps the newest ten sha- builds.
@@ -59,9 +61,239 @@ on:
 permissions: {}
 
 jobs:
+  # The rollback's preview, before its one approval: what the rollback steps back over, and
+  # how far the infrastructure is from what the older release describes. The rollback applies
+  # nothing, but every apply that runs the older build after it (the sweep, a by-hand apply)
+  # would make those changes. It runs in no environment, as the read-only plan roles, which
+  # trust the hub's main branch (trust_main), so it needs no reviewer and reaches nothing that
+  # can change anything. A rollback is the way out of a bad release, so a plan the older
+  # build can't make only warns: the checks the rollback can't go on without (the commit is a
+  # release commit on main, and its build is kept) stop it here, before anyone is asked.
+  preview:
+    name: Preview the rollback to ${{ inputs.commit }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # main's history, for the check
+      id-token: write # the plan roles, through OIDC
+    outputs:
+      digest: ${{ steps.kept.outputs.digest }}
+    steps:
+      - name: Check out jaws at this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          repository: Jaws-Platform/jaws
+          ref: ${{ job.workflow_sha }}
+          path: .jaws-tool
+      - name: Check jaws is at this workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          actual=$(git -C .jaws-tool rev-parse HEAD)
+          if [[ -z "$WORKFLOW_SHA" ]]; then
+            echo "::error::job.workflow_sha is empty, so the checkout fell back to main ($actual) instead of the version this workflow was called at"
+            exit 1
+          fi
+          if [[ "$actual" != "$WORKFLOW_SHA" ]]; then
+            echo "::error::jaws is checked out at $actual, not at this workflow's own commit $WORKFLOW_SHA"
+            exit 1
+          fi
+          echo "jaws at $actual, this workflow's own commit"
+      - name: Say what the rollback steps back over
+        id: from-to
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a release commit's full SHA, 40 lowercase hex digits, got '$COMMIT'"
+            exit 1
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...main" --jq .status) || {
+            echo "::error::could not compare $COMMIT with main"
+            exit 1
+          }
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo "::error::$COMMIT is not on main"
+            exit 1
+          fi
+          server="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          live=$(gh api "repos/$GITHUB_REPOSITORY/branches/live" --jq .commit.sha 2>/dev/null || true)
+          {
+            echo "# Rollback to \`${COMMIT:0:7}\`: review before approving"
+            echo
+            echo "Approving **Roll back** moves \`live\` and \`current\` to this release. It applies nothing itself, so nothing a newer release applied is undone: that takes a fix release. But every apply that runs this build from then on (the sweep, a by-hand apply) would make the changes in the plans below."
+            echo
+            echo "- From: \`live\` at [\`${live:0:7}\`]($server/commit/$live)"
+            echo "- To: [\`${COMMIT:0:7}\`]($server/commit/$COMMIT)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$live" ]]; then
+            # The release commits between them: each a release PR's merge, whose title names
+            # the version this steps back over.
+            over=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...$live" \
+              --jq '.commits[] | select(.commit.message | startswith("chore(release): release ")) | .commit.message | split("\n")[0] | sub("^chore\\(release\\): release "; "")' || true)
+            links=""
+            while read -r version; do
+              if [[ -n "$version" ]]; then links+="[v$version]($server/releases/tag/v$version) "; fi
+            done <<<"$over"
+            {
+              echo "- Steps back over: ${links:-no release}"
+              echo "- Changes stepped back over in the hub: [\`${COMMIT:0:7}..${live:0:7}\`]($server/compare/$COMMIT..$live)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo >> "$GITHUB_STEP_SUMMARY"
+      - name: Build the foundation's plan role from the platform's identity
+        id: role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: plan
+          project: infra
+      - name: Assume the role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-rollback-preview-${{ github.run_id }}
+      - name: Check the commit's build is kept
+        id: kept
+        env:
+          COMMIT: ${{ inputs.commit }}
+          REPOSITORY: ${{ inputs.platform-image }}
+        run: |
+          # Each release's build is tagged sha-<commit>, and the newest ten are kept. An image
+          # ECR can't find is a failure in its answer, not an error.
+          tag="sha-$COMMIT"
+          found=$(aws ecr batch-get-image --repository-name "$REPOSITORY" --image-ids "imageTag=$tag" \
+            --accepted-media-types application/vnd.oci.image.manifest.v1+json \
+            application/vnd.docker.distribution.manifest.v2+json --output json)
+          count=$(jq '.images | length' <<<"$found")
+          if [[ "$count" == 0 ]]; then
+            code=$(jq -r '.failures[0].failureCode // "ImageNotFound"' <<<"$found")
+            if [[ "$code" != ImageNotFound ]]; then
+              reason=$(jq -r '.failures[0].failureReason // ""' <<<"$found")
+              echo "::error::$REPOSITORY:$tag could not be read: $code ($reason)"
+              exit 1
+            fi
+            echo "::error::no build of $COMMIT is kept: the newest ten are; roll back to one of them, or release a fix"
+            exit 1
+          fi
+          digest=$(jq -r '.images[0].imageId.imageDigest' <<<"$found")
+          echo "$COMMIT's build is $REPOSITORY@$digest"
+          echo "- Build: \`$REPOSITORY@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Pull the commit's build
+        id: image
+        uses: ./.jaws-tool/.github/actions/platform-image
+        with:
+          account-id: ${{ inputs.account-id }}
+          repository: ${{ inputs.platform-image }}
+          digest: ${{ steps.kept.outputs.digest }}
+      - name: Read whether the build's configuration has monitoring (offline, inside the build)
+        id: env
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.image-id }}
+        run: |
+          # Assigned first, so a failing command fails the step (bash -e).
+          env=$(docker run --rm --network none --pull never "$IMAGE_ID" config env --monitoring --email)
+          echo "$env" >> "$GITHUB_OUTPUT"
+      - name: platform plan foundation --rollback
+        id: foundation
+        continue-on-error: true # a plan the older build can't make warns, and never blocks a rollback
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: platform plan foundation --rollback
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Build data access's plan role from the platform's identity
+        id: data-access-role
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: plan
+          project: data-access
+      - name: Assume data access's plan role
+        id: data-access-assume
+        continue-on-error: true # a plan the older build can't make warns, and never blocks a rollback
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.data-access-role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-rollback-preview-access-${{ github.run_id }}
+      - name: platform plan data-access --rollback
+        id: data-access
+        if: steps.data-access-assume.outcome == 'success'
+        continue-on-error: true # a plan the older build can't make warns, and never blocks a rollback
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: platform plan data-access --rollback
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+          github-token: ${{ github.token }}
+      - name: Build monitoring's plan role from the platform's identity
+        id: monitoring-role
+        if: steps.env.outputs.monitoring == 'configured'
+        uses: ./.jaws-tool/.github/actions/platform-role
+        with:
+          platform-image: ${{ inputs.platform-image }}
+          account-id: ${{ inputs.account-id }}
+          name-root: ${{ inputs.name-root }}
+          role: plan
+          project: monitoring
+      - name: Assume monitoring's plan role
+        id: monitoring-assume
+        if: steps.env.outputs.monitoring == 'configured'
+        continue-on-error: true # a plan the older build can't make warns, and never blocks a rollback
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.monitoring-role.outputs.arn }}
+          aws-region: us-east-1
+          role-session-name: gha-rollback-preview-monitoring-${{ github.run_id }}
+      - name: platform plan monitoring --rollback
+        id: monitoring
+        if: steps.monitoring-assume.outcome == 'success'
+        continue-on-error: true # a plan the older build can't make warns, and never blocks a rollback
+        uses: ./.jaws-tool/.github/actions/jaws
+        with:
+          command: platform plan monitoring --rollback
+          image: ${{ steps.image.outputs.image-id }}
+          platform-commit: ${{ steps.image.outputs.platform-commit }}
+          platform-source: ${{ steps.image.outputs.platform-source }}
+      - name: Say which plans the older build couldn't make
+        if: always()
+        env:
+          FOUNDATION: ${{ steps.foundation.outcome }}
+          DATA_ACCESS: ${{ steps.data-access.outcome }}
+          MONITORING: ${{ steps.monitoring.outcome }}
+        run: |
+          failed=()
+          [[ "$FOUNDATION" == failure ]] && failed+=(foundation)
+          [[ "$DATA_ACCESS" == failure ]] && failed+=(data-access)
+          [[ "$MONITORING" == failure ]] && failed+=(monitoring)
+          if (( ${#failed[@]} )); then
+            echo "::warning::the older build couldn't plan: ${failed[*]}; the rollback can still go ahead, but read the run log first"
+            printf '> [!WARNING]\n> The older build could not plan %s. The rollback can still go ahead; the run log says why.\n\n' "${failed[*]}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the run log and the plans
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaws-rollback-preview-${{ github.run_attempt }}
+          path: .jaws/
+          include-hidden-files: true # .jaws/ is a dot directory, which upload-artifact skips otherwise
+          retention-days: 14
+          if-no-files-found: ignore
+
   rollback:
     name: Roll back to ${{ inputs.commit }}
     runs-on: ubuntu-latest
+    needs: preview
     environment: prod
     concurrency:
       group: platform-release
