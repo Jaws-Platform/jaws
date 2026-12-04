@@ -225,6 +225,7 @@ projects:
         repository: site
         repository_id: '20000002'
         domain: example.com
+        production_publisher: core
       cs-survival-guide:
         description: A field guide to computer science fundamentals
         type: site
