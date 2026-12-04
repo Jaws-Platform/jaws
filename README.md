@@ -642,12 +642,20 @@ projects:
 
 | Type | Gets |
 | --- | --- |
-| `site` | a site bucket and plan, preview and apply roles (`projects.tf`); needs `domain` |
+| `site` | a site bucket and plan, preview and apply roles (`projects.tf`), with its `domain` |
 | `bot` | the bot stack's roles, a release role included (`bots.tf`) |
 | `research` | the bot stack's roles without a release role, with `compute/*` instead of `container/*` (`bots.tf`) |
 | `databricks` | Databricks plan and apply roles (`databricks.tf`); needs its `databricks` entry |
 | `mirror` | a mirror bucket, a plan role and a sync role, and no stack (`mirrors.tf`); may have a `mirror` entry, whose `readers` grant private sites its folders |
 | `private-site` | a bucket, a distribution with an edge function, a sync role and its group in the platform's user pool, and no stack (`private-sites.tf`, `sign-in.tf`); needs `domain` and `sign_in` |
+
+A site uses its apply role as its ordinary `prod/` writer by default. To switch
+one site to Core, first provision and verify the same-account IAM role
+`<name_root>-<project>-core-publisher`. Set `production_publisher: core`
+in that site's hub entry. The foundation replaces the ordinary writer for
+`prod/` at the next hub release. The apply role still serves `dev/` and the
+preview role still serves `previews/`. To restore the previous writer, remove
+the field or set it to `apply` and release the hub configuration.
 
 The rest of an entry is the project's central guardrails, reviewed here:
 `instance_types`, `task_profiles`, `datasets` and `max_run_cost_usd` for a bot

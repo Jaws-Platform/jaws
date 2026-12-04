@@ -21,6 +21,7 @@ locals {
       # GitHub's name subject form too, for a repository that still issues it.
       trust_name_subject = project.trust_name_subject
       domain             = project.domain
+      core_publisher     = { apply = false, core = true }[coalesce(try(project.production_publisher, null), "apply")]
     } if project.type == "site"
   }
 
@@ -35,6 +36,22 @@ locals {
   }
 }
 
+# Look up the platform-provisioned publisher before changing its bucket policy.
+data "aws_iam_role" "site_core_publisher" {
+  for_each = { for key, project in local.projects : key => project if project.core_publisher }
+  name     = "${local.context.name_root}-${each.key}-core-publisher"
+}
+
+locals {
+  site_prefix_writers = {
+    for key, project in local.projects : key => {
+      "prod/"     = [project.core_publisher ? data.aws_iam_role.site_core_publisher[key].arn : module.site_ci_apply[key].role_arn]
+      "dev/"      = [module.site_ci_apply[key].role_arn]
+      "previews/" = [module.site_ci_preview[key].role_arn]
+    }
+  }
+}
+
 module "site_bucket" {
   for_each = local.projects
   source   = "Jaws-Platform/jaws-static-site/aws//modules/site-bucket"
@@ -43,17 +60,11 @@ module "site_bucket" {
   project   = each.key
   name_root = local.context.name_root
 
-  # Hardened bucket policy: only the project's apply role writes prod/ and
-  # dev/, only its preview role writes previews/, and only the break-glass
-  # admins (state.tf) write anything else or change the bucket's
-  # configuration. Reads are unrestricted; the content is public through
-  # CloudFront.
+  # A site has one ordinary production writer. The apply role continues to
+  # write dev/, the preview role handles previews/, and the break-glass admins
+  # (state.tf) retain their existing exemptions.
   admin_principal_arns = local.bucket_admin_principal_arns
-  prefix_writers = {
-    "prod/"     = [module.site_ci_apply[each.key].role_arn]
-    "dev/"      = [module.site_ci_apply[each.key].role_arn]
-    "previews/" = [module.site_ci_preview[each.key].role_arn]
-  }
+  prefix_writers       = local.site_prefix_writers[each.key]
 }
 
 # Each project's CI roles get their permissions as managed policies from the

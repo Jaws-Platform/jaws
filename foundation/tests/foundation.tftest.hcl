@@ -207,6 +207,11 @@ run "every_registered_project_is_served" {
   command   = plan
 
   assert {
+    condition     = length(data.aws_iam_role.site_core_publisher) == 0
+    error_message = "sites default to their own apply role as production writer"
+  }
+
+  assert {
     condition     = toset(keys(module.site_bucket)) == toset(keys(local.projects)) && toset(keys(module.site_ci_apply)) == toset(keys(local.projects))
     error_message = "every registered site has its bucket and roles"
   }
@@ -229,6 +234,42 @@ run "every_registered_project_is_served" {
   assert {
     condition     = local.hosts_task_runners && length(module.spot_service_linked_role) == 1 && jsonencode(local.infra_ci.foundation.service_linked_role_services) == jsonencode(["spot.amazonaws.com", "replicator.lambda.amazonaws.com", "logger.cloudfront.amazonaws.com"])
     error_message = "projects run tasks here, so the foundation owns the EC2 Spot service-linked role and the infra roles may manage it, before Lambda@Edge's two"
+  }
+}
+
+run "switches_only_the_selected_site_production_writer" {
+  state_key = "switches_only_the_selected_site_production_writer"
+  command   = plan
+
+  variables {
+    config_path = "tests/fixtures/relabelled.yaml"
+  }
+
+  override_module {
+    target          = module.site_ci_apply
+    override_during = plan
+    outputs         = { role_arn = "arn:aws:iam::222222222222:role/fixture-ci-apply" }
+  }
+
+  override_module {
+    target          = module.site_ci_preview
+    override_during = plan
+    outputs         = { role_arn = "arn:aws:iam::222222222222:role/fixture-ci-preview" }
+  }
+
+  override_data {
+    target = data.aws_iam_role.site_core_publisher["main-site"]
+    values = { arn = "arn:aws:iam::222222222222:role/jaws-main-site-core-publisher" }
+  }
+
+  assert {
+    condition = keys(data.aws_iam_role.site_core_publisher) == ["main-site"] && alltrue([
+      for key, writers in local.site_prefix_writers :
+      writers["prod/"] == [key == "main-site" ? "arn:aws:iam::222222222222:role/jaws-main-site-core-publisher" : module.site_ci_apply[key].role_arn] &&
+      writers["dev/"] == [module.site_ci_apply[key].role_arn] &&
+      writers["previews/"] == [module.site_ci_preview[key].role_arn]
+    ])
+    error_message = "only an opted-in site's prod/ switches to the Core publisher"
   }
 }
 

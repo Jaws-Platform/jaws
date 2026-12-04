@@ -1759,6 +1759,8 @@ class OnboardedProject(ProjectGuardrails):
     domain: str | None = Field(
         default=None, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
     )
+    #: The sole ordinary prod/ writer for a site bucket.
+    production_publisher: Literal["apply", "core"] | None = None
     #: Who may sign in to a private site. Only a private site has it, and it must.
     sign_in: SignInSettings | None = None
 
@@ -1771,6 +1773,8 @@ class OnboardedProject(ProjectGuardrails):
             raise ValueError(
                 f"only a site or a private site has a domain, and this is a {self.type} project"
             )
+        if self.type != "site" and self.production_publisher is not None:
+            raise ValueError("only a site may set production_publisher")
         if self.type == "site":
             approved = [name for name in _TASK_FIELDS if getattr(self, name)]
             if approved:
