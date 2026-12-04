@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.0](https://github.com/Jaws-Platform/jaws/compare/v0.98.0...v0.99.0) (2026-12-04)
+
+
+### Features
+
+* **foundation:** select a dedicated production writer per site ([#442](https://github.com/Jaws-Platform/jaws/issues/442)) ([841befd](https://github.com/Jaws-Platform/jaws/commit/841befd50843adee654e2ea23ed67cd446551353))
+
 ## [0.98.0](https://github.com/Jaws-Platform/jaws/compare/v0.97.0...v0.98.0) (2026-12-03)
 
 
