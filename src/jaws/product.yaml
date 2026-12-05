@@ -14,6 +14,6 @@ library:
     Jaws-Platform/jaws-lichess-bot/aws: 0.2.0
     Jaws-Platform/jaws-monitoring/aws: 0.12.0
     Jaws-Platform/jaws-network/aws: 0.1.2
-    Jaws-Platform/jaws-private-site/aws: 0.2.0
+    Jaws-Platform/jaws-private-site/aws: 0.3.0
     Jaws-Platform/jaws-research/aws: 0.1.2
     Jaws-Platform/jaws-static-site/aws: 0.2.0

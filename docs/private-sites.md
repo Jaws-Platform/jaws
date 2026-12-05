@@ -17,13 +17,23 @@ A private site has no stack and no state. The foundation builds everything from 
 hub's entry, so the repository can change neither its domain nor its users. The
 repository's `main` can only publish the built site.
 
+An owner migrating content publication to JAWS Core can set
+`production_publisher: core` on the site's entry in `config/projects.yaml`.
+The foundation checks that the owner-provisioned `<name_root>-<project>-core-publisher`
+role exists, assigns it the sole ordinary writer slot for `prod/`, and retires
+the legacy sync role. Core needs IAM permissions to read and write that content
+prefix and invalidate that site's distribution. The bucket policy keeps its
+read fence outside `prod/`. Omitting the setting restores the legacy sync
+role and writer slot in the next protected foundation apply.
+
 ## What a project gets
 
 For each private site, the foundation (`foundation/private-sites.tf`) builds:
 
-- **A bucket**, `<name_root>-<project>`, with `prod/` its only prefix. Only the sync
-  role writes `prod/`, and only the account's admin role and the infra apply role
-  change the bucket. Only the site's distribution and those admins read objects.
+- **A bucket**, `<name_root>-<project>`, with its content in `prod/`. The
+  configured publisher writes there. The distribution reads from it, and a
+  Core publisher can verify its objects. The account's admin role and the infra
+  apply role can change the bucket.
 - **An app client** in the platform's pool, with PKCE and the authorization code
   grant only.
 - **An edge function**, `<name_root>-<project>-sign-in`, and its role of the same

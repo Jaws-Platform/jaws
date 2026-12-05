@@ -434,7 +434,10 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
             "drop task_profiles",
         ),
         (_entry({}, domain="x.example.com"), "only a site or a private site has a domain"),
-        (_entry({}, production_publisher="core"), "only a site may set production_publisher"),
+        (
+            _entry({}, production_publisher="core"),
+            "only a site or private site may set production_publisher",
+        ),
         (
             _entry({}, type="site", domain="x.example.com", production_publisher="other"),
             "production_publisher",
@@ -572,6 +575,17 @@ def test_a_private_site_entry_loads() -> None:
     assert internal.sign_in.users == ("owner-one",)
     assert settings.repository("internal") == "example-owner/internal"
     assert settings.sign_in_domain == "sign-in.example.com"
+
+
+def test_a_private_site_can_select_the_core_publisher(tmp_path: Path) -> None:
+    raw = repo_config()
+    entry = project_entry(raw, "internal")
+    entry["production_publisher"] = "core"
+    assert _load_raw(tmp_path, raw).projects["internal"].production_publisher == "core"
+
+    entry["production_publisher"] = "apply"
+    with pytest.raises(ConfigError, match="must be core or omitted"):
+        _load_raw(tmp_path, raw)
 
 
 @pytest.mark.parametrize("field", ["domain", "sign_in"])
