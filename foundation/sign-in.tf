@@ -33,6 +33,7 @@ locals {
       # GitHub's name subject form too, for a repository that still issues it.
       trust_name_subject = project.trust_name_subject
       domain             = project.domain
+      core_publisher     = try(project.production_publisher, null) == "core"
       # Keys of aws.access.users.
       users = project.sign_in.users
     } if project.type == "private-site"
@@ -51,7 +52,7 @@ locals {
 module "sign_in_pool" {
   count   = length(local.private_sites) > 0 ? 1 : 0
   source  = "Jaws-Platform/jaws-private-site/aws//modules/user-pool"
-  version = "0.2.0"
+  version = "0.3.0"
 
   name        = "${local.context.name_root}-sign-in"
   domain_name = "sign-in.${local.zone_name}"

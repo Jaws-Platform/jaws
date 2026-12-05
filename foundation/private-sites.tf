@@ -10,7 +10,8 @@
 #                                 the distribution at its domain, with its
 #                                 certificate and alias records, serving the
 #                                 folders each mirror's readers grant it
-#   <name_root>-<key>-ci-sync   trusted for the project repo's main only   private-site/deploy
+#   <name_root>-<key>-ci-sync   legacy publisher trusted for the project repo's main
+#   <name_root>-<key>-core-publisher   owner-provisioned replacement for enrolled sites
 #
 # The sync role is the only role the project's repository can assume. A private
 # site has no stack and no state: the hub plans and applies everything here, as
@@ -57,10 +58,15 @@ locals {
   }
 }
 
+data "aws_iam_role" "private_site_core_publisher" {
+  for_each = { for key, site in local.private_sites : key => site if site.core_publisher }
+  name     = "${local.context.name_root}-${each.key}-core-publisher"
+}
+
 module "private_site" {
   for_each = local.private_sites
   source   = "Jaws-Platform/jaws-private-site/aws"
-  version  = "0.2.0"
+  version  = "0.3.0"
 
   name_root   = local.context.name_root
   project     = each.key
@@ -68,7 +74,8 @@ module "private_site" {
   zone_id     = module.zone.zone_id
 
   admin_principal_arns  = local.private_site_admin_principal_arns
-  writer_principal_arns = [local.private_site_sync_role_arns[each.key]]
+  writer_principal_arns = [each.value.core_publisher ? data.aws_iam_role.private_site_core_publisher[each.key].arn : local.private_site_sync_role_arns[each.key]]
+  publisher_reads_prod  = each.value.core_publisher
 
   user_pool = {
     id             = module.sign_in_pool[0].user_pool_id
@@ -81,7 +88,7 @@ module "private_site" {
 }
 
 module "private_site_ci_sync" {
-  for_each = local.private_sites
+  for_each = { for key, site in local.private_sites : key => site if !site.core_publisher }
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-sync-role"
   version  = "0.14.0"
 
