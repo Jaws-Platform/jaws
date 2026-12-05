@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.100.0](https://github.com/Jaws-Platform/jaws/compare/v0.99.0...v0.100.0) (2026-12-05)
+
+
+### Features
+
+* **foundation:** switch private sites to core publishers ([#444](https://github.com/Jaws-Platform/jaws/issues/444)) ([47c0660](https://github.com/Jaws-Platform/jaws/commit/47c06605b685e50d263cfb6198b593e312479c12))
+
 ## [0.99.0](https://github.com/Jaws-Platform/jaws/compare/v0.98.0...v0.99.0) (2026-12-04)
 
 
