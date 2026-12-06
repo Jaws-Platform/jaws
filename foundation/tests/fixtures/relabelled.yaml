@@ -248,6 +248,7 @@ projects:
             internal:
             - documents/policies/
             - documents/onboarding/
+        production_publisher: core
       field-notes:
         description: Field notes, mirrored with old versions kept for a year
         type: mirror

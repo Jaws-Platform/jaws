@@ -38,6 +38,7 @@ def _relabelled(config: dict[str, Any]) -> dict[str, Any]:
     config["dns"]["zone"] = "example.com"
     config["dns"]["txt_records"] = {"_example-challenge": ["example-token"]}
     onboarded(config)["main-site"]["production_publisher"] = "core"
+    onboarded(config)["handbook"]["production_publisher"] = "core"
     return config
 
 

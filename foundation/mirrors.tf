@@ -4,7 +4,9 @@
 #
 #   <name_root>-<key>-mirror    the bucket: versioned always, kept forever
 #   <name_root>-<key>-ci-plan   trusted for the project repo's pull_request   mirror/read
-#   <name_root>-<key>-ci-sync   trusted for the project repo's main only      mirror/sync
+#   <name_root>-<key>-ci-sync   legacy writer for the project repo's main
+# An owner selecting Core retires the legacy sync role and provisions its own
+# reviewed writer. The mirror bucket, plan role and reader grants stay in place.
 #
 # and nothing else. A mirror has no stack, no state prefix and no apply role:
 #
@@ -32,6 +34,7 @@ locals {
       bucket             = "${local.context.name_root}-${key}-mirror"
       # Days before a noncurrent version expires; null keeps every version.
       expire_noncurrent_days = try(project.mirror.expire_noncurrent_days, null)
+      core_publisher         = try(project.production_publisher, null) == "core"
       # Private site key => the folders it may serve.
       readers = try(project.mirror.readers, {})
     } if project.type == "mirror"
@@ -84,7 +87,7 @@ module "mirror_ci_plan" {
 }
 
 module "mirror_ci_sync" {
-  for_each = local.mirrors
+  for_each = { for key, mirror in local.mirrors : key => mirror if !mirror.core_publisher }
   source   = "Jaws-Platform/jaws-ci/aws//modules/ci-sync-role"
   version  = "0.14.0"
 
