@@ -56,7 +56,7 @@ output "mirrors" {
       repository    = mirror.repository
       bucket_name   = module.mirror_bucket[key].name
       plan_role_arn = module.mirror_ci_plan[key].role_arn
-      sync_role_arn = module.mirror_ci_sync[key].role_arn
+      sync_role_arn = try(module.mirror_ci_sync[key].role_arn, null)
     }
   }
 }

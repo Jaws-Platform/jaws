@@ -436,7 +436,7 @@ def test_the_registry_onboards_every_project_once(settings: Settings) -> None:
         (_entry({}, domain="x.example.com"), "only a site or a private site has a domain"),
         (
             _entry({}, production_publisher="core"),
-            "only a site or private site may set production_publisher",
+            "only a site, private site or mirror may set production_publisher",
         ),
         (
             _entry({}, type="site", domain="x.example.com", production_publisher="other"),
@@ -582,6 +582,17 @@ def test_a_private_site_can_select_the_core_publisher(tmp_path: Path) -> None:
     entry = project_entry(raw, "internal")
     entry["production_publisher"] = "core"
     assert _load_raw(tmp_path, raw).projects["internal"].production_publisher == "core"
+
+    entry["production_publisher"] = "apply"
+    with pytest.raises(ConfigError, match="must be core or omitted"):
+        _load_raw(tmp_path, raw)
+
+
+def test_a_mirror_can_select_the_core_publisher(tmp_path: Path) -> None:
+    raw = repo_config()
+    entry = project_entry(raw, "handbook")
+    entry["production_publisher"] = "core"
+    assert _load_raw(tmp_path, raw).projects["handbook"].production_publisher == "core"
 
     entry["production_publisher"] = "apply"
     with pytest.raises(ConfigError, match="must be core or omitted"):

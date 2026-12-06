@@ -271,6 +271,16 @@ run "switches_only_the_selected_site_production_writer" {
     ])
     error_message = "only an opted-in site's prod/ switches to the Core publisher"
   }
+
+  assert {
+    condition = (
+      module.mirror_bucket["handbook"].name == "jaws-handbook-mirror" &&
+      length(local.mirror_cloudfront_readers["handbook"]) == 1 &&
+      contains(keys(module.mirror_ci_plan), "handbook") &&
+      keys(module.mirror_ci_sync) == ["field-notes"]
+    )
+    error_message = "the opted-in mirror retains its original bucket, reader and plan role, and retires only its legacy sync role"
+  }
 }
 
 # The state bucket's policy is hardened: it denies every state prefix it does

@@ -355,3 +355,18 @@ ref, and holds too little to erase anything.
   The bucket would move from the foundation's state to the project's, with no
   data copied. It wants a GitHub plan that protects `main`.
 - **A mirror beside other components,** such as a task runner, in one project.
+
+### Hand the writer to Core
+
+Pause the legacy sync workflow and wait for active sync runs before changing
+writers. In the hub registry set `production_publisher: core` on the mirror
+project. The protected foundation release retires its legacy sync role and
+retains the existing bucket with its reader grants and version history. Review
+that plan before approving the release. Enroll the Core writer separately with
+the approved prefixes and versioned plan. Enable it after the legacy role has
+been retired.
+
+To restore V1, pause the Core writer and wait for active runs. Remove the
+`production_publisher` setting through the protected foundation release, then
+restore the previous project workflow. Review the legacy sync plan with care
+because it proposes removals for destination keys absent from the source.

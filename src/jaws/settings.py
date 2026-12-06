@@ -1759,7 +1759,7 @@ class OnboardedProject(ProjectGuardrails):
     domain: str | None = Field(
         default=None, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
     )
-    #: The sole ordinary prod/ writer for a site or private-site bucket.
+    #: The sole production writer for a site, private site or mirror.
     production_publisher: Literal["apply", "core"] | None = None
     #: Who may sign in to a private site. Only a private site has it, and it must.
     sign_in: SignInSettings | None = None
@@ -1773,8 +1773,12 @@ class OnboardedProject(ProjectGuardrails):
             raise ValueError(
                 f"only a site or a private site has a domain, and this is a {self.type} project"
             )
-        if self.production_publisher is not None and self.type not in ("site", "private-site"):
-            raise ValueError("only a site or private site may set production_publisher")
+        if self.production_publisher is not None and self.type not in (
+            "site",
+            "private-site",
+            "mirror",
+        ):
+            raise ValueError("only a site, private site or mirror may set production_publisher")
         if self.type == "site":
             approved = [name for name in _TASK_FIELDS if getattr(self, name)]
             if approved:
@@ -1797,6 +1801,8 @@ class OnboardedProject(ProjectGuardrails):
         elif self.sign_in is not None:
             raise ValueError(f"only a private site has sign_in, and this is a {self.type} project")
         if self.type == "mirror":
+            if self.production_publisher == "apply":
+                raise ValueError("a mirror's production_publisher must be core or omitted")
             approved = [name for name in _TASK_FIELDS if getattr(self, name)]
             if approved:
                 raise ValueError(
