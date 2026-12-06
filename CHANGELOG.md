@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.101.0](https://github.com/Jaws-Platform/jaws/compare/v0.100.0...v0.101.0) (2026-12-06)
+
+
+### Features
+
+* **foundation:** stage core mirror writer handoffs ([#446](https://github.com/Jaws-Platform/jaws/issues/446)) ([1a0a845](https://github.com/Jaws-Platform/jaws/commit/1a0a845dd80d51d77cdd186a8814635ab7226e05))
+
 ## [0.100.0](https://github.com/Jaws-Platform/jaws/compare/v0.99.0...v0.100.0) (2026-12-05)
 
 
