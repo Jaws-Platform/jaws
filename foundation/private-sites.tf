@@ -66,7 +66,7 @@ data "aws_iam_role" "private_site_core_publisher" {
 module "private_site" {
   for_each = local.private_sites
   source   = "Jaws-Platform/jaws-private-site/aws"
-  version  = "0.3.0"
+  version  = "0.3.1"
 
   name_root   = local.context.name_root
   project     = each.key

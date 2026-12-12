@@ -52,7 +52,7 @@ locals {
 module "sign_in_pool" {
   count   = length(local.private_sites) > 0 ? 1 : 0
   source  = "Jaws-Platform/jaws-private-site/aws//modules/user-pool"
-  version = "0.3.0"
+  version = "0.3.1"
 
   name        = "${local.context.name_root}-sign-in"
   domain_name = "sign-in.${local.zone_name}"
