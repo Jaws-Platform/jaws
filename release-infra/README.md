@@ -9,17 +9,6 @@ in `config/`):
 - **The role.** `release-infra-publish`, which the release workflow assumes
   (GitHub OIDC, the `publish` environment of `Jaws-Platform/jaws`) to log in to
   ECR Public, push the image and prune its old versions.
-- **The component repositories** (`components.tf`). `jaws-beacon` and
-  `jaws-postgres` (from `Jaws-Platform/beacon`) and `jaws-worker` (from
-  `Jaws-Platform/worker`), where each component's release CI publishes its
-  ARM64 images by tag (`vX.Y.Z`). Consumers copy a release by digest into their
-  own private ECR (an ECR pull-through cache rule for `public.ecr.aws`, or a
-  mirror) and run it from there: Release Tooling pulls only from the Tooling
-  account's ECR, and Lambda runs images only from private ECR in its region.
-- **The component roles.** `release-infra-publish-beacon` and
-  `release-infra-publish-worker`, each trusting its own repository's `publish`
-  environment and pushing to its own repositories only. They never prune:
-  consumers pin digests, so every release stays.
 
 It is the vendor's, not a platform's: the image is Jaws's product, so the
 repository holds no one's configuration and lives with Jaws's own account, as
@@ -56,7 +45,7 @@ The owner's hand-off for the first apply is in the release plan,
    export AWS_PROFILE=jaws-prod
    cd release-infra
    terraform init -backend-config=backend/prod.hcl
-   terraform plan -out=tfplan    # the repositories, the roles and their inline policies
+   terraform plan -out=tfplan    # 3 to add: the repository jaws, the role, its inline policy
    terraform apply tfplan
    ```
 
@@ -74,20 +63,6 @@ The owner's hand-off for the first apply is in the release plan,
 4. From the repository root, run `scripts/apply-repo-settings.sh` again, so that
    this folder's check, `Release infrastructure validate, tflint, test`, is
    required.
-
-### The component images
-
-After an apply that adds `components.tf`, in each of `Jaws-Platform/beacon` and
-`Jaws-Platform/worker`:
-
-1. Create the `publish` environment, deployment branches `main` only.
-2. Set the repository variables `PUBLISH_ROLE_ARN` (from
-   `terraform output -json component_role_arns`) and `PUBLIC_REGISTRY`
-   (`public.ecr.aws/<alias>`, the prefix of `component_repository_uris`).
-
-Until both are set, those repositories' releases skip the public push with a
-notice. If any of the three repositories was already created by hand, import it
-before the apply (`terraform import 'aws_ecrpublic_repository.component["jaws-beacon"]' jaws-beacon`).
 
 ## Changing it
 
