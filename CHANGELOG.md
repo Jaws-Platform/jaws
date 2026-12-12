@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.102.0](https://github.com/Jaws-Platform/jaws/compare/v0.101.0...v0.102.0) (2026-12-12)
+
+
+### Features
+
+* **publishing:** add ecr public repositories and publish roles for beacon and worker ([#453](https://github.com/Jaws-Platform/jaws/issues/453)) ([87a8d82](https://github.com/Jaws-Platform/jaws/commit/87a8d822cb624c708c2b236053ece6ca0103628f))
+
+
+### Reverts
+
+* **publishing:** remove the beacon and worker ecr public repositories and roles ([#455](https://github.com/Jaws-Platform/jaws/issues/455)) ([392ea5d](https://github.com/Jaws-Platform/jaws/commit/392ea5d08ae58e4160b4206674ff1ca9887d2958))
+
 ## [0.101.0](https://github.com/Jaws-Platform/jaws/compare/v0.100.0...v0.101.0) (2026-12-06)
 
 
