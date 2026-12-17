@@ -25,7 +25,7 @@ dev = [
   "moto[ec2,ecr,logs,route53,s3,ssm,sts]>=5.2.6",
   "mypy>=1.17",
   "pytest>=8.4",
-  "ruff>=0.17.6",
+  "ruff>=0.17.7",
   "types-pyyaml>=6.0.12.20261122",
 ]
 
