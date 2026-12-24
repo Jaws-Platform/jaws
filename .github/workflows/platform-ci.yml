@@ -254,7 +254,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && hashFiles('.jaws/plan-comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: terraform-plan
@@ -374,7 +374,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && hashFiles('.jaws/plan-comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: monitoring-plan
@@ -494,7 +494,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && hashFiles('.jaws/plan-comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: email-plan
@@ -604,7 +604,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && hashFiles('.jaws/plan-comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: data-access-plan
@@ -759,7 +759,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && hashFiles('.jaws/plan-comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: ${{ matrix.type == 'databricks' && 'databricks' || matrix.type == 'site' && 'site' || 'bot' }}-plan-${{ matrix.project }}

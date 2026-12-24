@@ -128,7 +128,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the preview comment (updated on each push)
         if: always() && steps.deploy.outcome == 'success'
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: preview
@@ -211,7 +211,7 @@ jobs:
           client-id: ${{ inputs.app-client-id }}
           private-key: ${{ secrets.app-private-key }}
       - name: Update the preview comment
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: preview

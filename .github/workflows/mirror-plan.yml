@@ -126,7 +126,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && steps.plan.outcome != 'skipped'
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: mirror-plan

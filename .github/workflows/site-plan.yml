@@ -127,7 +127,7 @@ jobs:
           private-key: ${{ secrets.app-private-key }}
       - name: Post the plan comment (updated on each push)
         if: always() && steps.plan.outcome != 'skipped' && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           header: terraform-plan
